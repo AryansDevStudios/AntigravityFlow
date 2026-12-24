@@ -160,7 +160,7 @@ _CLI_SUBCOMMANDS = {
     "macro-get", "macros-get", "macro-save", "macros-save",
     "macro-delete", "macros-delete", "macro-expand", "macros-expand",
     "query", "models", "search", "exec", "screenshot", "paste", "refine",
-    "tts-synth", "tts-demo", "tts-voices", "antigravity-status"
+    "tts-synth", "tts-demo", "tts-voices", "antigravity-status", "audio-devices"
 }
 _IS_CLI_MODE = len(sys.argv) > 1 and sys.argv[1].lower() in _CLI_SUBCOMMANDS
 _CLI_JSON_STDOUT = sys.stdout
@@ -267,6 +267,331 @@ SOUNDS_DIR = os.path.join(BASE_DIR, "sounds")
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
 ctx.verify_mode = ssl.CERT_NONE
+
+_PORTAUDIO_REFRESH_LOCK = threading.RLock()
+_SKIP_PSEUDO_MIC_NAMES = frozenset({
+    "microsoft sound mapper - input",
+    "primary sound capture driver",
+})
+_HOSTAPI_RANK_MAP = {
+    "windows wasapi": 3,
+    "windows directsound": 2,
+    "mme": 1,
+}
+_APPCAPABILITY_STATUS_MAP = {
+    0: ("denied_by_system", False),
+    1: ("not_declared", False),
+    2: ("denied_by_user", False),
+    3: ("prompt_required", False),
+    4: ("allowed", True),
+}
+
+
+def get_microphone_permission_status() -> dict:
+    """Checks read-only Windows AppCapability consent state for microphone capture without bypassing OS checks."""
+    fallback = {"status": "unknown", "code": None, "can_access": True}
+    if os.name != "nt":
+        return fallback
+    statics = ctypes.c_void_p()
+    cap_obj = ctypes.c_void_p()
+    hs_cls = ctypes.c_void_p()
+    hs_mic = ctypes.c_void_p()
+    combase = None
+    ro_inited = False
+    try:
+        combase = ctypes.WinDLL("combase.dll")
+        ole32 = ctypes.WinDLL("ole32.dll")
+
+        class _GUID(ctypes.Structure):
+            _fields_ = [
+                ("Data1", wintypes.DWORD),
+                ("Data2", wintypes.WORD),
+                ("Data3", wintypes.WORD),
+                ("Data4", ctypes.c_ubyte * 8),
+            ]
+
+        combase.RoInitialize.argtypes = [ctypes.c_int]
+        combase.RoInitialize.restype = ctypes.c_long
+        combase.RoUninitialize.argtypes = []
+        combase.RoUninitialize.restype = None
+        combase.WindowsCreateString.argtypes = [wintypes.LPCWSTR, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p)]
+        combase.WindowsCreateString.restype = ctypes.c_long
+        combase.WindowsDeleteString.argtypes = [ctypes.c_void_p]
+        combase.WindowsDeleteString.restype = ctypes.c_long
+        combase.RoGetActivationFactory.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_ubyte * 16),
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        combase.RoGetActivationFactory.restype = ctypes.c_long
+        ole32.IIDFromString.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(_GUID)]
+        ole32.IIDFromString.restype = ctypes.c_long
+
+        def _vt_call(obj_ptr, slot, restype, *args_spec):
+            vtable = ctypes.cast(obj_ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+            fn_t = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *[t for t, _ in args_spec])
+            return fn_t(vtable[slot])(obj_ptr, *[v for _, v in args_spec])
+
+        hr_ro = combase.RoInitialize(1)
+        if hr_ro in (0, 1):
+            ro_inited = True
+
+        guid = _GUID()
+        # IAppCapabilityStatics IID
+        if ole32.IIDFromString("{7C353E2A-46EE-44E5-AF3D-6AD3FC49BD22}", ctypes.byref(guid)) != 0:
+            return fallback
+        iid_bytes = (ctypes.c_ubyte * 16).from_buffer_copy(guid)
+
+        cls_name = "Windows.Security.Authorization.AppCapabilityAccess.AppCapability"
+        if combase.WindowsCreateString(cls_name, len(cls_name), ctypes.byref(hs_cls)) != 0:
+            return fallback
+        if combase.WindowsCreateString("microphone", 10, ctypes.byref(hs_mic)) != 0:
+            return fallback
+        if combase.RoGetActivationFactory(hs_cls, ctypes.byref(iid_bytes), ctypes.byref(statics)) != 0 or not statics.value:
+            return fallback
+        # IAppCapabilityStatics::Create(HSTRING, IAppCapability**) at vtable slot 8
+        if _vt_call(statics, 8, ctypes.c_long, (ctypes.c_void_p, hs_mic), (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(cap_obj))) != 0 or not cap_obj.value:
+            return fallback
+        raw_status = ctypes.c_int32(-1)
+        # IAppCapability::CheckAccess(AppCapabilityAccessStatus*) at vtable slot 9
+        if _vt_call(cap_obj, 9, ctypes.c_long, (ctypes.POINTER(ctypes.c_int32), ctypes.byref(raw_status))) != 0:
+            return fallback
+        code = int(raw_status.value)
+        label, can_access = _APPCAPABILITY_STATUS_MAP.get(code, ("unknown", True))
+        return {"status": label, "code": code, "can_access": can_access}
+    except Exception:
+        return fallback
+    finally:
+        for ptr in (cap_obj, statics):
+            if getattr(ptr, "value", None):
+                try:
+                    vt = ctypes.cast(ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+                    ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vt[2])(ptr)
+                except Exception:
+                    pass
+        if combase is not None:
+            for hs in (hs_mic, hs_cls):
+                if getattr(hs, "value", None):
+                    try:
+                        combase.WindowsDeleteString(hs)
+                    except Exception:
+                        pass
+            if ro_inited:
+                try:
+                    combase.RoUninitialize()
+                except Exception:
+                    pass
+
+
+def _hostapi_rank(api_name: str) -> int:
+    return _HOSTAPI_RANK_MAP.get(str(api_name or "").strip().lower(), 0)
+
+
+def _get_default_input_index() -> int:
+    """Safely extracts the PortAudio default input device index from sounddevice._InputOutputPair or sequence."""
+    try:
+        def_dev = getattr(sd.default, "device", None)
+        if def_dev is None:
+            return -1
+        if isinstance(def_dev, int):
+            return int(def_dev)
+        if def_dev[0] is not None:
+            val = int(def_dev[0])
+            return val if val >= 0 else -1
+    except Exception:
+        pass
+    return -1
+
+
+def _refresh_portaudio_table() -> bool:
+    """Re-initializes PortAudio's device table safely under lock."""
+    with _PORTAUDIO_REFRESH_LOCK:
+        try:
+            if hasattr(sd, "_terminate") and hasattr(sd, "_initialize"):
+                sd._terminate()
+                sd._initialize()
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _match_mme_prefix_or_exact(name_a: str, name_b: str, api_a_rank: int = 0, api_b_rank: int = 0) -> bool:
+    a = str(name_a or "").strip().lower()
+    b = str(name_b or "").strip().lower()
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    # Windows MME caps device names at 31 characters (MAXPNAMELEN - 1).
+    if api_a_rank == 1 and len(a) >= 30 and len(b) > len(a) and b.startswith(a):
+        return True
+    if api_b_rank == 1 and len(b) >= 30 and len(a) > len(b) and a.startswith(b):
+        return True
+    return False
+
+
+def enumerate_audio_input_devices(refresh: bool = False) -> list:
+    """Lists unique active Windows microphone input devices cleanly, preferring WASAPI/DirectSound/MME over raw WDM-KS pins."""
+    if refresh:
+        _refresh_portaudio_table()
+    try:
+        devices = sd.query_devices() or []
+        hostapis = sd.query_hostapis() or []
+        default_in_indices = set()
+        global_def = _get_default_input_index()
+        if global_def >= 0:
+            default_in_indices.add(global_def)
+        for h in hostapis:
+            try:
+                api_rank = _hostapi_rank(h.get("name", ""))
+                def_idx = h.get("default_input_device")
+                if api_rank >= 1 and def_idx is not None and int(def_idx) >= 0:
+                    default_in_indices.add(int(def_idx))
+            except Exception:
+                pass
+
+        default_in_name = ""
+        try:
+            default_info = sd.query_devices(kind="input")
+            if isinstance(default_info, dict):
+                default_in_name = str(default_info.get("name") or "").strip().lower()
+        except Exception:
+            pass
+
+        standard_entries = []
+        fallback_entries = []
+        for idx, d in enumerate(devices):
+            if int(d.get("max_input_channels") or 0) <= 0:
+                continue
+            name = str(d.get("name") or f"Device {idx}").strip()
+            name_low = name.lower()
+            if name_low in _SKIP_PSEUDO_MIC_NAMES:
+                continue
+            api_idx = d.get("hostapi")
+            api_name = ""
+            try:
+                api_name = str(hostapis[api_idx].get("name", ""))
+            except Exception:
+                pass
+            rank = _hostapi_rank(api_name)
+            is_default = (idx == global_def) or (idx in default_in_indices) or (
+                bool(default_in_name) and _match_mme_prefix_or_exact(name, default_in_name, rank, 1)
+            )
+            entry = {
+                "index": idx,
+                "name": name,
+                "hostapi": api_name,
+                "channels": int(d.get("max_input_channels") or 1),
+                "samplerate": int(round(float(d.get("default_samplerate") or 48000))),
+                "is_default": bool(is_default),
+                "_rank": rank,
+            }
+            if rank >= 1:
+                standard_entries.append(entry)
+            else:
+                # Exclude internal WDM-KS speaker feedback pins and unexpanded disconnected INF resource paths.
+                if "pc speaker" in name_low or "@system32\\" in name_low:
+                    continue
+                fallback_entries.append(entry)
+
+        candidates = standard_entries if standard_entries else fallback_entries
+        candidates.sort(key=lambda e: (-e["_rank"], -int(e["is_default"]), -len(e["name"]), e["index"]))
+
+        accepted = []
+        for item in candidates:
+            item_low = item["name"].lower()
+            matched = None
+            for existing in accepted:
+                if existing["name"].lower() == item_low:
+                    matched = existing
+                    break
+            if matched is None and item["_rank"] == 1 and len(item["name"]) >= 30:
+                prefix_hits = [ex for ex in accepted if ex["_rank"] > 1 and ex["name"].lower().startswith(item_low)]
+                if len(prefix_hits) == 1:
+                    matched = prefix_hits[0]
+            if matched is not None:
+                if item["is_default"]:
+                    matched["is_default"] = True
+            else:
+                accepted.append(dict(item))
+
+        for item in accepted:
+            item.pop("_rank", None)
+        return sorted(accepted, key=lambda x: (not x["is_default"], x["name"].lower()))
+    except Exception:
+        return []
+
+
+def resolve_mic_device_candidates(device_name: str = "") -> list:
+    """Returns matching sounddevice input indices for a microphone name ordered WASAPI > DirectSound > MME."""
+    desired = str(device_name or "").strip()
+    if not desired:
+        return []
+    desired_low = desired.lower()
+    try:
+        devices = sd.query_devices() or []
+        hostapis = sd.query_hostapis() or []
+        default_idx = _get_default_input_index()
+        std_matches = []
+        fb_matches = []
+        for idx, d in enumerate(devices):
+            if int(d.get("max_input_channels") or 0) <= 0:
+                continue
+            name = str(d.get("name") or "").strip()
+            name_low = name.lower()
+            if name_low in _SKIP_PSEUDO_MIC_NAMES:
+                continue
+            api_idx = d.get("hostapi")
+            api_name = ""
+            try:
+                api_name = str(hostapis[api_idx].get("name", ""))
+            except Exception:
+                pass
+            rank = _hostapi_rank(api_name)
+            exact = name_low == desired_low
+            trunc_match = _match_mme_prefix_or_exact(name, desired, rank, 1)
+            if not (exact or trunc_match):
+                continue
+            sort_key = (0 if exact else 1, -rank, -int(idx == default_idx), idx)
+            if rank >= 1:
+                std_matches.append((sort_key, idx))
+            elif "pc speaker" not in name_low and "@system32\\" not in name_low:
+                fb_matches.append((sort_key, idx))
+        matches = std_matches if std_matches else fb_matches
+        matches.sort(key=lambda pair: pair[0])
+        return [idx for _, idx in matches]
+    except Exception:
+        return []
+
+
+def _build_mic_open_error_message(raw_err, perm_info=None) -> tuple:
+    """Produces a clear user-facing error message and Windows permission metadata when microphone open fails."""
+    perm = perm_info if isinstance(perm_info, dict) else get_microphone_permission_status()
+    err_str = str(raw_err or "").strip()
+    err_low = err_str.lower()
+    status = str(perm.get("status") or "unknown")
+    looks_like_perm = (
+        not perm.get("can_access", True)
+        or "0x80010108" in err_low
+        or "mme error 1" in err_low
+        or "access is denied" in err_low
+        or "permission" in err_low
+    )
+    if looks_like_perm:
+        if status == "denied_by_system":
+            return (
+                "Microphone access is turned off in Windows Privacy Settings (System-wide). Enable Microphone access and try again.",
+                perm,
+            )
+        label = status if status != "unknown" else "desktop_consent_required"
+        return (
+            f"Windows blocked microphone access ({label}). Open Windows Mic Privacy and allow Desktop Apps / AntigravityFlow to use your microphone.",
+            perm,
+        )
+    if err_str:
+        return (f"Unable to open microphone ({err_str})", perm)
+    return ("Unable to open microphone for testing", perm)
 
 # ---------------------------------------------------------------------------
 # 1. Fast In-Memory Discovery via psutil (< 25ms)
@@ -747,7 +1072,11 @@ def start_daemon_control_server(daemon_instance, port=48198):
                 qs = parse_qs(parsed_url.query or "")
                 do_refresh = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
                 devices_out = daemon_instance.list_audio_input_devices(refresh=do_refresh)
-                self._send_json(200, {"success": True, "devices": devices_out})
+                self._send_json(200, {
+                    "success": True,
+                    "devices": devices_out,
+                    "permission": get_microphone_permission_status(),
+                })
                 return
             elif req_path == "/assistant/voice-stream":
                 self.send_response(200)
@@ -803,7 +1132,10 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     self._send_json(200, {"success": True})
                     return
                 elif req_path == "/audio/mic-test/start":
-                    res = daemon_instance.start_mic_test(duration_sec=float(data.get("duration", 20.0) or 20.0))
+                    res = daemon_instance.start_mic_test(
+                        duration_sec=float(data.get("duration", 20.0) or 20.0),
+                        device_name=data.get("device"),
+                    )
                     self._send_json(200, res)
                     return
                 elif req_path == "/audio/mic-test/stop":
@@ -1966,10 +2298,102 @@ class DictationDaemon:
         if not self.is_recording:
             self._broadcast_voice_event({"type": "voice", "recording": False, "session_type": "idle", "level": 0.0, "bands": [0.0] * 7})
 
-    def start_mic_test(self, duration_sec: float = 20.0) -> dict:
+    def _open_input_stream_with_fallback(self, callback, desired_mic: str = "", use_cache: bool = True, allow_default_fallback: bool = True) -> dict:
+        """Opens a PortAudio InputStream trying WASAPI/DirectSound/MME backends, candidate rates/channels, and HW refresh."""
+        desired_clean = str(desired_mic or "").strip()
+        desired_key = desired_clean.lower()
+        cached_spec = self._cached_mic_spec if (
+            use_cache
+            and isinstance(getattr(self, "_cached_mic_spec", None), dict)
+            and self._cached_mic_spec.get("mic_key") == desired_key
+        ) else None
+        base_input_rate = int(getattr(self, "input_rate", 48000) or 48000)
+        base_channels = max(1, int(getattr(self, "channels", 1) or 1))
+        last_err = None
+
+        for hw_retry in range(2):
+            if hw_retry > 0:
+                self.refresh_audio_devices(force=True)
+                cached_spec = None
+            candidate_indices = resolve_mic_device_candidates(desired_clean)
+            device_attempts = []
+            if cached_spec and cached_spec.get("device") in (candidate_indices if desired_clean else [None]):
+                device_attempts.append((cached_spec["device"], [(cached_spec["sr"], cached_spec["ch"])]))
+            for idx in candidate_indices:
+                device_attempts.append((idx, None))
+            if not desired_clean or allow_default_fallback or not candidate_indices:
+                device_attempts.append((None, None))
+
+            seen_cfg = set()
+            for target_dev, pinned_rates in device_attempts:
+                dev_name = str(cached_spec.get("device_name") or "") if (pinned_rates is not None and cached_spec) else ""
+                if pinned_rates is not None:
+                    mic_candidates = pinned_rates
+                else:
+                    mic_candidates = []
+                    if cached_spec and cached_spec.get("device") == target_dev:
+                        mic_candidates.append((cached_spec["sr"], cached_spec["ch"]))
+                    try:
+                        dev_info = sd.query_devices(device=target_dev) if target_dev is not None else sd.query_devices(kind="input")
+                        if isinstance(dev_info, dict):
+                            dev_name = str(dev_info.get("name") or "").strip()
+                            def_sr = int(round(float(dev_info.get("default_samplerate") or 0)))
+                            max_ch = max(1, int(dev_info.get("max_input_channels") or 1))
+                            if def_sr > 0:
+                                mic_candidates.append((def_sr, min(2, max_ch)))
+                                mic_candidates.append((def_sr, 1))
+                    except Exception:
+                        pass
+                    mic_candidates.extend([(48000, 1), (base_input_rate, base_channels), (base_input_rate, 1), (16000, 1)])
+
+                for sr, ch in mic_candidates:
+                    if sr <= 0 or ch <= 0 or (target_dev, sr, ch) in seen_cfg:
+                        continue
+                    seen_cfg.add((target_dev, sr, ch))
+                    try:
+                        blk = max(320, int(round(sr * 0.04)))
+                        stream = sd.InputStream(
+                            samplerate=sr,
+                            channels=ch,
+                            device=target_dev,
+                            dtype="float32",
+                            blocksize=blk,
+                            callback=callback,
+                        )
+                        stream.start()
+                        if use_cache:
+                            self._cached_mic_spec = {
+                                "mic_key": desired_key,
+                                "device": target_dev,
+                                "device_name": dev_name or desired_clean,
+                                "sr": sr,
+                                "ch": ch,
+                            }
+                        return {
+                            "stream": stream,
+                            "sr": sr,
+                            "ch": ch,
+                            "device": target_dev,
+                            "device_name": dev_name or desired_clean,
+                            "fallback_used": bool(desired_clean and target_dev is None),
+                            "error": None,
+                        }
+                    except Exception as e:
+                        last_err = e
+        return {
+            "stream": None,
+            "sr": base_input_rate,
+            "ch": base_channels,
+            "device": None,
+            "device_name": desired_clean,
+            "fallback_used": False,
+            "error": last_err,
+        }
+
+    def start_mic_test(self, duration_sec: float = 20.0, device_name=None) -> dict:
         """Temporarily opens the active microphone to stream real-time level meters for Settings calibration."""
         if self.is_recording:
-            return {"success": False, "error": "Recording already active"}
+            return {"success": False, "ok": False, "error": "Recording already active"}
         self.stop_mic_test()
 
         def _test_cb(indata, frames, time_info, status):
@@ -1999,23 +2423,27 @@ class DictationDaemon:
 
         self._last_mic_test_emit = 0.0
         self._mic_test_rate = 48000
-        preferred_dev = self._resolve_mic_device_index()
-        opened = None
-        for dev in ([preferred_dev, None] if preferred_dev is not None else [None]):
-            try:
-                info = sd.query_devices(device=dev) if dev is not None else sd.query_devices(kind="input")
-                sr = int(round(float(info.get("default_samplerate") or 48000)))
-                ch = min(2, max(1, int(info.get("max_input_channels") or 1)))
-                self._mic_test_rate = sr
-                s = sd.InputStream(samplerate=sr, channels=ch, device=dev, dtype="float32", blocksize=max(320, int(round(sr * 0.04))), callback=_test_cb)
-                s.start()
-                opened = s
-                break
-            except Exception:
-                continue
+        target_mic = self.mic_device if device_name is None else str(device_name or "").strip()
+        open_res = self._open_input_stream_with_fallback(
+            _test_cb,
+            desired_mic=target_mic,
+            use_cache=False,
+            allow_default_fallback=True,
+        )
+        opened = open_res.get("stream")
         if opened is None:
-            return {"success": False, "error": "Unable to open microphone for testing"}
+            raw_err = open_res.get("error")
+            err_msg, perm = _build_mic_open_error_message(raw_err)
+            print(f"[Daemon] Mic test open failed (device='{target_mic}'): {err_msg} (raw={raw_err})")
+            return {
+                "success": False,
+                "ok": False,
+                "error": err_msg,
+                "raw_error": str(raw_err or ""),
+                "permission": perm,
+            }
 
+        self._mic_test_rate = int(open_res.get("sr") or 48000)
         with self._mic_test_lock:
             self.is_mic_test = True
             self._mic_test_stream = opened
@@ -2023,7 +2451,15 @@ class DictationDaemon:
             t.daemon = True
             self._mic_test_timer = t
             t.start()
-        return {"success": True}
+        return {
+            "success": True,
+            "ok": True,
+            "status": "started",
+            "device": open_res.get("device_name") or target_mic or "System Default Microphone",
+            "samplerate": self._mic_test_rate,
+            "fallback_used": bool(open_res.get("fallback_used")),
+            "permission": get_microphone_permission_status(),
+        }
 
     def trigger_paste_last(self):
         """Immediately pastes the most recent dictation into the currently focused window."""
@@ -2450,79 +2886,20 @@ class DictationDaemon:
             # 1. Open Microphone IMMEDIATELY (~12ms on cached spec, zero COM/UIA blocking!)
             self.is_recording = True
             self.input_stream = None
-            last_mic_err = None
-            desired_mic_key = (self.mic_device or "").strip().lower()
-            cached_spec = self._cached_mic_spec if (
-                isinstance(self._cached_mic_spec, dict)
-                and self._cached_mic_spec.get("mic_key") == desired_mic_key
-            ) else None
-
-            for hw_retry in range(2):
-                if hw_retry > 0:
-                    self.refresh_audio_devices()
-                    cached_spec = None
-                preferred_dev_idx = self._resolve_mic_device_index()
-                device_attempts = []
-                if cached_spec and cached_spec.get("device") == preferred_dev_idx:
-                    device_attempts.append((preferred_dev_idx, [(cached_spec["sr"], cached_spec["ch"])]))
-                if preferred_dev_idx is not None:
-                    device_attempts.append((preferred_dev_idx, None))
-                device_attempts.append((None, None))
-
-                seen_cfg = set()
-                for target_dev, pinned_rates in device_attempts:
-                    if self.input_stream is not None:
-                        break
-                    if pinned_rates is not None:
-                        mic_candidates = pinned_rates
-                    else:
-                        mic_candidates = []
-                        if cached_spec and cached_spec.get("device") == target_dev:
-                            mic_candidates.append((cached_spec["sr"], cached_spec["ch"]))
-                        try:
-                            dev_info = sd.query_devices(device=target_dev) if target_dev is not None else sd.query_devices(kind='input')
-                            def_sr = int(round(float(dev_info.get('default_samplerate') or 0)))
-                            max_ch = max(1, int(dev_info.get('max_input_channels') or 1))
-                            if def_sr > 0:
-                                mic_candidates.append((def_sr, min(2, max_ch)))
-                                mic_candidates.append((def_sr, 1))
-                        except Exception:
-                            pass
-                        mic_candidates.extend([(self.input_rate, self.channels), (self.input_rate, 1), (16000, 1)])
-
-                    for sr, ch in mic_candidates:
-                        if (target_dev, sr, ch) in seen_cfg:
-                            continue
-                        seen_cfg.add((target_dev, sr, ch))
-                        try:
-                            blk = max(320, int(round(sr * 0.04)))
-                            stream = sd.InputStream(
-                                samplerate=sr,
-                                channels=ch,
-                                device=target_dev,
-                                dtype='float32',
-                                blocksize=blk,
-                                callback=audio_callback
-                            )
-                            stream.start()
-                            self.input_stream = stream
-                            self.active_input_rate = sr
-                            self.active_channels = ch
-                            self._cached_mic_spec = {
-                                "mic_key": desired_mic_key,
-                                "device": target_dev,
-                                "sr": sr,
-                                "ch": ch,
-                            }
-                            break
-                        except Exception as e:
-                            last_mic_err = e
-                            self.input_stream = None
-                if self.input_stream is not None:
-                    break
-
-            if self.input_stream is None:
-                print(f"[Daemon] Failed to open microphone: {last_mic_err}")
+            open_res = self._open_input_stream_with_fallback(
+                audio_callback,
+                desired_mic=self.mic_device,
+                use_cache=True,
+                allow_default_fallback=True,
+            )
+            self.input_stream = open_res.get("stream")
+            if self.input_stream is not None:
+                self.active_input_rate = int(open_res.get("sr") or self.input_rate)
+                self.active_channels = int(open_res.get("ch") or self.channels)
+            else:
+                last_mic_err = open_res.get("error")
+                friendly_err, _perm = _build_mic_open_error_message(last_mic_err)
+                print(f"[Daemon] Failed to open microphone: {friendly_err} (raw={last_mic_err})")
                 self.is_recording = False
                 self.stop_requested.set()
                 self.hotkey_mgr.sync_session_state(False)
@@ -3263,22 +3640,19 @@ class DictationDaemon:
         except Exception:
             pass
 
-    def refresh_audio_devices(self):
-        """Re-initializes PortAudio device table safely when idle so hot-plugged USB/BT mics appear."""
-        if self.is_recording:
+    def refresh_audio_devices(self, force: bool = False):
+        """Re-initializes PortAudio device table safely so hot-plugged USB/BT mics appear."""
+        if not force and self.is_recording:
+            return False
+        if self.input_stream is not None:
             return False
         self._cached_mic_spec = None
         with self._audio_dev_lock:
-            if self.is_recording:
+            if not force and self.is_recording:
                 return False
-            try:
-                if hasattr(sd, "_terminate") and hasattr(sd, "_initialize"):
-                    sd._terminate()
-                    sd._initialize()
-                    return True
-            except Exception:
-                pass
-        return False
+            if self.input_stream is not None:
+                return False
+            return _refresh_portaudio_table()
 
     def handle_system_suspend(self):
         """Cancels any open mic session cleanly before Windows enters Sleep/Hibernate."""
@@ -3303,51 +3677,13 @@ class DictationDaemon:
         """Lists unique active Windows microphone input devices cleanly."""
         if refresh:
             self.refresh_audio_devices()
-        try:
-            devices = sd.query_devices()
-            hostapis = sd.query_hostapis()
-            default_in_idx = sd.default.device[0] if isinstance(sd.default.device, (list, tuple)) else -1
-            preferred_api = None
-            try:
-                default_info = sd.query_devices(kind='input')
-                preferred_api = default_info.get('hostapi')
-            except Exception:
-                pass
-            by_name = {}
-            for idx, d in enumerate(devices):
-                if int(d.get('max_input_channels') or 0) <= 0:
-                    continue
-                name = str(d.get('name') or f"Device {idx}").strip()
-                api_idx = d.get('hostapi')
-                api_name = ""
-                try:
-                    api_name = str(hostapis[api_idx].get('name', ''))
-                except Exception:
-                    pass
-                entry = {
-                    "index": idx,
-                    "name": name,
-                    "hostapi": api_name,
-                    "channels": int(d.get('max_input_channels') or 1),
-                    "samplerate": int(round(float(d.get('default_samplerate') or 48000))),
-                    "is_default": idx == default_in_idx
-                }
-                existing = by_name.get(name)
-                if not existing or idx == default_in_idx or (preferred_api is not None and api_idx == preferred_api):
-                    by_name[name] = entry
-            return sorted(by_name.values(), key=lambda x: (not x["is_default"], x["name"].lower()))
-        except Exception:
-            return []
+        return enumerate_audio_input_devices(refresh=False)
 
-    def _resolve_mic_device_index(self):
-        """Resolves configured microphone name back to its current sounddevice index, or None for system default."""
-        desired = (getattr(self, "mic_device", "") or "").strip()
-        if not desired:
-            return None
-        for dev in self.list_audio_input_devices():
-            if dev["name"].lower() == desired.lower():
-                return dev["index"]
-        return None
+    def _resolve_mic_device_index(self, device_name=None):
+        """Resolves preferred sounddevice index for configured or given microphone name, or None."""
+        target = self.mic_device if device_name is None else str(device_name or "").strip()
+        cands = resolve_mic_device_candidates(target)
+        return cands[0] if cands else None
 
     def update_tray_tooltip(self, text):
         if self.tray_icon:
@@ -3635,6 +3971,14 @@ if __name__ == "__main__":
             elif cmd in ("vocab-load", "vocab-get"):
                 import formatter
                 safe_write_json({"success": True, "data": formatter.load_vocabulary()})
+                sys.exit(0)
+            elif cmd == "audio-devices":
+                do_refresh = any(str(a).strip().lower() in ("--refresh", "1", "true") for a in sys.argv[2:])
+                safe_write_json({
+                    "success": True,
+                    "devices": enumerate_audio_input_devices(refresh=do_refresh),
+                    "permission": get_microphone_permission_status(),
+                })
                 sys.exit(0)
             elif cmd in ("macro-get", "macros-get"):
                 safe_write_json({"success": True, "data": db.get_macros()})

@@ -1,34 +1,22 @@
-## AntigravityFlow v2.1.0
+## AntigravityFlow v2.1.1
 
-**Enterprise-Grade Voice Dictation, DPAPI Encrypted Vault, Guided Quick Setup & Multimodal AI Assistant for Windows.**
+**Patch Release: Reliable Windows Microphone Enumeration, Quick Setup Mic Calibration, HostAPI Fallback & Windows 11 Privacy Recovery.**
 
 ---
 
-### ✨ What's New in v2.1.0
+### 🔧 Stability & Microphone Access Fixes in v2.1.1
 
-#### 🚀 First-Launch Guided Onboarding & Reorganized Settings
-- **6-Step Quick Setup Wizard (`#onboarding-modal`)**: Automatically launches on first startup so new users can configure name/startup, Antigravity connection check, 3-second live mic test & room noise gate, dictation hotkeys & clipboard safety, AI cleanup style, command safety level, theme, and encrypted vault in under 5 minutes. Can also be re-run anytime from **Settings → Quick Setup Wizard** or **Maintenance**.
-- **Privacy & Vault Settings Section**: Dedicated **Privacy & Vault** filter tab in Settings separating DPAPI encryption toggles, audio vault retention, and pre-flight secret redaction from general appearance options.
-- **Complete Settings & Menu Parity**: Mirrored **Spoken Formatting Directives** inside Speech Macros, added **Per-Application Auto-Profiles** quick toggles in Audio Settings, added **Pinned Prompt Snippets** management in AI Policy + a mid-chat quick-insert popover in AntigravityFlow AI, and exposed **Secret Redaction** & **Native 1080p Capture** toggles in the floating AI Policy drawer.
-
-#### 🧠 Real-Time Audio DSP, Offline Fallback & Calibration
-- **Zero-Clipboard Insertion & Multi-Format Clipboard Preservation**: Added Win32 `SendInput` Unicode typing (`KEYEVENTF_UNICODE`) so text inserts directly without overwriting copied images, files, HTML, or rich text, paired with Win32 clipboard snapshot/restore when clipboard fallback is selected.
-- **Live Microphone Meter & Configurable Noise-Gate Calibration**: Real-time 7-band mic level meter in Settings and Onboarding with adjustable RMS noise-gate threshold (`0.0020`–`0.0250`), live linear equalizer bars (flat idle when silent, voice-reactive when speaking), and window-close dictation stop safety.
-- **Stateful DSP & Parallel Chunk Transcription**: Persistent session-level acoustic state, overlap-aware multi-chunk merging, cursor-aware spacing & capitalization, Per-Application Auto-Profiles (`Code & Terminal`, `Docs & Email`, `Chat & Messaging`), Spoken Structure & Editing Directives (`new line`, `new paragraph`, `bullet point`, `scratch that`), and **Offline Local ASR & Windows `System.Speech` Fallback**.
-
-#### 🔐 Enterprise Privacy Vault & Renderer Security
-- **Windows DPAPI AES-256-GCM Text Encryption at Rest**: Encrypts new dictations (`dictations.text`), conversation previews (`assistant_conversations.last_preview`), and AI messages/thinking traces (`AFV2T:` prefix) in SQLite while keeping local full-text search working seamlessly.
-- **Pre-Flight Secret & API Key Redaction**: Automatically masks `Bearer` tokens, JWTs, API keys (`sk-`, `ghp_`, `gho_`, `github_pat_`, `AIza`, `AKIA`), CSRF headers, and `.env` secrets before context or tool output reaches AI or exported logs.
-- **Authenticated Local Bridge & Electron Sandboxing**: Per-session 256-bit HMAC bridge token authentication (`X-AntigravityFlow-Token`) blocking unauthorized cross-origin/local calls, strict Content-Security-Policy headers, `sandbox: true`, origin-locked `will-navigate` guards, and one-click **Export Redacted Diagnostics (.zip)** plus **CSV / Markdown** transcript exports.
-
-#### 🤖 AntigravityFlow AI Panel, Execution Guardrails & Live Model Discovery
-- **Live Antigravity Detection, Auth Validation & Dynamic Models**: Detects whether Google Antigravity is installed (with one-click official install prompt), validates active login sessions so logged-out state clears stale user/quota/email immediately, and dynamically fetches live model lists with deterministic local cleanup fallback.
-- **Hidden Console Execution & 3 Command Approval Modes**: Executes PowerShell and Python silently without flashing CMD windows, with selectable **Full Automation**, **Smart Review (Allow Run confirmation for dangerous commands)**, and **Manual Approval** modes.
-- **Persistent Chat History & Full Appearance Studio**: Continue-Chat drawer backed by SQLite, Markdown/code/LaTeX/image preview cards, live customization sliders (text size, glass/window opacity, blur, radius, accent colors, Hide from Screen Share), and non-blocking indicator pill rendering.
-
-#### ⚡ Production Auto-Updater & Instant Login Startup
-- **Zero-API CDN Manifest & ETag Caching**: Fetches CDN `update-manifest.json` first and caches ETags (`304 Not Modified`) to eliminate GitHub API rate limits, with SHA-256 verification and one-click in-app **Restart & Install**.
-- **Fast Startup**: Switched Windows login autostart to a direct HKCU Registry Run entry with `--onedir` daemon packaging (`AntigravityFlowDaemon.exe`), sub-second Win32/UIA contextual detection, and parallel port/auth discovery.
+- **Quick Setup & Settings Microphone List Sync (`ui/index.html`, `ui/main.js`, `daemon.py`)**:
+  - Fixed Quick Setup Step 2 showing only `System Default Microphone (Auto)` when the 15-second device cache hit before syncing `#ob-mic-device`. Both `#cfg-mic-device` and `#ob-mic-device` now mirror each other in both directions and avoid caching failed/empty device scans.
+  - Added daemon startup coordination (`ensureDaemonRunning()`) and a headless `audio-devices` CLI fallback inside Electron's `get-audio-input-devices` IPC handler so connected microphones load cleanly even during cold startup.
+- **Clean Windows Microphone Enumeration (`daemon.py`)**:
+  - Fixed `sounddevice._InputOutputPair` index extraction so `is_default` (`Windows Default`) accurately reflects the active Windows default input device instead of always evaluating `False`.
+  - Prioritized standard Windows audio backends (`Windows WASAPI > Windows DirectSound > MME`), filtered virtual mapper placeholders and noisy raw `Windows WDM-KS` feedback/disconnected pins when active capture endpoints exist, and folded 31-character MME-truncated device names cleanly into their full WASAPI names.
+- **Live Mic Test Calibration & Multi-Backend Opening Fallback (`daemon.py`, `ui/index.html`, `ui/main.js`)**:
+  - Fixed `toggleMicTestCalibration()` checking `res.ok` instead of `res.success`, which previously caused working mic tests to report `Unable to start mic test.`.
+  - Forwarded the currently selected microphone (`device`) from Quick Setup Step 2 and Settings directly into `start_mic_test()` so users can test a newly picked mic before saving, and unified `start_session()` and `start_mic_test()` on shared multi-backend (`WASAPI -> DirectSound -> MME`), sample-rate, and hardware-refresh fallback logic.
+- **Windows 11 Microphone Privacy Detection & One-Click Recovery (`daemon.py`, `ui/index.html`, `ui/main.js`)**:
+  - Added read-only Windows WinRT `AppCapability` (`microphone`) status telemetry and clear diagnostics when Windows desktop app consent blocks capture, plus a one-click **Open Windows Mic Privacy** button (`ms-settings:privacy-microphone`) in both Settings Audio and Quick Setup Step 2.
 
 ---
 
@@ -36,7 +24,7 @@
 
 Each installer below is an **all-in-one standalone installer & updater** bundling the Electron UI, native daemon, Edge TTS voices, and Antigravity bridges (no Python installation required):
 
-- **[AntigravityFlow-Installer-2.1.0-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.1.0/AntigravityFlow-Installer-2.1.0-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
-- **[AntigravityFlow-Setup-2.1.0-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.1.0/AntigravityFlow-Setup-2.1.0-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
-- **[AntigravityFlow-Setup-2.1.0-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.1.0/AntigravityFlow-Setup-2.1.0-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
-- **[AntigravityFlow-Setup-2.1.0-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.1.0/AntigravityFlow-Setup-2.1.0-x32.exe)**: Windows 32-bit (x86 PCs)
+- **[AntigravityFlow-Installer-2.1.1-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.1.1/AntigravityFlow-Installer-2.1.1-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
+- **[AntigravityFlow-Setup-2.1.1-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.1.1/AntigravityFlow-Setup-2.1.1-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
+- **[AntigravityFlow-Setup-2.1.1-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.1.1/AntigravityFlow-Setup-2.1.1-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
+- **[AntigravityFlow-Setup-2.1.1-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.1.1/AntigravityFlow-Setup-2.1.1-x32.exe)**: Windows 32-bit (x86 PCs)

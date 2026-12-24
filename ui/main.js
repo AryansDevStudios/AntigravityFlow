@@ -2681,7 +2681,9 @@ ipcMain.handle('get-antigravity-status', async (event, opts) => {
 
 ipcMain.handle('open-external-url', async (event, rawUrl) => {
   const target = String(rawUrl || '').trim();
-  if (!target || (!target.startsWith('https://') && !target.startsWith('http://'))) {
+  const isHttp = target.startsWith('https://') || target.startsWith('http://');
+  const isMicPrivacy = target === 'ms-settings:privacy-microphone';
+  if (!target || (!isHttp && !isMicPrivacy)) {
     return { success: false, error: 'Unsupported URL scheme' };
   }
   try {
@@ -3003,9 +3005,19 @@ ipcMain.handle('undo-last-paste', async () => {
 ipcMain.handle('start-mic-test', async (event, opts) => {
   try {
     const duration = Number((opts && opts.duration) || 20.0);
-    return await callDaemonControl('/audio/mic-test/start', { duration }, 3000);
-  } catch (_) {
-    return { success: false, error: 'Daemon not reachable' };
+    const payload = { duration };
+    if (opts && typeof opts.device === 'string') {
+      payload.device = opts.device;
+    }
+    ensureDaemonRunning();
+    await waitForDaemonReady(4000);
+    return await callDaemonControl('/audio/mic-test/start', payload, 6000);
+  } catch (err) {
+    return {
+      success: false,
+      ok: false,
+      error: (err && err.message) ? `Daemon not reachable: ${err.message}` : 'Daemon not reachable',
+    };
   }
 });
 
@@ -3077,12 +3089,24 @@ ipcMain.handle('open-update-center', () => {
 ipcMain.handle('get-audio-input-devices', async (event, opts) => {
   const forceRefresh = Boolean(opts && opts.refresh);
   const endpoint = forceRefresh ? '/assistant/audio-devices?refresh=1' : '/assistant/audio-devices';
+  ensureDaemonRunning();
   try {
-    await waitForDaemonReady(8000);
-    const res = await callDaemonControlGet(endpoint, 4000);
-    if (res && res.success) return res;
+    const ready = await waitForDaemonReady(forceRefresh ? 8000 : 12000);
+    if (ready) {
+      const res = await callDaemonControlGet(endpoint, 5000);
+      if (res && res.success && Array.isArray(res.devices)) return res;
+    }
   } catch (_) {}
-  return { success: false, devices: [] };
+  return new Promise((resolve) => {
+    runBackendCommand('audio-devices', forceRefresh ? ['--refresh'] : [], { timeout: 10000 }, (error, stdout, stderr) => {
+      if (error) return resolve({ success: false, devices: [], error: stderr || error.message });
+      try {
+        const parsed = parseBackendJson(stdout);
+        if (parsed && parsed.success && Array.isArray(parsed.devices)) return resolve(parsed);
+      } catch (_) {}
+      resolve({ success: false, devices: [], error: 'Unable to enumerate audio input devices' });
+    });
+  });
 });
 
 ipcMain.handle('cleanup-audio-vault', async (event, opts) => {

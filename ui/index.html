@@ -1783,6 +1783,10 @@
                 <option value="">System Default Microphone (Auto)</option>
               </select>
               <div class="text-[11px] text-slate-500">Falls back to Windows default if a headset disconnects.</div>
+              <div id="cfg-mic-perm-banner" class="hidden mt-1.5 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-2 flex-wrap">
+                <span id="cfg-mic-perm-text" class="text-[11px] text-amber-200">Windows Microphone permission needs approval for desktop apps.</span>
+                <button id="btn-open-mic-privacy" type="button" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[10px] font-semibold cursor-pointer">Open Windows Mic Privacy</button>
+              </div>
             </div>
 
             <label class="flex items-start gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
@@ -2102,7 +2106,7 @@
                 <span id="upd-status-badge" class="text-[9px] font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">UP TO DATE</span>
               </div>
               <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
-                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v2.1.0</strong></span>
+                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v2.1.1</strong></span>
                 <span id="upd-arch-badge" class="text-[10px] font-mono text-slate-300 bg-[#181a22] border border-[#282c3a] px-1.5 py-0.5 rounded">win32-x64</span>
                 <span id="upd-last-checked" class="text-slate-500">Not checked yet</span>
               </div>
@@ -2455,7 +2459,7 @@
               <div>
                 <h3 class="text-sm font-bold text-white tracking-tight flex items-center gap-2 flex-wrap">
                   AntigravityFlow
-                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v2.1.0 PRODUCTION</span>
+                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v2.1.1 PRODUCTION</span>
                 </h3>
                 <p class="text-[11px] text-slate-400 mt-0.5">Context-Aware Real-Time Dictation &amp; Multimodal AI Copilot for Windows</p>
               </div>
@@ -2666,6 +2670,10 @@
             <select id="ob-mic-device" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-emerald-500 cursor-pointer">
               <option value="">System Default Microphone (Auto)</option>
             </select>
+            <div id="ob-mic-perm-banner" class="hidden p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-2 flex-wrap">
+              <span id="ob-mic-perm-text" class="text-[11px] text-amber-200">Windows Microphone permission needs approval for desktop apps.</span>
+              <button id="btn-ob-open-mic-privacy" type="button" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[10px] font-semibold cursor-pointer">Open Windows Mic Privacy</button>
+            </div>
 
             <div class="p-3 rounded-xl bg-[#111218] border border-[#252836] flex items-center justify-between gap-3 flex-wrap">
               <div>
@@ -5964,21 +5972,64 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     let dismissedUpdateBannerVersion = null;
     let lastLoadedMicsTime = 0;
 
+    function updateMicPermissionUI(permInfo, errMsg = '') {
+      const hasPermObj = permInfo && typeof permInfo === 'object';
+      const permBlocked = hasPermObj && permInfo.can_access === false;
+      const errLow = String(errMsg || '').toLowerCase();
+      const errBlocked = errLow.includes('blocked microphone access') || errLow.includes('privacy settings') || errLow.includes('access denied');
+      const showBanner = permBlocked || errBlocked;
+      const statusTxt = hasPermObj && permInfo.status ? permInfo.status : 'desktop_consent_required';
+      const bannerMsg = statusTxt === 'denied_by_system'
+        ? 'Windows system-wide microphone access is disabled. Enable it in Windows Privacy Settings.'
+        : 'Windows blocked microphone access for desktop apps. Open Windows Mic Privacy and enable "Let desktop apps access your microphone".';
+      [
+        ['cfg-mic-perm-banner', 'cfg-mic-perm-text'],
+        ['ob-mic-perm-banner', 'ob-mic-perm-text'],
+      ].forEach(([bannerId, textId]) => {
+        const b = document.getElementById(bannerId);
+        const t = document.getElementById(textId);
+        if (t && showBanner) t.textContent = bannerMsg;
+        if (b) b.classList.toggle('hidden', !showBanner);
+      });
+    }
+
+    function syncMicDropdownPeer(curVal) {
+      const sel = document.getElementById('cfg-mic-device');
+      const obSel = document.getElementById('ob-mic-device');
+      if (!sel || !obSel) return;
+      obSel.innerHTML = sel.innerHTML;
+      obSel.value = curVal;
+    }
+
     async function loadAudioDevicesToUI(selectedMic = '', forceRefresh = false) {
       const sel = document.getElementById('cfg-mic-device');
       if (!sel || !window.api || !window.api.getAudioInputDevices) return;
+      const obSel = document.getElementById('ob-mic-device');
+      const explicitProvided = (selectedMic !== undefined && selectedMic !== null && selectedMic !== '');
       const now = Date.now();
       if (!forceRefresh && sel.options.length > 1 && now - lastLoadedMicsTime < 15000) {
-        if (selectedMic && Array.from(sel.options).some(o => o.value === selectedMic)) {
-          sel.value = selectedMic;
+        const targetVal = explicitProvided ? String(selectedMic) : (sel.value || (obSel && obSel.value) || '');
+        if (targetVal && Array.from(sel.options).some(o => o.value === targetVal)) {
+          sel.value = targetVal;
         }
+        syncMicDropdownPeer(sel.value || '');
         return;
       }
+
+      const refreshBtns = [document.getElementById('btn-refresh-mics'), document.getElementById('btn-ob-refresh-mics')].filter(Boolean);
+      refreshBtns.forEach((b) => { b.disabled = true; });
       try {
         const res = await window.api.getAudioInputDevices({ refresh: Boolean(forceRefresh) });
+        if (res && res.permission) {
+          updateMicPermissionUI(res.permission);
+        }
         if (res && res.success && Array.isArray(res.devices)) {
-          lastLoadedMicsTime = now;
-          const curVal = selectedMic || sel.value || '';
+          if (res.devices.length > 0) {
+            lastLoadedMicsTime = now;
+          }
+          const curVal = explicitProvided
+            ? String(selectedMic)
+            : (sel.value || (obSel && obSel.value) || currentConfig.mic_device || '');
           sel.innerHTML = '';
           const defOpt = document.createElement('option');
           defOpt.value = '';
@@ -5998,27 +6049,51 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             sel.appendChild(offlineOpt);
           }
           sel.value = curVal;
-          const obSel = document.getElementById('ob-mic-device');
-          if (obSel) {
-            obSel.innerHTML = sel.innerHTML;
-            obSel.value = curVal;
-          }
+          syncMicDropdownPeer(curVal);
+        } else if (forceRefresh && res && res.error) {
+          setMicTestVisualIdle(`Unable to scan microphones: ${res.error}`, true);
         }
-      } catch (_) {}
+      } catch (err) {
+        if (forceRefresh) {
+          setMicTestVisualIdle(`Unable to scan microphones: ${err?.message || 'Daemon unavailable'}`, true);
+        }
+      } finally {
+        refreshBtns.forEach((b) => { b.disabled = false; });
+      }
     }
+
+    ['cfg-mic-device', 'ob-mic-device'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        const val = el.value;
+        const peer = document.getElementById(id === 'cfg-mic-device' ? 'ob-mic-device' : 'cfg-mic-device');
+        if (peer && Array.from(peer.options).some(o => o.value === val)) {
+          peer.value = val;
+        }
+        if (isMicTestRunning) {
+          window.api?.stopMicTest?.().catch(() => {});
+          setMicTestVisualIdle('Microphone selection updated. Click Test Microphone to calibrate this device.');
+        }
+      });
+    });
+
+    ['btn-open-mic-privacy', 'btn-ob-open-mic-privacy'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('click', () => {
+        window.api?.openExternalUrl?.('ms-settings:privacy-microphone');
+      });
+    });
 
     const btnRefreshMics = document.getElementById('btn-refresh-mics');
     if (btnRefreshMics) {
       btnRefreshMics.addEventListener('click', async () => {
-        btnRefreshMics.disabled = true;
         await loadAudioDevicesToUI(document.getElementById('cfg-mic-device')?.value || '', true);
-        btnRefreshMics.disabled = false;
       });
     }
 
     // Live Microphone Calibration Meter
     let isMicTestRunning = false;
-    function setMicTestVisualIdle(statusMsg = 'Click Test Microphone to inspect real-time room noise and adjust noise floor.') {
+    function setMicTestVisualIdle(statusMsg = 'Click Test Microphone to inspect real-time room noise and adjust noise floor.', isError = false) {
       isMicTestRunning = false;
       ['btn-test-mic', 'ob-btn-test-mic'].forEach((btnId) => {
         const btn = document.getElementById(btnId);
@@ -6035,10 +6110,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         bar.classList.remove('bg-emerald-400', 'bg-amber-400');
         bar.classList.add('bg-slate-600');
       });
-      const st = document.getElementById('mic-test-status');
-      if (st) st.textContent = statusMsg;
-      const obSt = document.getElementById('ob-mic-status');
-      if (obSt) obSt.textContent = statusMsg;
+      ['mic-test-status', 'ob-mic-status'].forEach((stId) => {
+        const st = document.getElementById(stId);
+        if (!st) return;
+        st.textContent = statusMsg;
+        st.classList.toggle('text-rose-400', Boolean(isError));
+        st.classList.toggle('text-slate-500', !isError);
+      });
     }
 
     async function toggleMicTestCalibration() {
@@ -6047,12 +6125,30 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         setMicTestVisualIdle('Microphone test stopped.');
         return;
       }
-      const stEl = document.getElementById('mic-test-status');
-      const obSt = document.getElementById('ob-mic-status');
-      if (stEl) stEl.textContent = 'Starting live mic test stream...';
-      if (obSt) obSt.textContent = 'Starting live mic test stream...';
-      const res = await window.api?.startMicTest?.({ duration: 15 }).catch((e) => ({ ok: false, error: String(e) }));
-      if (res && (res.ok || res.status === 'started')) {
+      const modal = document.getElementById('onboarding-modal');
+      const inOnboarding = Boolean(modal && !modal.classList.contains('hidden'));
+      const activeMic = inOnboarding
+        ? (document.getElementById('ob-mic-device')?.value ?? '')
+        : (document.getElementById('cfg-mic-device')?.value ?? '');
+
+      ['mic-test-status', 'ob-mic-status'].forEach((stId) => {
+        const el = document.getElementById(stId);
+        if (!el) return;
+        el.textContent = 'Starting live mic test stream...';
+        el.classList.remove('text-rose-400');
+        el.classList.add('text-slate-500');
+      });
+
+      const res = await window.api?.startMicTest?.({ duration: 15, device: activeMic }).catch((e) => ({
+        success: false,
+        ok: false,
+        error: String(e),
+      }));
+      if (res && res.permission) {
+        updateMicPermissionUI(res.permission, res.error || '');
+      }
+      const started = Boolean(res && (res.success || res.ok || res.status === 'started'));
+      if (started) {
         isMicTestRunning = true;
         ['btn-test-mic', 'ob-btn-test-mic'].forEach((btnId) => {
           const b = document.getElementById(btnId);
@@ -6064,11 +6160,19 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             else b.textContent = 'Stop Test';
           }
         });
-        const activeTxt = 'Listening... Speak naturally and watch the noise gate.';
-        if (stEl) stEl.textContent = activeTxt;
-        if (obSt) obSt.textContent = activeTxt;
+        const activeTxt = (res.fallback_used && activeMic)
+          ? 'Selected mic unavailable — listening on Windows Default Microphone...'
+          : 'Listening... Speak naturally and watch the noise gate.';
+        ['mic-test-status', 'ob-mic-status'].forEach((stId) => {
+          const el = document.getElementById(stId);
+          if (!el) return;
+          el.textContent = activeTxt;
+          el.classList.remove('text-rose-400');
+          el.classList.add('text-slate-500');
+        });
       } else {
-        setMicTestVisualIdle(res?.error ? `Mic test unavailable: ${res.error}` : 'Unable to start mic test.');
+        const errMsg = res?.error ? `Mic test unavailable: ${res.error}` : 'Unable to start mic test.';
+        setMicTestVisualIdle(errMsg, true);
       }
     }
 
@@ -6677,6 +6781,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       modal.classList.remove('hidden');
       modal.classList.add('flex');
       renderOnboardingStep(startStep);
+      loadAudioDevicesToUI(cfg.mic_device || '', false);
     }
 
     async function completeOnboardingModal(applySelections = true) {

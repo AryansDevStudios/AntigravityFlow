@@ -2,6 +2,13 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [2.1.1] - 2026-12-25
+
+### Fixed
+- **Connected Microphone Listing & Quick Setup Sync (`daemon.py`, `ui/main.js`, `ui/index.html`)**: Fixed `loadAudioDevicesToUI()` returning early on its 15-second cache before mirroring microphones into `#ob-mic-device` (Quick Setup Step 2), fixed `_InputOutputPair` default-input index extraction (`is_default`), ranked `WASAPI > DirectSound > MME` cleanly while filtering mapper placeholders/broken `Windows WDM-KS` pins when standard endpoints exist, folded 31-character MME-truncated names into full WASAPI names, and added an Electron `audio-devices` CLI fallback.
+- **Mic Test Calibration & Multi-Backend Fallback (`daemon.py`, `ui/index.html`, `ui/main.js`)**: Fixed `toggleMicTestCalibration()` checking `res.ok` while `start_mic_test()` returned `{"success": True}`, forwarded the currently selected UI device before saving, unified `start_session()` and `start_mic_test()` on multi-backend/sample-rate/refresh fallback, and fixed `refresh_audio_devices(force=True)` during `start_session()` stream opening.
+- **Windows Privacy Permission Telemetry & Recovery (`daemon.py`, `ui/main.js`, `ui/index.html`)**: Added read-only Windows WinRT `AppCapability` (`microphone`) status checks to report desktop privacy blocks clearly and surface an **Open Windows Mic Privacy** (`ms-settings:privacy-microphone`) action in Settings and Quick Setup Step 2.
+
 ## [1.5.0] - 2026-11-28
 
 ### Added

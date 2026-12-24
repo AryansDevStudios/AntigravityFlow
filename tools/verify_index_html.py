@@ -25,10 +25,12 @@ for btn_id in [
     "cfg-undo-paste-hotkey", "btn-record-undo-paste",
     "cfg-smart-cursor-formatting", "cfg-offline-fallback", "cfg-app-profiles-enabled",
     "cfg-paste-insertion-mode", "cfg-voice-commands", "cfg-mic-noise-floor", "btn-test-mic",
+    "cfg-mic-device", "btn-refresh-mics", "cfg-mic-perm-banner", "btn-open-mic-privacy",
     "cfg-secret-redaction", "cfg-encrypt-text-history",
     "btn-export-transcripts-csv", "btn-export-transcripts-md", "btn-export-diagnostics",
     "btn-open-onboarding", "btn-open-onboarding-maint", "onboarding-modal",
-    "ob-user-name", "ob-mic-device", "ob-btn-test-mic", "ob-ptt-hotkey", "ob-paste-mode",
+    "ob-user-name", "ob-mic-device", "btn-ob-refresh-mics", "ob-mic-perm-banner",
+    "btn-ob-open-mic-privacy", "ob-btn-test-mic", "ob-ptt-hotkey", "ob-paste-mode",
     "macros-mirror-voice-commands", "gen-mirror-app-profiles", "ai-mirror-secret-redaction",
     "ai-pinned-prompts-list", "ai-new-pinned-input", "btn-ai-add-pinned", "about-ag-credit"
 ]:

@@ -653,6 +653,143 @@ def test_vault_text_redaction_voice_cmds_and_unicode():
     print("[PASS] Vault Text Encryption + Secret Redaction + Voice Directives + Unicode SendInput + Mic Noise Gate")
 
 
+def test_audio_device_enumeration_and_mic_test():
+    """Verifies _InputOutputPair handling, hostAPI ranking, WDM-KS/MME dedup, mic test fallback, and UI wiring."""
+    import daemon as daemon_mod
+
+    class _FakePair:
+        def __getitem__(self, idx):
+            if idx == 0:
+                return 1
+            if idx == 1:
+                return 3
+            raise IndexError(idx)
+
+    class _FakeStream:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.started = False
+            self.stopped = False
+            self.closed = False
+
+        def start(self):
+            self.started = True
+
+        def stop(self):
+            self.stopped = True
+
+        def close(self):
+            self.closed = True
+
+    orig_sd = daemon_mod.sd
+
+    class _MockSD:
+        class _Default:
+            device = _FakePair()
+
+        default = _Default()
+
+        @staticmethod
+        def query_hostapis():
+            return [
+                {"name": "MME", "default_input_device": 1},
+                {"name": "Windows DirectSound", "default_input_device": 2},
+                {"name": "Windows WASAPI", "default_input_device": 4},
+                {"name": "Windows WDM-KS", "default_input_device": 6},
+            ]
+
+        @staticmethod
+        def query_devices(device=None, kind=None):
+            all_devs = [
+                {"name": "Microsoft Sound Mapper - Input", "hostapi": 0, "max_input_channels": 2, "default_samplerate": 44100.0},
+                {"name": "Headset Microphone (HyperX Clou", "hostapi": 0, "max_input_channels": 1, "default_samplerate": 44100.0},
+                {"name": "Primary Sound Capture Driver", "hostapi": 1, "max_input_channels": 2, "default_samplerate": 44100.0},
+                {"name": "Headset Microphone (HyperX Cloud II)", "hostapi": 1, "max_input_channels": 1, "default_samplerate": 48000.0},
+                {"name": "Headset Microphone (HyperX Cloud II)", "hostapi": 2, "max_input_channels": 2, "default_samplerate": 48000.0},
+                {"name": "Microphone (Realtek(R) Audio)", "hostapi": 2, "max_input_channels": 2, "default_samplerate": 48000.0},
+                {"name": "PC Speaker (Realtek HD Audio output)", "hostapi": 3, "max_input_channels": 2, "default_samplerate": 48000.0},
+                {"name": "@System32\\drivers\\bthhfenum.sys,#2", "hostapi": 3, "max_input_channels": 1, "default_samplerate": 16000.0},
+            ]
+            if device is not None:
+                return all_devs[int(device)]
+            if kind == "input":
+                return all_devs[1]
+            return all_devs
+
+        @staticmethod
+        def _terminate():
+            return None
+
+        @staticmethod
+        def _initialize():
+            return None
+
+        @staticmethod
+        def InputStream(**kwargs):
+            # Simulate WASAPI index 4 failing while DirectSound index 3 succeeds cleanly.
+            if kwargs.get("device") == 4:
+                raise RuntimeError("Invalid device format for WASAPI")
+            return _FakeStream(**kwargs)
+
+    daemon_mod.sd = _MockSD()
+    try:
+        assert daemon_mod._get_default_input_index() == 1
+        devs = daemon_mod.enumerate_audio_input_devices(refresh=False)
+        names = [d["name"] for d in devs]
+        assert "Microsoft Sound Mapper - Input" not in names
+        assert "Primary Sound Capture Driver" not in names
+        assert not any("PC Speaker" in n for n in names), f"Unexpected WDM-KS speaker pin: {names}"
+        assert not any("@System32" in n for n in names), f"Unexpected raw INF name: {names}"
+        # MME 31-char truncated name must fold cleanly into full WASAPI entry and carry is_default=True
+        assert names.count("Headset Microphone (HyperX Cloud II)") == 1, f"Expected deduped full name, got {names}"
+        hyperx = next(d for d in devs if d["name"] == "Headset Microphone (HyperX Cloud II)")
+        assert hyperx["hostapi"] == "Windows WASAPI"
+        assert hyperx["is_default"] is True
+        assert devs[0]["name"] == "Headset Microphone (HyperX Cloud II)", "Default mic should sort first"
+
+        # Candidate order must prefer WASAPI (4) -> DirectSound (3) -> MME (1)
+        cands = daemon_mod.resolve_mic_device_candidates("Headset Microphone (HyperX Cloud II)")
+        assert cands == [4, 3, 1], f"Unexpected candidate order: {cands}"
+
+        # Actionable permission error message when Win32 COM reports blocked/prompt_required
+        msg, perm = daemon_mod._build_mic_open_error_message(
+            RuntimeError("0x80010108"),
+            perm_info={"status": "prompt_required", "code": 3, "can_access": False},
+        )
+        assert perm["can_access"] is False and "Windows Mic Privacy" in msg
+
+        # Verify start_mic_test() accepts device_name override, falls back across backends, and returns ok & success
+        fake_daemon = object.__new__(daemon_mod.DictationDaemon)
+        fake_daemon.is_recording = False
+        fake_daemon.is_mic_test = False
+        fake_daemon.input_stream = None
+        fake_daemon.mic_device = ""
+        fake_daemon.mic_noise_floor = 0.0065
+        fake_daemon.input_rate = 48000
+        fake_daemon.channels = 1
+        fake_daemon._cached_mic_spec = None
+        fake_daemon._mic_test_lock = threading.RLock()
+        fake_daemon._mic_test_timer = None
+        fake_daemon._mic_test_stream = None
+        fake_daemon._audio_dev_lock = threading.RLock()
+        fake_daemon._voice_listeners_lock = threading.RLock()
+        fake_daemon._voice_listeners = set()
+        res = fake_daemon.start_mic_test(duration_sec=5.0, device_name="Headset Microphone (HyperX Cloud II)")
+        assert res.get("success") is True and res.get("ok") is True and res.get("status") == "started", res
+        assert fake_daemon._mic_test_stream is not None and fake_daemon._mic_test_stream.kwargs["device"] == 3
+        fake_daemon.stop_mic_test()
+    finally:
+        daemon_mod.sd = orig_sd
+
+    # Check UI handlers handle both res.success and cache sync for ob-mic-device
+    with open(os.path.join(ROOT_DIR, "ui", "index.html"), "r", encoding="utf-8") as f:
+        idx_html = f.read()
+    assert "res.success || res.ok" in idx_html, "UI startMicTest check must accept daemon's res.success flag"
+    assert "syncMicDropdownPeer" in idx_html, "UI must sync #ob-mic-device even on cached audio device fetches"
+
+    print("[PASS] Audio Device Enumeration + HostAPI Fallback + Mic Test + Permission Formatting")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -662,6 +799,7 @@ def main():
     test_fast_discovery_and_uia_timeout()
     test_dsp_accumulator_profiles_and_offline()
     test_vault_text_redaction_voice_cmds_and_unicode()
+    test_audio_device_enumeration_and_mic_test()
     print("\nAll automated security & architecture checks PASSED!")
 
 
