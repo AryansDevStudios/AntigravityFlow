@@ -62,10 +62,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install --prefer-binary -r requirements.txt
 
-      - name: Run Structural & Syntax Verification
+      - name: Run Structural, Syntax & Security Verification
         run: |
           python -m py_compile daemon.py assistant_service.py audio_focus.py db.py llm_refiner.py quota_service.py edge_tts_service.py formatter.py retranscribe.py system_context.py batch_transcriber.py accumulator.py dsp_pipeline.py context_peeker.py pill.py prompts.py crypto_audio.py build_app.py
           python tools/verify_index_html.py
+          if (Test-Path "tests/run_all_checks.py") { python tests/run_all_checks.py }
 
       - name: Compile Python Daemon Binary (PyInstaller)
         run: |
@@ -79,10 +80,10 @@ jobs:
           }
           Get-Item "dist/AntigravityFlowDaemon/AntigravityFlowDaemon.exe" | Select-Object Name, Length
 
-      - name: Setup Node.js Runtime (20.x)
+      - name: Setup Node.js Runtime (22.x LTS)
         uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: 'ui/package-lock.json'
 
@@ -90,6 +91,15 @@ jobs:
         working-directory: ui
         run: |
           npm ci
+
+      - name: Verify UI Scripts & Build CSS
+        working-directory: ui
+        run: |
+          node --check main.js
+          node --check preload.js
+          node --check updater.js
+          node --check icons.js
+          npm run build:css
 
       - name: Package Standalone Installer (${{ matrix.target.label }})
         working-directory: ui
@@ -126,7 +136,7 @@ jobs:
   release:
     name: Publish Multi-Architecture GitHub Release
     needs: build-windows
-    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_build == 'true'
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_build == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout Code
@@ -143,8 +153,10 @@ jobs:
           } else {
             $tag = $ver
           }
+          $isPre = ($pkg.version -match '-') -or ($tag -match '-')
           echo "tag=$tag" >> $env:GITHUB_OUTPUT
           echo "version=$($pkg.version)" >> $env:GITHUB_OUTPUT
+          echo "prerelease=$($isPre.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
       - name: Download All Build Artifacts
         uses: actions/download-artifact@v8
@@ -239,6 +251,6 @@ jobs:
           body_path: release-notes-generated.md
           files: release-assets/*
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.get_version.outputs.prerelease == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

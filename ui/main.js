@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, screen, desktopCapturer, clipboard, shell, Notification, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, screen, desktopCapturer, clipboard, shell, Notification, nativeTheme, nativeImage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -16,22 +16,278 @@ const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const VOCAB_PATH = path.join(DATA_DIR, 'vocabulary.json');
 const USER_CACHE_PATH = path.join(DATA_DIR, 'user_cache.json');
 const KEY_RECORDING_LOCK = path.join(DATA_DIR, '.key_recording');
+const BRIDGE_TOKEN_PATH = path.join(DATA_DIR, 'bridge.token');
+const ANTIGRAVITY_WEBSITE_URL = 'https://antigravity.google';
+const ANTIGRAVITY_DOWNLOAD_URL = 'https://antigravity.google/download';
+
+let antigravityInstallCache = null;
+let antigravityInstallCacheTs = 0;
+
+function execFileAsync(bin, args, timeoutMs = 2000) {
+  return new Promise((resolve) => {
+    try {
+      execFile(bin, args, { windowsHide: true, timeout: timeoutMs }, (err, stdout) => {
+        resolve(err ? '' : String(stdout || ''));
+      });
+    } catch (_) {
+      resolve('');
+    }
+  });
+}
+
+function cleanRegistryExePath(rawVal) {
+  if (!rawVal) return '';
+  let s = String(rawVal).trim();
+  if (s.startsWith('"')) {
+    const endQ = s.indexOf('"', 1);
+    if (endQ > 1) return s.slice(1, endQ);
+  }
+  const commaIdx = s.indexOf(',');
+  if (commaIdx !== -1) s = s.slice(0, commaIdx).trim();
+  return s.replace(/^"+|"+$/g, '').trim();
+}
+
+async function detectAntigravityInstallation({ refresh = false } = {}) {
+  const now = Date.now();
+  if (!refresh && antigravityInstallCache && (now - antigravityInstallCacheTs < 8000)) {
+    return antigravityInstallCache;
+  }
+
+  const localApp = process.env.LOCALAPPDATA || '';
+  const userProf = process.env.USERPROFILE || os.homedir() || '';
+  const progFiles = process.env.PROGRAMFILES || '';
+  const progX86 = process.env['PROGRAMFILES(X86)'] || '';
+
+  const diskCandidates = [
+    { path: path.join(localApp, 'Programs', 'Antigravity', 'Antigravity.exe'), kind: 'app', source: 'desktop_app' },
+    { path: path.join(localApp, 'Programs', 'Antigravity', 'resources', 'bin', 'language_server.exe'), kind: 'ls', source: 'language_server' },
+    { path: path.join(localApp, 'Programs', 'Antigravity IDE', 'Antigravity IDE.exe'), kind: 'app', source: 'ide' },
+    { path: path.join(localApp, 'Programs', 'Antigravity IDE', 'resources', 'bin', 'language_server.exe'), kind: 'ls', source: 'language_server' },
+    { path: path.join(localApp, 'Programs', 'Google', 'Antigravity', 'Antigravity.exe'), kind: 'app', source: 'desktop_app' },
+    { path: path.join(localApp, 'agy', 'bin', 'agy.exe'), kind: 'cli', source: 'cli' },
+    { path: path.join(userProf, '.gemini', 'bin', 'language_server.exe'), kind: 'ls', source: 'language_server' },
+    { path: path.join(userProf, '.gemini', 'antigravity', 'bin', 'language_server.exe'), kind: 'ls', source: 'language_server' },
+    { path: path.join(progFiles, 'Antigravity', 'Antigravity.exe'), kind: 'app', source: 'desktop_app' },
+    { path: path.join(progFiles, 'Antigravity', 'resources', 'bin', 'language_server.exe'), kind: 'ls', source: 'language_server' },
+    { path: path.join(progFiles, 'Antigravity IDE', 'Antigravity IDE.exe'), kind: 'app', source: 'ide' },
+    { path: path.join(progFiles, 'Google', 'Antigravity', 'Antigravity.exe'), kind: 'app', source: 'desktop_app' },
+    { path: path.join(progX86, 'Antigravity', 'Antigravity.exe'), kind: 'app', source: 'desktop_app' },
+    { path: path.join(progX86, 'Antigravity IDE', 'Antigravity IDE.exe'), kind: 'app', source: 'ide' },
+    { path: path.join(localApp, 'Microsoft', 'WindowsApps', 'agy.exe'), kind: 'cli', source: 'cli' },
+    { path: path.join(localApp, 'Microsoft', 'WindowsApps', 'antigravity.exe'), kind: 'cli', source: 'cli' }
+  ];
+
+  let appPath = null;
+  let languageServerPath = null;
+  let cliPath = null;
+  let source = null;
+
+  for (const cand of diskCandidates) {
+    if (!cand.path || cand.path.startsWith(path.sep)) continue;
+    try {
+      if (fs.existsSync(cand.path) && fs.statSync(cand.path).isFile()) {
+        if (cand.kind === 'app' && !appPath) appPath = cand.path;
+        if (cand.kind === 'ls' && !languageServerPath) languageServerPath = cand.path;
+        if (cand.kind === 'cli' && !cliPath) cliPath = cand.path;
+        if (!source) source = cand.source;
+      }
+    } catch (_) {}
+  }
+
+  if (!appPath && !languageServerPath && !cliPath && process.platform === 'win32') {
+    const whereOut = await execFileAsync('where.exe', ['agy', 'antigravity', 'antigravity-ide'], 1500);
+    for (const rawLine of whereOut.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || /antigravityflow/i.test(line)) continue;
+      try {
+        if (fs.existsSync(line) && fs.statSync(line).isFile()) {
+          cliPath = line;
+          source = source || 'cli';
+          break;
+        }
+      } catch (_) {}
+    }
+  }
+
+  if (!appPath && !languageServerPath && !cliPath && process.platform === 'win32') {
+    const uninstallRoots = [
+      'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+      'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+      'HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
+    ];
+    for (const rootKey of uninstallRoots) {
+      if (appPath) break;
+      const regOut = await execFileAsync('reg', ['query', rootKey, '/s', '/f', 'Antigravity', '/d'], 2000);
+      if (!regOut) continue;
+      const blocks = regOut.split(/\r?\n\s*\r?\n/);
+      for (const blk of blocks) {
+        const dispMatch = blk.match(/DisplayName\s+REG_\w+\s+(.+)/i);
+        const dispName = dispMatch ? dispMatch[1].trim() : '';
+        if (!dispName || !/antigravity/i.test(dispName) || /antigravityflow/i.test(dispName)) continue;
+        const iconMatch = blk.match(/DisplayIcon\s+REG_\w+\s+(.+)/i);
+        const iconExe = iconMatch ? cleanRegistryExePath(iconMatch[1]) : '';
+        if (iconExe && !/antigravityflow/i.test(iconExe) && !/unins/i.test(path.basename(iconExe)) && fs.existsSync(iconExe)) {
+          appPath = iconExe;
+          source = 'registry';
+          break;
+        }
+        const locMatch = blk.match(/InstallLocation\s+REG_\w+\s+(.+)/i);
+        const locDir = locMatch ? locMatch[1].trim().replace(/^"+|"+$/g, '') : '';
+        if (locDir && !/antigravityflow/i.test(locDir) && fs.existsSync(locDir)) {
+          for (const rel of ['Antigravity.exe', 'Antigravity IDE.exe', path.join('resources', 'bin', 'language_server.exe')]) {
+            const c = path.join(locDir, rel);
+            if (fs.existsSync(c)) {
+              if (rel.includes('language_server')) languageServerPath = c;
+              else appPath = c;
+              source = 'registry';
+              break;
+            }
+          }
+          if (appPath || languageServerPath) break;
+        }
+      }
+    }
+  }
+
+  const installed = Boolean(appPath || languageServerPath || cliPath);
+  const result = {
+    installed,
+    appPath,
+    languageServerPath,
+    cliPath,
+    source,
+    downloadUrl: ANTIGRAVITY_DOWNLOAD_URL,
+    websiteUrl: ANTIGRAVITY_WEBSITE_URL
+  };
+  antigravityInstallCache = result;
+  antigravityInstallCacheTs = Date.now();
+  return result;
+}
 
 process.on('uncaughtException', (err) => {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.appendFileSync(path.join(DATA_DIR, 'ui_crash.log'), `${new Date().toISOString()}\n${String(err && err.stack ? err.stack : err)}\n\n`);
+    const uiCrashLog = path.join(DATA_DIR, 'ui_crash.log');
+    if (fs.existsSync(uiCrashLog) && fs.statSync(uiCrashLog).size >= 2 * 1024 * 1024) {
+      const bak = `${uiCrashLog}.1`;
+      try { if (fs.existsSync(bak)) fs.unlinkSync(bak); } catch (_) {}
+      try { fs.renameSync(uiCrashLog, bak); } catch (_) {}
+    }
+    fs.appendFileSync(uiCrashLog, `${new Date().toISOString()}\n${String(err && err.stack ? err.stack : err)}\n\n`);
   } catch (_) {}
 });
 
 // Dedicated cache in user profile
 app.setPath('userData', path.join(app.getPath('appData'), 'AntigravityFlowUI'));
 
-// AES-256 Key derivation matching Python crypto_audio.py
+// Shared localhost HTTP control bridge authentication token
+let cachedBridgeToken = null;
+
+function readBridgeTokenFromDisk() {
+  try {
+    if (fs.existsSync(BRIDGE_TOKEN_PATH)) {
+      const raw = fs.readFileSync(BRIDGE_TOKEN_PATH, 'utf-8').trim();
+      if (raw.length >= 32) return raw;
+    }
+  } catch (_) {}
+  return '';
+}
+
+function getBridgeToken(forceReload = false) {
+  if (!forceReload && cachedBridgeToken && cachedBridgeToken.length >= 32) {
+    return cachedBridgeToken;
+  }
+  const diskTok = readBridgeTokenFromDisk();
+  if (diskTok) {
+    cachedBridgeToken = diskTok;
+    return cachedBridgeToken;
+  }
+  const envTok = String(process.env.ANTIGRAVITYFLOW_BRIDGE_TOKEN || '').trim();
+  if (envTok.length >= 32) {
+    cachedBridgeToken = envTok;
+    return cachedBridgeToken;
+  }
+  const fresh = crypto.randomBytes(32).toString('hex');
+  try {
+    writeFileAtomicSync(BRIDGE_TOKEN_PATH, fresh);
+  } catch (_) {}
+  cachedBridgeToken = fresh;
+  return cachedBridgeToken;
+}
+
+async function initBridgeTokenOnStartup() {
+  const envTok = String(process.env.ANTIGRAVITYFLOW_BRIDGE_TOKEN || '').trim();
+  if (envTok.length >= 32) {
+    cachedBridgeToken = envTok;
+    if (readBridgeTokenFromDisk() !== envTok) {
+      try { writeFileAtomicSync(BRIDGE_TOKEN_PATH, envTok); } catch (_) {}
+    }
+    return cachedBridgeToken;
+  }
+  // If standalone daemon is already live on 48198, adopt its disk token
+  const daemonUp = await new Promise((resolve) => {
+    const req = http.request({ hostname: '127.0.0.1', port: 48198, path: '/health', method: 'GET', timeout: 300 }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.end();
+  });
+  if (daemonUp) {
+    const diskTok = readBridgeTokenFromDisk();
+    if (diskTok) {
+      cachedBridgeToken = diskTok;
+      return cachedBridgeToken;
+    }
+  }
+  const fresh = crypto.randomBytes(32).toString('hex');
+  try { writeFileAtomicSync(BRIDGE_TOKEN_PATH, fresh); } catch (_) {}
+  cachedBridgeToken = fresh;
+  return cachedBridgeToken;
+}
+
+function daemonRequestHeaders(extra = {}) {
+  return { ...extra, 'X-AntigravityFlow-Token': getBridgeToken() };
+}
+
+function timingSafeTokenEqual(provided, expected) {
+  if (!provided || !expected) return false;
+  const a = Buffer.from(String(provided), 'utf-8');
+  const b = Buffer.from(String(expected), 'utf-8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function validateBridgeRequest(req, expectedPort, requireToken = true) {
+  const host = String(req.headers.host || '').trim().toLowerCase();
+  if (host && !['127.0.0.1', `127.0.0.1:${expectedPort}`, 'localhost', `localhost:${expectedPort}`].includes(host)) {
+    return { ok: false, code: 403, error: 'Forbidden host' };
+  }
+  if (req.headers.origin) {
+    return { ok: false, code: 403, error: 'Cross-origin requests are not allowed' };
+  }
+  const secFetch = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  if (secFetch && secFetch !== 'none') {
+    return { ok: false, code: 403, error: 'Browser fetch requests are not allowed' };
+  }
+  if (!requireToken) return { ok: true };
+  const provided = String(req.headers['x-antigravityflow-token'] || '').trim();
+  if (timingSafeTokenEqual(provided, getBridgeToken())) {
+    return { ok: true };
+  }
+  if (timingSafeTokenEqual(provided, getBridgeToken(true))) {
+    return { ok: true };
+  }
+  return { ok: false, code: 401, error: 'Unauthorized local bridge request' };
+}
+
+// Legacy v1 static AES-256-CBC key matching crypto_audio.py fallback; AFV2 DPAPI blobs decrypt via backend.
 const _SECRET = Buffer.from('AntigravityFlow_Encrypted_Audio_Storage_Vault_2026', 'utf-8');
 const AES_KEY = crypto.createHash('sha256').update(_SECRET).digest();
+const VAULT_MAGIC_V2 = Buffer.from('AFV2', 'ascii');
 
-function decryptAudioBuffer(encBuffer) {
+function decryptLegacyAudioBuffer(encBuffer) {
   if (encBuffer.length <= 16) {
     throw new Error('Encrypted file is too small or corrupted.');
   }
@@ -39,6 +295,29 @@ function decryptAudioBuffer(encBuffer) {
   const ciphertext = encBuffer.subarray(16);
   const decipher = crypto.createDecipheriv('aes-256-cbc', AES_KEY, iv);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
+
+async function decryptRecordingBuffer(id) {
+  const encPath = path.join(RECORDINGS_DIR, `${id}.enc`);
+  if (!fs.existsSync(encPath)) {
+    throw new Error('Recording audio file not found on disk.');
+  }
+  const encBuffer = fs.readFileSync(encPath);
+  if (encBuffer.length >= 4 && encBuffer.subarray(0, 4).equals(VAULT_MAGIC_V2)) {
+    try {
+      const daemonRes = await callDaemonControl('/assistant/audio/decrypt', { id }, 8000);
+      if (daemonRes && daemonRes.success && daemonRes.wav_base64) {
+        return Buffer.from(daemonRes.wav_base64, 'base64');
+      }
+    } catch (_) {}
+    const stdout = await runBackendCommand('decrypt-audio', [String(id)], { timeout: 10000 });
+    const parsed = parseBackendJson(stdout);
+    if (!parsed || !parsed.success || !parsed.wav_base64) {
+      throw new Error((parsed && parsed.error) || 'Failed to unwrap DPAPI audio vault.');
+    }
+    return Buffer.from(parsed.wav_base64, 'base64');
+  }
+  return decryptLegacyAudioBuffer(encBuffer);
 }
 
 function getPythonExecutable(preferWindowless = false) {
@@ -148,7 +427,11 @@ function spawnDaemonProcess() {
 
   const exe = getBackendExecutable();
   const { spawn } = require('child_process');
-  const childEnv = { ...process.env, ANTIGRAVITYFLOW_LAUNCHED_BY_UI: '1' };
+  const childEnv = {
+    ...process.env,
+    ANTIGRAVITYFLOW_LAUNCHED_BY_UI: '1',
+    ANTIGRAVITYFLOW_BRIDGE_TOKEN: getBridgeToken()
+  };
 
   const wireChild = (child) => {
     if (!child) return;
@@ -235,7 +518,7 @@ function checkDaemonReadyOnce(timeoutMs = 450) {
     const req = http.request({
       hostname: '127.0.0.1',
       port: 48198,
-      path: '/status',
+      path: '/health',
       method: 'GET',
       timeout: timeoutMs
     }, (res) => {
@@ -277,7 +560,7 @@ function ensureDaemonRunning() {
   const pingReq = http.request({
     hostname: '127.0.0.1',
     port: 48198,
-    path: '/status',
+    path: '/health',
     method: 'GET',
     timeout: 500
   }, (res) => {
@@ -431,17 +714,42 @@ const DEFAULT_APP_CONFIG = {
   theme: 'auto',
   screen_native_resolution: true,
   enable_system_commands: true,
+  ai_execution_mode: 'review_dangerous',
+  command_timeout_seconds: 30,
   enable_screen_vision: true,
   start_on_login: true,
   keep_dashboard_in_memory: true,
   auto_mute_media_on_dictate: true,
+  stop_trailing_ms: 250,
+  audio_retention_days: 0,
   update_channel: 'stable',
   auto_check_updates: true,
   update_check_interval_hours: 24,
   auto_download_updates: false,
   auto_install_on_quit: false,
   update_notifications: true,
-  skipped_update_version: ''
+  skipped_update_version: '',
+  assistant_font_size: 13,
+  assistant_bg_opacity: 92,
+  assistant_window_opacity: 100,
+  assistant_blur: 24,
+  assistant_corner_radius: 14,
+  assistant_accent: 'amber',
+  assistant_always_on_top: true,
+  assistant_hide_from_capture: false,
+  assistant_density: 'comfortable',
+  assistant_auto_grow: true,
+  pill_visibility: 'active_only',
+  pill_layout: 'vertical',
+  pill_scale: 1.0,
+  pill_text_size: 11,
+  pill_show_text: false,
+  pill_opacity: 95,
+  pill_blur: 35,
+  pill_sensitivity: 1.2,
+  pill_accent: 'gold',
+  pill_position: 'right',
+  pill_hide_from_capture: false
 };
 
 function sendToAllWindows(channel, payload) {
@@ -522,6 +830,14 @@ if (!gotTheLock) {
       clearInterval(daemonSupervisorInterval);
       daemonSupervisorInterval = null;
     }
+    if (daemonVoiceStreamRetryTimer) {
+      clearTimeout(daemonVoiceStreamRetryTimer);
+      daemonVoiceStreamRetryTimer = null;
+    }
+    if (daemonVoiceStreamReq) {
+      try { daemonVoiceStreamReq.destroy(); } catch (_) {}
+      daemonVoiceStreamReq = null;
+    }
     if (appUpdater) {
       if (!installingUpdateOnExit) {
         try { appUpdater.maybeInstallOnQuit(); } catch (_) {}
@@ -550,7 +866,7 @@ if (!gotTheLock) {
         port: 48198,
         path: '/shutdown',
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: daemonRequestHeaders({ 'Content-Type': 'application/json' }),
         timeout: 700
       }, (res) => {
         res.resume();
@@ -579,9 +895,23 @@ if (!gotTheLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     // Tells Windows Shell to use our black and gold emblem for the taskbar icon
     app.setAppUserModelId('com.antigravityflow.app');
+
+    // Prepare authenticated local control bridge token before spawning daemon or opening bridge port
+    await initBridgeTokenOnStartup();
+
+    // Recover audio hardware & reset stale hotkey/TLS state cleanly across Sleep/Hibernate
+    try {
+      powerMonitor.on('suspend', () => {
+        callDaemonControl('/system/suspend', {}, 1200).catch(() => {});
+      });
+      powerMonitor.on('resume', () => {
+        ensureDaemonRunning();
+        callDaemonControl('/system/resume', {}, 2500).catch(() => {});
+      });
+    } catch (_) {}
 
     // Continuous background daemon supervisor
     ensureDaemonRunning();
@@ -609,6 +939,7 @@ if (!gotTheLock) {
     }
     createAssistantWindow();
     startAssistantBridgeServer();
+    startDaemonVoiceStream();
 
     // Production Auto-Updater & Desktop Notification Engine
     try {
@@ -701,6 +1032,9 @@ function createWindow(showOnReady = !process.argv.includes('--hidden')) {
   });
 
   mainWindow.on('close', (e) => {
+    if (!isAppQuitting && mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      stopActiveDictationOnWindowClose('dashboard_closed');
+    }
     if (isAppQuitting) return;
     if (shouldKeepDashboardInMemory()) {
       e.preventDefault();
@@ -725,21 +1059,161 @@ function createWindow(showOnReady = !process.argv.includes('--hidden')) {
   return mainWindow;
 }
 
+let isDaemonRecording = false;
+let activeRecordingSessionType = 'idle';
+let daemonVoiceStreamReq = null;
+let daemonVoiceStreamRetryTimer = null;
+
+function applyAssistantWindowAppearance(cfgInput) {
+  if (!assistantWindow || assistantWindow.isDestroyed()) return;
+  const cfg = cfgInput && typeof cfgInput === 'object' ? cfgInput : readMainConfigSync();
+  const rawOpacity = Number(cfg.assistant_window_opacity);
+  const clampedOpacity = Number.isFinite(rawOpacity)
+    ? Math.max(0.35, Math.min(1.0, rawOpacity / 100))
+    : 1.0;
+  try { assistantWindow.setOpacity(clampedOpacity); } catch (_) {}
+
+  const alwaysOnTop = cfg.assistant_always_on_top !== false;
+  try {
+    assistantWindow.setAlwaysOnTop(alwaysOnTop, alwaysOnTop ? 'screen-saver' : 'normal');
+  } catch (_) {
+    try { assistantWindow.setAlwaysOnTop(alwaysOnTop); } catch (_) {}
+  }
+
+  const hideFromCapture = Boolean(cfg.assistant_hide_from_capture);
+  try { assistantWindow.setContentProtection(hideFromCapture); } catch (_) {}
+}
+
+function stopActiveDictationOnWindowClose(reason = 'window_closed') {
+  if (!isDaemonRecording) return;
+  const sessionType = activeRecordingSessionType && activeRecordingSessionType !== 'idle'
+    ? activeRecordingSessionType
+    : 'ai';
+  isDaemonRecording = false;
+  activeRecordingSessionType = 'idle';
+  sendToAllWindows('assistant-voice-level', {
+    type: 'voice',
+    recording: false,
+    session_type: 'idle',
+    level: 0,
+    bands: [0, 0, 0, 0, 0, 0, 0]
+  });
+  sendToAllWindows('assistant-voice-state', 'idle');
+  callDaemonControl('/dictation/trigger', {
+    action: 'cancel',
+    session_type: sessionType,
+    reason
+  }, 1500).catch(() => {});
+}
+
+function startDaemonVoiceStream(_retriedAuth = false) {
+  if (isAppQuitting) return;
+  if (daemonVoiceStreamRetryTimer) {
+    clearTimeout(daemonVoiceStreamRetryTimer);
+    daemonVoiceStreamRetryTimer = null;
+  }
+  if (daemonVoiceStreamReq) {
+    try { daemonVoiceStreamReq.destroy(); } catch (_) {}
+    daemonVoiceStreamReq = null;
+  }
+
+  const scheduleReconnect = (delayMs = 1500, nextRetriedAuth = false) => {
+    if (isAppQuitting) return;
+    if (daemonVoiceStreamRetryTimer) clearTimeout(daemonVoiceStreamRetryTimer);
+    daemonVoiceStreamRetryTimer = setTimeout(() => {
+      daemonVoiceStreamRetryTimer = null;
+      startDaemonVoiceStream(nextRetriedAuth);
+    }, delayMs);
+  };
+
+  let req;
+  try {
+    req = http.request({
+      hostname: '127.0.0.1',
+      port: 48198,
+      path: '/assistant/voice-stream',
+      method: 'GET',
+      headers: daemonRequestHeaders()
+    }, (res) => {
+      if ((res.statusCode === 401 || res.statusCode === 403) && !_retriedAuth) {
+        res.resume();
+        getBridgeToken(true);
+        scheduleReconnect(400, true);
+        return;
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        scheduleReconnect(2000, false);
+        return;
+      }
+      let buf = '';
+      res.setEncoding('utf-8');
+      res.on('data', (chunk) => {
+        buf += chunk;
+        let nlIdx = buf.indexOf('\n');
+        while (nlIdx !== -1) {
+          const line = buf.slice(0, nlIdx).trim();
+          buf = buf.slice(nlIdx + 1);
+          if (line) {
+            try {
+              const evt = JSON.parse(line);
+              if (typeof evt.recording === 'boolean') {
+                isDaemonRecording = evt.recording;
+                activeRecordingSessionType = evt.session_type || (evt.recording ? 'dictate' : 'idle');
+              }
+              if (evt.type === 'voice') {
+                sendToAllWindows('assistant-voice-level', evt);
+              }
+            } catch (_) {}
+          }
+          nlIdx = buf.indexOf('\n');
+        }
+      });
+      res.on('end', () => {
+        if (daemonVoiceStreamReq === req) daemonVoiceStreamReq = null;
+        scheduleReconnect(1200, false);
+      });
+      res.on('close', () => {
+        if (daemonVoiceStreamReq === req) daemonVoiceStreamReq = null;
+        scheduleReconnect(1200, false);
+      });
+      res.on('error', () => {
+        if (daemonVoiceStreamReq === req) daemonVoiceStreamReq = null;
+        scheduleReconnect(1500, false);
+      });
+    });
+  } catch (_) {
+    scheduleReconnect(2000, false);
+    return;
+  }
+
+  daemonVoiceStreamReq = req;
+  req.on('error', () => {
+    if (daemonVoiceStreamReq === req) daemonVoiceStreamReq = null;
+    scheduleReconnect(1500, false);
+  });
+  req.end();
+}
+
 function createAssistantWindow() {
   const iconPath = path.join(__dirname, 'icon.ico');
 
   let savedBounds = null;
+  let savedCfg = {};
   if (fs.existsSync(CONFIG_PATH)) {
     try {
       const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8') || '{}');
-      if (cfg && cfg.assistantBounds) {
-        savedBounds = cfg.assistantBounds;
+      if (cfg && typeof cfg === 'object') {
+        savedCfg = cfg;
+        if (cfg.assistantBounds) {
+          savedBounds = cfg.assistantBounds;
+        }
       }
     } catch (_) {}
   }
 
-  const winWidth = (savedBounds && savedBounds.width) ? Math.min(Math.max(savedBounds.width, 260), 960) : 420;
-  const winHeight = (savedBounds && savedBounds.height) ? Math.min(Math.max(savedBounds.height, 260), 960) : 500;
+  const winWidth = (savedBounds && savedBounds.width) ? Math.min(Math.max(savedBounds.width, 260), 1120) : 460;
+  const winHeight = (savedBounds && savedBounds.height) ? Math.min(Math.max(savedBounds.height, 260), 960) : 560;
 
   const winOptions = {
     title: 'AntigravityFlow AI',
@@ -747,12 +1221,12 @@ function createAssistantWindow() {
     height: winHeight,
     minWidth: 260,
     minHeight: 260,
-    maxWidth: 960,
+    maxWidth: 1120,
     maxHeight: 960,
     show: false,
     frame: false,
     transparent: true,
-    alwaysOnTop: true,
+    alwaysOnTop: savedCfg.assistant_always_on_top !== false,
     skipTaskbar: false,
     resizable: true,
     hasShadow: false, // Windows native DWM shadow causes heavy composition lag on transparent windows; CSS handles the sleek shadow!
@@ -783,6 +1257,7 @@ function createAssistantWindow() {
   }
 
   assistantWindow = new BrowserWindow(winOptions);
+  applyAssistantWindowAppearance(savedCfg);
 
   assistantWindow.loadFile('assistant.html');
 
@@ -818,9 +1293,14 @@ function createAssistantWindow() {
     }
   });
 
+  assistantWindow.on('hide', () => {
+    stopActiveDictationOnWindowClose('assistant_hidden');
+  });
+
   assistantWindow.on('close', (e) => {
     if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
     saveAssistantBoundsSync();
+    stopActiveDictationOnWindowClose('assistant_closed');
     if (isAppQuitting) return;
     e.preventDefault();
     assistantWindow.hide();
@@ -845,6 +1325,7 @@ function showAssistantWindow(focus = true) {
 }
 
 function hideAssistantWindow() {
+  stopActiveDictationOnWindowClose('assistant_hidden');
   if (assistantWindow && !assistantWindow.isDestroyed()) {
     assistantWindow.hide();
   }
@@ -857,6 +1338,7 @@ function toggleAssistantWindow() {
     return;
   }
   if (assistantWindow.isVisible()) {
+    stopActiveDictationOnWindowClose('assistant_toggled_off');
     assistantWindow.hide();
   } else {
     assistantWindow.show();
@@ -943,6 +1425,7 @@ async function captureCleanScreenshot() {
           port: 48198,
           path: '/assistant/screenshot',
           method: 'POST',
+          headers: daemonRequestHeaders(),
           timeout: 2500
         }, (res) => {
           let body = '';
@@ -975,9 +1458,10 @@ async function captureCleanScreenshot() {
   } catch (err) {
     return { success: false, error: err.message };
   } finally {
-    // Immediately remove the flag so normal desktop screen recording (OBS, Snipping Tool, Win+Shift+S) continues unaffected!
+    // Restore user's configured screen-capture protection after temporary clean capture
+    const latestCfg = readMainConfigSync();
     if (assistantWasVisible && assistantWindow && !assistantWindow.isDestroyed()) {
-      try { assistantWindow.setContentProtection(false); } catch (_) {}
+      try { assistantWindow.setContentProtection(Boolean(latestCfg.assistant_hide_from_capture)); } catch (_) {}
     }
     if (mainWasVisible && mainWindow && !mainWindow.isDestroyed()) {
       try { mainWindow.setContentProtection(false); } catch (_) {}
@@ -988,6 +1472,11 @@ async function captureCleanScreenshot() {
 function startAssistantBridgeServer() {
   const ASSISTANT_PORT = 48199;
   const server = http.createServer((req, res) => {
+    const auth = validateBridgeRequest(req, ASSISTANT_PORT, req.method === 'POST');
+    if (!auth.ok) {
+      res.writeHead(auth.code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ success: false, error: auth.error }));
+    }
     if (req.method === 'POST') {
       let body = '';
       req.on('data', chunk => body += chunk);
@@ -1036,7 +1525,12 @@ function startAssistantBridgeServer() {
             return res.end(JSON.stringify({ success: true }));
           } else if (data.action === 'voice-state') {
             if (data.state === 'recording') {
+              isDaemonRecording = true;
+              activeRecordingSessionType = 'ai';
               showAssistantWindow(false);
+            } else if (activeRecordingSessionType === 'ai') {
+              isDaemonRecording = false;
+              activeRecordingSessionType = 'idle';
             }
             if (assistantWindow && !assistantWindow.isDestroyed()) {
               assistantWindow.webContents.send('assistant-voice-state', data.state || 'idle');
@@ -1103,6 +1597,7 @@ ipcMain.handle('window-maximize', () => {
 });
 ipcMain.handle('window-close', () => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  stopActiveDictationOnWindowClose('dashboard_close_button');
   if (shouldKeepDashboardInMemory()) {
     // Keep pre-warmed for instant (< 30ms) reopen
     mainWindow.hide();
@@ -1348,6 +1843,7 @@ ipcMain.handle('save-config', async (event, config) => {
     if (appUpdater) {
       try { appUpdater.configureScheduler(merged, { runStartupCheck: false }); } catch (_) {}
     }
+    applyAssistantWindowAppearance(merged);
     sendToAllWindows('config-updated', merged);
 
     return { success: true, data: merged };
@@ -1481,12 +1977,7 @@ ipcMain.handle('expand-macro', async (event, text) => {
 // Decrypt and load in-memory audio URL for inline player
 ipcMain.handle('get-audio-url', async (event, id) => {
   try {
-    const encPath = path.join(RECORDINGS_DIR, `${id}.enc`);
-    if (!fs.existsSync(encPath)) {
-      return { success: false, error: 'Recording audio file not found on disk.' };
-    }
-    const encBuffer = fs.readFileSync(encPath);
-    const wavBuffer = decryptAudioBuffer(encBuffer);
+    const wavBuffer = await decryptRecordingBuffer(id);
     const b64 = wavBuffer.toString('base64');
     return { success: true, audioUrl: `data:audio/wav;base64,${b64}` };
   } catch (err) {
@@ -1513,8 +2004,7 @@ ipcMain.handle('extract-audio', async (event, id) => {
       return { success: false, canceled: true };
     }
 
-    const encBuffer = fs.readFileSync(encPath);
-    const wavBuffer = decryptAudioBuffer(encBuffer);
+    const wavBuffer = await decryptRecordingBuffer(id);
     fs.writeFileSync(filePath, wavBuffer);
 
     return { success: true, filePath };
@@ -1547,28 +2037,66 @@ ipcMain.handle('retry-transcription', async (event, id) => {
 // Instant User Identity & Profile Cache (< 0.1ms)
 ipcMain.handle('get-user-cache', async () => {
   try {
+    if (lastKnownLoggedOut) {
+      return { success: true, data: { signed_out: true, name: '', user_name: '', email: '', user_email: '', planName: '', planBadge: '' } };
+    }
     if (fs.existsSync(USER_CACHE_PATH)) {
       const raw = fs.readFileSync(USER_CACHE_PATH, 'utf-8');
-      return { success: true, data: JSON.parse(raw) };
+      const parsed = JSON.parse(raw || '{}');
+      if (parsed && parsed.signed_out) {
+        return { success: true, data: { signed_out: true, name: '', user_name: '', email: '', user_email: '', planName: '', planBadge: '' } };
+      }
+      return { success: true, data: parsed };
     }
-    return { success: true, data: { name: '', user_name: '', planName: '', planBadge: '' } };
+    return { success: true, data: { name: '', user_name: '', email: '', user_email: '', planName: '', planBadge: '' } };
   } catch (err) {
-    return { success: true, data: { name: '', user_name: '', planName: '', planBadge: '' } };
+    return { success: true, data: { name: '', user_name: '', email: '', user_email: '', planName: '', planBadge: '' } };
   }
 });
 
 let quotaCache = null;
 let quotaCacheTime = 0;
 let inFlightQuotaPromise = null;
+let lastKnownAntigravityEmail = '';
+let lastKnownLoggedOut = false;
+
+function reconcileMainAuthCache(isLoggedOut, liveEmail = '') {
+  const cleanEmail = String(liveEmail || '').trim().toLowerCase();
+  if (isLoggedOut) {
+    if (!lastKnownLoggedOut) {
+      quotaCache = null;
+      quotaCacheTime = 0;
+      modelsCache = null;
+      modelsCacheTime = 0;
+    }
+    lastKnownLoggedOut = true;
+    lastKnownAntigravityEmail = '';
+    return;
+  }
+  if (lastKnownLoggedOut && cleanEmail) {
+    quotaCache = null;
+    quotaCacheTime = 0;
+    modelsCache = null;
+    modelsCacheTime = 0;
+  }
+  lastKnownLoggedOut = false;
+  if (cleanEmail) {
+    if (lastKnownAntigravityEmail && lastKnownAntigravityEmail !== cleanEmail) {
+      quotaCache = null;
+      quotaCacheTime = 0;
+      modelsCache = null;
+      modelsCacheTime = 0;
+    }
+    lastKnownAntigravityEmail = cleanEmail;
+  }
+}
 
 // Retrieve live Antigravity user quota and word allowance approximations
 ipcMain.handle('get-quota-summary', async () => {
   const now = Date.now();
-  // Return in-memory cache if less than 20 seconds old (< 0.1ms)
-  if (quotaCache && (now - quotaCacheTime < 20000)) {
+  if (!lastKnownLoggedOut && quotaCache && !quotaCache.loggedOut && (now - quotaCacheTime < 20000)) {
     return quotaCache;
   }
-  // Deduplicate ALL concurrent callers (both daemon RPC and worker fallback)
   if (inFlightQuotaPromise) {
     return inFlightQuotaPromise;
   }
@@ -1579,67 +2107,73 @@ ipcMain.handle('get-quota-summary', async () => {
       try {
         const daemonRes = await callDaemonControl('/assistant/quota', {}, 10000);
         if (daemonRes && daemonRes.success) {
-          quotaCache = daemonRes;
-          quotaCacheTime = Date.now();
+          reconcileMainAuthCache(Boolean(daemonRes.loggedOut || daemonRes.authenticated === false), daemonRes.user && daemonRes.user.email);
+          if (!daemonRes.loggedOut && daemonRes.authenticated !== false) {
+            quotaCache = daemonRes;
+            quotaCacheTime = Date.now();
+          } else {
+            quotaCache = null;
+            quotaCacheTime = 0;
+          }
           return daemonRes;
         }
       } catch (_) {}
 
-      // Read local models cache instantly if daemon is offline/cold-booting
-      const modelsCacheFile = path.join(DATA_DIR, 'models_cache.json');
-      if (fs.existsSync(modelsCacheFile)) {
-        try {
-          const cachedModels = JSON.parse(fs.readFileSync(modelsCacheFile, 'utf-8'));
-          if (cachedModels && cachedModels.success && Array.isArray(cachedModels.allModels)) {
-            modelsCache = cachedModels;
-            modelsCacheTime = Date.now();
-            return cachedModels;
-          }
-        } catch (_) {}
-      }
-
       return await new Promise((resolve) => {
         runBackendCommand('quota', [], { timeout: 15000 }, (error, stdout, stderr) => {
           if (error) {
-            if (fs.existsSync(USER_CACHE_PATH)) {
+            if (!lastKnownLoggedOut && fs.existsSync(USER_CACHE_PATH)) {
               try {
                 const cached = JSON.parse(fs.readFileSync(USER_CACHE_PATH, 'utf-8'));
-                const fallbackRes = {
-                  success: true,
-                  cached: true,
-                  user: {
-                    name: cached.name || cached.user_name || '',
-                    email: cached.email || cached.user_email || '',
-                    planName: cached.planName || cached.plan_name || '',
-                    planBadge: cached.planBadge || cached.plan_badge || '',
-                    availablePromptCredits: cached.availablePromptCredits || 0,
-                    availableFlowCredits: cached.availableFlowCredits || 0
-                  },
-                  gemini: {
-                    weeklyPercentRemaining: cached.weekly_percent !== undefined ? cached.weekly_percent : 100,
-                    fiveHourPercentRemaining: cached.five_hour_percent !== undefined ? cached.five_hour_percent : 100,
-                    weeklyResetHuman: cached.weekly_reset || 'Active',
-                    fiveHourResetHuman: cached.five_hour_reset || 'Active'
-                  },
-                  thirdParty: {
-                    weeklyPercentRemaining: cached.tp_weekly_percent !== undefined ? cached.tp_weekly_percent : 100,
-                    fiveHourPercentRemaining: cached.tp_five_hour_percent !== undefined ? cached.tp_five_hour_percent : 100,
-                    weeklyResetHuman: cached.tp_weekly_reset || 'Active',
-                    fiveHourResetHuman: cached.tp_five_hour_reset || 'Active'
-                  }
-                };
-                quotaCache = fallbackRes;
-                quotaCacheTime = Date.now();
-                return resolve(fallbackRes);
+                const cEmail = (cached.email || cached.user_email || '').trim().toLowerCase();
+                const hasIdentity = Boolean(cEmail || cached.name || cached.user_name);
+                const emailMatches = (!lastKnownAntigravityEmail || !cEmail || cEmail === lastKnownAntigravityEmail);
+                if (!cached.signed_out && hasIdentity && emailMatches) {
+                  const fallbackRes = {
+                    success: true,
+                    authenticated: true,
+                    loggedOut: false,
+                    cached: true,
+                    user: {
+                      name: cached.name || cached.user_name || '',
+                      email: cached.email || cached.user_email || '',
+                      planName: cached.planName || cached.plan_name || '',
+                      planBadge: cached.planBadge || cached.plan_badge || '',
+                      availablePromptCredits: cached.availablePromptCredits || 0,
+                      availableFlowCredits: cached.availableFlowCredits || 0
+                    },
+                    gemini: {
+                      weeklyPercentRemaining: cached.weekly_percent !== undefined ? cached.weekly_percent : 100,
+                      fiveHourPercentRemaining: cached.five_hour_percent !== undefined ? cached.five_hour_percent : 100,
+                      weeklyResetHuman: cached.weekly_reset || 'Active',
+                      fiveHourResetHuman: cached.five_hour_reset || 'Active'
+                    },
+                    thirdParty: {
+                      weeklyPercentRemaining: cached.tp_weekly_percent !== undefined ? cached.tp_weekly_percent : 100,
+                      fiveHourPercentRemaining: cached.tp_five_hour_percent !== undefined ? cached.tp_five_hour_percent : 100,
+                      weeklyResetHuman: cached.tp_weekly_reset || 'Active',
+                      fiveHourResetHuman: cached.tp_five_hour_reset || 'Active'
+                    }
+                  };
+                  quotaCache = fallbackRes;
+                  quotaCacheTime = Date.now();
+                  return resolve(fallbackRes);
+                }
               } catch (_) {}
             }
             return resolve({ success: false, error: stderr || error.message });
           }
           try {
             const res = parseBackendJson(stdout);
-            if (res.success) {
-              quotaCache = res;
-              quotaCacheTime = Date.now();
+            if (res && res.success) {
+              reconcileMainAuthCache(Boolean(res.loggedOut || res.authenticated === false), res.user && res.user.email);
+              if (!res.loggedOut && res.authenticated !== false) {
+                quotaCache = res;
+                quotaCacheTime = Date.now();
+              } else {
+                quotaCache = null;
+                quotaCacheTime = 0;
+              }
             }
             resolve(res);
           } catch (parseErr) {
@@ -1732,7 +2266,7 @@ function callDirectGrpcModel(port, csrfToken, prompt, model = 'MODEL_GOOGLE_GEMI
   });
 }
 
-function callDaemonControl(endpoint, payload, timeoutMs = 25000) {
+function callDaemonControl(endpoint, payload, timeoutMs = 25000, _retriedAuth = false) {
   return new Promise((resolve, reject) => {
     const postData = JSON.stringify(payload || {});
     const req = http.request({
@@ -1740,15 +2274,19 @@ function callDaemonControl(endpoint, payload, timeoutMs = 25000) {
       port: 48198,
       path: endpoint,
       method: 'POST',
-      headers: {
+      headers: daemonRequestHeaders({
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(postData)
-      },
+      }),
       timeout: timeoutMs
     }, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);
       res.on('end', () => {
+        if ((res.statusCode === 401 || res.statusCode === 403) && !_retriedAuth) {
+          getBridgeToken(true);
+          return callDaemonControl(endpoint, payload, timeoutMs, true).then(resolve).catch(reject);
+        }
         try {
           resolve(JSON.parse(data));
         } catch (e) {
@@ -1766,18 +2304,106 @@ function callDaemonControl(endpoint, payload, timeoutMs = 25000) {
   });
 }
 
-function callDaemonControlGet(endpoint, timeoutMs = 5000) {
+function callDaemonStream(endpoint, payload, onEvent, timeoutMs = 120000, _retriedAuth = false) {
+  return new Promise((resolve, reject) => {
+    const postData = JSON.stringify(payload || {});
+    let finalResult = null;
+    let settled = false;
+    let lineBuf = '';
+
+    const finishErr = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    const finishOk = (res) => {
+      if (settled) return;
+      settled = true;
+      resolve(res);
+    };
+
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port: 48198,
+      path: endpoint,
+      method: 'POST',
+      headers: daemonRequestHeaders({
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(postData)
+      }),
+      timeout: timeoutMs
+    }, (res) => {
+      if ((res.statusCode === 401 || res.statusCode === 403) && !_retriedAuth) {
+        res.resume();
+        settled = true;
+        getBridgeToken(true);
+        return callDaemonStream(endpoint, payload, onEvent, timeoutMs, true).then(resolve).catch(reject);
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        return finishErr(new Error(`Stream HTTP ${res.statusCode}`));
+      }
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        lineBuf += chunk;
+        let idx;
+        while ((idx = lineBuf.indexOf('\n')) !== -1) {
+          const rawLine = lineBuf.slice(0, idx).trim();
+          lineBuf = lineBuf.slice(idx + 1);
+          if (!rawLine) continue;
+          try {
+            const evt = JSON.parse(rawLine);
+            if (evt && evt.type === 'final' && evt.result) {
+              finalResult = evt.result;
+            } else if (evt && typeof onEvent === 'function') {
+              onEvent(evt);
+            }
+          } catch (_) {}
+        }
+      });
+      res.on('end', () => {
+        const leftover = lineBuf.trim();
+        if (leftover) {
+          try {
+            const evt = JSON.parse(leftover);
+            if (evt && evt.type === 'final' && evt.result) finalResult = evt.result;
+            else if (evt && typeof onEvent === 'function') onEvent(evt);
+          } catch (_) {}
+        }
+        if (finalResult && typeof finalResult === 'object') {
+          finishOk(finalResult);
+        } else {
+          finishErr(new Error('Stream ended without final payload'));
+        }
+      });
+    });
+    req.on('error', finishErr);
+    req.on('timeout', () => {
+      req.destroy();
+      finishErr(new Error('Daemon stream timed out'));
+    });
+    req.write(postData);
+    req.end();
+  });
+}
+
+function callDaemonControlGet(endpoint, timeoutMs = 5000, _retriedAuth = false) {
   return new Promise((resolve, reject) => {
     const req = http.request({
       hostname: '127.0.0.1',
       port: 48198,
       path: endpoint,
       method: 'GET',
+      headers: daemonRequestHeaders(),
       timeout: timeoutMs
     }, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);
       res.on('end', () => {
+        if ((res.statusCode === 401 || res.statusCode === 403) && !_retriedAuth) {
+          getBridgeToken(true);
+          return callDaemonControlGet(endpoint, timeoutMs, true).then(resolve).catch(reject);
+        }
         try {
           resolve(JSON.parse(data));
         } catch (e) {
@@ -1794,9 +2420,14 @@ function callDaemonControlGet(endpoint, timeoutMs = 5000) {
   });
 }
 
-ipcMain.handle('get-available-models', async () => {
+ipcMain.handle('get-available-models', async (event, opts) => {
+  const forceRefresh = Boolean(opts && opts.refresh);
   const now = Date.now();
-  if (modelsCache && (now - modelsCacheTime < 30000)) {
+  if (lastKnownLoggedOut) {
+    modelsCache = null;
+    modelsCacheTime = 0;
+  }
+  if (!forceRefresh && !lastKnownLoggedOut && modelsCache && (now - modelsCacheTime < 30000)) {
     return modelsCache;
   }
   if (inFlightModelsPromise) {
@@ -1806,56 +2437,62 @@ ipcMain.handle('get-available-models', async () => {
   inFlightModelsPromise = (async () => {
     try {
       await waitForDaemonReady(15000);
-      // 1. In-process daemon control (< 1ms)
+      // 1. In-process daemon control (< 1ms live query to Antigravity Language Server)
       try {
         const daemonRes = await callDaemonControl('/assistant/models', {}, 10000);
-        if (daemonRes && daemonRes.success) {
+        if (daemonRes && (daemonRes.loggedOut || daemonRes.authenticated === false)) {
+          reconcileMainAuthCache(true);
+          return daemonRes;
+        }
+        if (daemonRes && daemonRes.success && Array.isArray(daemonRes.allModels) && daemonRes.allModels.length > 0) {
+          reconcileMainAuthCache(false, daemonRes.accountEmail);
           modelsCache = daemonRes;
           modelsCacheTime = Date.now();
           return daemonRes;
         }
       } catch (_) {}
 
-      // 2. Backend worker fallback
-      // Read local models cache instantly if daemon is offline/cold-booting
+      // 2. Standalone CLI worker query
+      const workerRes = await new Promise((resolve) => {
+        runBackendCommand('models', [], { timeout: 15000 }, (error, stdout) => {
+          if (error || !stdout) return resolve(null);
+          try {
+            const res = parseBackendJson(stdout);
+            return resolve(res);
+          } catch (_) {
+            return resolve(null);
+          }
+        });
+      });
+
+      if (workerRes && (workerRes.loggedOut || workerRes.authenticated === false)) {
+        reconcileMainAuthCache(true);
+        return workerRes;
+      }
+
+      if (workerRes && workerRes.success && Array.isArray(workerRes.allModels) && workerRes.allModels.length > 0) {
+        reconcileMainAuthCache(false, workerRes.accountEmail);
+        modelsCache = workerRes;
+        modelsCacheTime = Date.now();
+        return workerRes;
+      }
+
+      // 3. Offline fallback ONLY when signed in AND matching current account email
       const modelsCacheFile = path.join(DATA_DIR, 'models_cache.json');
-      if (fs.existsSync(modelsCacheFile)) {
+      if (!lastKnownLoggedOut && fs.existsSync(modelsCacheFile)) {
         try {
           const cachedModels = JSON.parse(fs.readFileSync(modelsCacheFile, 'utf-8'));
-          if (cachedModels && cachedModels.success && Array.isArray(cachedModels.allModels)) {
-            modelsCache = cachedModels;
+          const cachedEmail = String(cachedModels.accountEmail || '').trim().toLowerCase();
+          const emailOk = !lastKnownAntigravityEmail || !cachedEmail || cachedEmail === lastKnownAntigravityEmail;
+          if (emailOk && cachedModels && cachedModels.success && (cachedModels.catalogVersion || 1) >= 2 && Array.isArray(cachedModels.allModels) && cachedModels.allModels.length > 0) {
+            modelsCache = { ...cachedModels, cached: true };
             modelsCacheTime = Date.now();
-            return cachedModels;
+            return modelsCache;
           }
         } catch (_) {}
       }
 
-      return await new Promise((resolve) => {
-        runBackendCommand('models', [], { timeout: 15000 }, (error, stdout, stderr) => {
-          if (error) {
-            const cacheFile = path.join(DATA_DIR, 'models_cache.json');
-            if (fs.existsSync(cacheFile)) {
-              try {
-                const data = JSON.parse(fs.readFileSync(cacheFile, 'utf-8'));
-                modelsCache = data;
-                modelsCacheTime = Date.now();
-                return resolve(data);
-              } catch (_) {}
-            }
-            return resolve({ success: false, error: stderr || error.message });
-          }
-          try {
-            const res = parseBackendJson(stdout);
-            if (res.success) {
-              modelsCache = res;
-              modelsCacheTime = Date.now();
-            }
-            resolve(res);
-          } catch (parseErr) {
-            resolve({ success: false, error: `Invalid models response: ${stdout}` });
-          }
-        });
-      });
+      return workerRes || { success: false, authenticated: !lastKnownLoggedOut, loggedOut: lastKnownLoggedOut, primaryModels: [], allModels: [], error: 'Failed to load models from Antigravity' };
     } finally {
       inFlightModelsPromise = null;
     }
@@ -1873,8 +2510,28 @@ ipcMain.handle('open-assistant', () => {
 });
 
 ipcMain.handle('close-assistant', () => {
+  stopActiveDictationOnWindowClose('assistant_close_button');
   hideAssistantWindow();
   return { success: true };
+});
+
+ipcMain.handle('set-assistant-appearance', (event, partialCfg) => {
+  try {
+    const merged = { ...DEFAULT_APP_CONFIG, ...readMainConfigSync(), ...(partialCfg || {}) };
+    applyAssistantWindowAppearance(merged);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('preview-pill', async (event, opts) => {
+  try {
+    const duration = Number((opts && opts.duration) || 3.5);
+    return await callDaemonControl('/pill/preview', { duration }, 2500);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
 });
 
 ipcMain.handle('toggle-assistant', () => {
@@ -1901,41 +2558,117 @@ ipcMain.handle('open-dashboard', (event, opts) => {
 });
 
 ipcMain.handle('get-daemon-status', async () => {
+  const agLocal = await detectAntigravityInstallation();
   try {
     const res = await callDaemonControlGet('/status', 1500);
     if (res && typeof res === 'object') {
-      return { success: true, online: true, ...res };
+      reconcileMainAuthCache(Boolean(res.antigravity_logged_out), res.antigravity_email);
+      return {
+        success: true,
+        online: true,
+        ...res,
+        antigravity_installed: Boolean(res.antigravity_installed || res.ls_connected || agLocal.installed),
+        antigravity_authenticated: Boolean(res.antigravity_authenticated && !res.antigravity_logged_out),
+        antigravity_logged_out: Boolean(res.antigravity_logged_out),
+        antigravity_email: res.antigravity_email || '',
+        antigravity_name: res.antigravity_name || '',
+        antigravity_download_url: res.antigravity_download_url || ANTIGRAVITY_DOWNLOAD_URL,
+        antigravity_website_url: res.antigravity_website_url || ANTIGRAVITY_WEBSITE_URL,
+      };
     }
   } catch (_) {}
-  return { success: true, online: false, status: 'offline', ls_connected: false };
+  return {
+    success: true,
+    online: false,
+    status: 'offline',
+    ls_connected: false,
+    antigravity_installed: agLocal.installed,
+    antigravity_authenticated: !lastKnownLoggedOut,
+    antigravity_logged_out: lastKnownLoggedOut,
+    antigravity_email: '',
+    antigravity_name: '',
+    antigravity_source: agLocal.source,
+    antigravity_download_url: ANTIGRAVITY_DOWNLOAD_URL,
+    antigravity_website_url: ANTIGRAVITY_WEBSITE_URL,
+  };
 });
 
-ipcMain.handle('query-assistant', async (event, params) => {
-  // 1. Primary Route: In-process Daemon Server (< 1ms dispatch, zero process startup delay)
+ipcMain.handle('get-antigravity-status', async (event, opts) => {
+  const refresh = Boolean(opts && opts.refresh);
+  const localInfo = await detectAntigravityInstallation({ refresh });
+  let daemonStatus = null;
   try {
-    const daemonRes = await callDaemonControl('/assistant/query', params, 120000);
+    daemonStatus = await callDaemonControlGet('/status', 1200);
+  } catch (_) {}
+
+  if (daemonStatus && typeof daemonStatus === 'object') {
+    reconcileMainAuthCache(Boolean(daemonStatus.antigravity_logged_out), daemonStatus.antigravity_email);
+  }
+
+  const basePayload = {
+    success: true,
+    ...localInfo,
+    authenticated: daemonStatus ? Boolean(daemonStatus.antigravity_authenticated && !daemonStatus.antigravity_logged_out) : !lastKnownLoggedOut,
+    loggedOut: daemonStatus ? Boolean(daemonStatus.antigravity_logged_out) : lastKnownLoggedOut,
+    email: (daemonStatus && daemonStatus.antigravity_email) || '',
+    name: (daemonStatus && daemonStatus.antigravity_name) || '',
+  };
+
+  if (localInfo.installed) {
+    return basePayload;
+  }
+  try {
+    const daemonAg = await callDaemonControlGet('/antigravity-status', 1500);
+    if (daemonAg && typeof daemonAg === 'object') {
+      return {
+        ...basePayload,
+        ...daemonAg,
+        installed: Boolean(daemonAg.installed || localInfo.installed),
+        downloadUrl: ANTIGRAVITY_DOWNLOAD_URL,
+        websiteUrl: ANTIGRAVITY_WEBSITE_URL,
+      };
+    }
+  } catch (_) {}
+  return basePayload;
+});
+
+ipcMain.handle('open-external-url', async (event, rawUrl) => {
+  const target = String(rawUrl || '').trim();
+  if (!target || (!target.startsWith('https://') && !target.startsWith('http://'))) {
+    return { success: false, error: 'Unsupported URL scheme' };
+  }
+  try {
+    await shell.openExternal(target);
+    return { success: true, url: target };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+});
+
+async function callDaemonOrCli(daemonEndpoint, cliSubcmd, params = {}, timeoutMs = 30000) {
+  try {
+    const daemonRes = await callDaemonControl(daemonEndpoint, params, timeoutMs);
     if (daemonRes && typeof daemonRes === 'object' && ('success' in daemonRes)) {
       return daemonRes;
     }
   } catch (daemonErr) {
-    console.warn('[Main] Daemon query endpoint unreachable, using backend runner:', daemonErr.message);
+    console.warn(`[Main] Daemon ${daemonEndpoint} unreachable, using backend runner:`, daemonErr.message);
   }
 
-  // 2. Direct Fallback: Standalone daemon process execution (preserves full agentic prompt & MCP execution)
   return new Promise((resolve) => {
     const payload = JSON.stringify(params || {});
     let cliArgs = [payload];
     let tmpPayloadFile = null;
     if (Buffer.byteLength(payload, 'utf8') > 12000) {
       try {
-        tmpPayloadFile = path.join(os.tmpdir(), `agflow_query_${Date.now()}_${Math.random().toString(36).slice(2)}.json`);
+        tmpPayloadFile = path.join(os.tmpdir(), `agflow_${cliSubcmd}_${Date.now()}_${Math.random().toString(36).slice(2)}.json`);
         fs.writeFileSync(tmpPayloadFile, payload, 'utf-8');
         cliArgs = ['--payload-file', tmpPayloadFile];
       } catch (_) {
         tmpPayloadFile = null;
       }
     }
-    runBackendCommand('query', cliArgs, { maxBuffer: 15 * 1024 * 1024, timeout: 120000 }, (error, stdout, stderr) => {
+    runBackendCommand(cliSubcmd, cliArgs, { maxBuffer: 15 * 1024 * 1024, timeout: timeoutMs }, (error, stdout, stderr) => {
       if (tmpPayloadFile) {
         try { fs.unlinkSync(tmpPayloadFile); } catch (_) {}
       }
@@ -1945,19 +2678,107 @@ ipcMain.handle('query-assistant', async (event, params) => {
       try {
         resolve(parseBackendJson(stdout));
       } catch (parseErr) {
-        resolve({ success: false, error: `Invalid assistant response: ${stdout}` });
+        resolve({ success: false, error: `Invalid response for ${cliSubcmd}: ${stdout}` });
       }
     });
   });
+}
+
+ipcMain.handle('query-assistant', async (event, params) => {
+  const { streamId, ...cleanParams } = params || {};
+  if (streamId) {
+    try {
+      const streamed = await callDaemonStream('/assistant/query-stream', cleanParams, (evt) => {
+        try { event.sender.send('assistant-stream-event', { streamId, ...evt }); } catch (_) {}
+      }, 120000);
+      if (streamed && typeof streamed === 'object' && ('success' in streamed)) {
+        return streamed;
+      }
+    } catch (_) {}
+  }
+  return await callDaemonOrCli('/assistant/query', 'query', cleanParams, 120000);
 });
 
-ipcMain.handle('execute-system-command', async (event, command) => {
-  const cleanCmd = (command || '').trim();
+ipcMain.handle('resolve-assistant-approval', async (event, params) => {
+  const { streamId, ...cleanParams } = params || {};
+  if (streamId) {
+    try {
+      const streamed = await callDaemonStream('/assistant/approval/resolve-stream', cleanParams, (evt) => {
+        try { event.sender.send('assistant-stream-event', { streamId, ...evt }); } catch (_) {}
+      }, 120000);
+      if (streamed && typeof streamed === 'object' && ('success' in streamed)) {
+        return streamed;
+      }
+    } catch (_) {}
+  }
+  return await callDaemonOrCli('/assistant/approval/resolve', 'approval-resolve', cleanParams, 120000);
+});
+
+ipcMain.handle('get-assistant-conversations', async (event, params) => {
+  return await callDaemonOrCli('/assistant/conversations/list', 'conversations-list', params || {}, 10000);
+});
+
+ipcMain.handle('get-assistant-conversation', async (event, params) => {
+  const payload = typeof params === 'string' ? { conversation_id: params } : (params || {});
+  return await callDaemonOrCli('/assistant/conversations/get', 'conversation-get', payload, 15000);
+});
+
+ipcMain.handle('rename-assistant-conversation', async (event, params) => {
+  return await callDaemonOrCli('/assistant/conversations/rename', 'conversation-rename', params || {}, 8000);
+});
+
+ipcMain.handle('pin-assistant-conversation', async (event, params) => {
+  return await callDaemonOrCli('/assistant/conversations/pin', 'conversation-pin', params || {}, 8000);
+});
+
+ipcMain.handle('delete-assistant-conversation', async (event, params) => {
+  const payload = typeof params === 'string' ? { conversation_id: params } : (params || {});
+  return await callDaemonOrCli('/assistant/conversations/delete', 'conversation-delete', payload, 10000);
+});
+
+ipcMain.handle('clear-assistant-conversations', async () => {
+  return await callDaemonOrCli('/assistant/conversations/clear', 'conversations-clear', {}, 10000);
+});
+
+ipcMain.handle('pick-assistant-image', async () => {
+  try {
+    const targetWin = (assistantWindow && !assistantWindow.isDestroyed()) ? assistantWindow : mainWindow;
+    const picked = await dialog.showOpenDialog(targetWin || undefined, {
+      title: 'Attach Image to AntigravityFlow AI',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }
+      ]
+    });
+    if (picked.canceled || !picked.filePaths || !picked.filePaths.length) {
+      return { success: false, canceled: true };
+    }
+    const fpath = picked.filePaths[0];
+    const img = nativeImage.createFromPath(fpath);
+    if (!img || img.isEmpty()) {
+      return { success: false, error: 'Selected file could not be read as an image.' };
+    }
+    const size = img.getSize();
+    return {
+      success: true,
+      data_url: img.toDataURL(),
+      width: size.width,
+      height: size.height,
+      label: path.basename(fpath)
+    };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('execute-system-command', async (event, payload) => {
+  const cleanCmd = (typeof payload === 'string' ? payload : (payload && payload.command ? String(payload.command) : '')).trim();
+  const shellType = (typeof payload === 'object' && payload && payload.shell) ? String(payload.shell).toLowerCase() : 'powershell';
   if (!cleanCmd) {
-    return { success: false, stdout: '', stderr: 'Empty command', exit_code: 1, duration: '0.00', command: '' };
+    return { success: false, stdout: '', stderr: 'Empty command', exit_code: 1, duration: '0.00', command: '', shell: shellType };
   }
   try {
-    const daemonRes = await callDaemonControl('/assistant/exec', { command: cleanCmd, shell: 'powershell' }, 18000);
+    const daemonRes = await callDaemonControl('/assistant/exec', { command: cleanCmd, shell: shellType }, 35000);
     if (daemonRes && typeof daemonRes === 'object' && ('success' in daemonRes)) {
       return daemonRes;
     }
@@ -1966,31 +2787,42 @@ ipcMain.handle('execute-system-command', async (event, command) => {
   try {
     if (fs.existsSync(CONFIG_PATH)) {
       const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8') || '{}');
-      if (cfg.enable_system_commands === false) {
+      if (cfg.enable_system_commands === false || String(cfg.ai_execution_mode || '').toLowerCase() === 'disabled') {
         return {
           success: false,
           stdout: '',
           stderr: 'System command execution is disabled by user policy in Settings.',
           exit_code: -1,
           duration: '0.00',
-          command: cleanCmd
+          command: cleanCmd,
+          shell: shellType
         };
       }
     }
   } catch (_) {}
 
-  // Direct native PowerShell execution via Node.js (0ms Python startup overhead)
+  // Direct hidden execution via Node.js (zero console window popup)
   return new Promise((resolve) => {
     const start = Date.now();
-    execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', cleanCmd], { timeout: 15000 }, (error, stdout, stderr) => {
+    let bin = 'powershell.exe';
+    let args = ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', cleanCmd];
+    if (shellType === 'cmd' || shellType === 'bat') {
+      bin = 'cmd.exe';
+      args = ['/d', '/c', cleanCmd];
+    } else if (shellType === 'python' || shellType === 'py') {
+      bin = getPythonExecutable(true);
+      args = ['-c', cleanCmd];
+    }
+    execFile(bin, args, { windowsHide: true, timeout: 30000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
       const dur = ((Date.now() - start) / 1000).toFixed(2);
       resolve({
         success: !error,
         stdout: (stdout || '').trim(),
         stderr: (stderr || (error ? error.message : '')).trim(),
-        exit_code: error ? (error.code || 1) : 0,
+        exit_code: error ? (typeof error.code === 'number' ? error.code : 1) : 0,
         duration: dur,
-        command: cleanCmd
+        command: cleanCmd,
+        shell: shellType
       });
     });
   });
@@ -2043,7 +2875,7 @@ ipcMain.handle('resize-assistant', async (event, size) => {
     const bounds = assistantWindow.getBounds();
     const rawW = (size && size.width) ? Math.round(size.width) : bounds.width;
     const rawH = (size && size.height) ? Math.round(size.height) : bounds.height;
-    const newW = Math.min(Math.max(rawW, 260), 960);
+    const newW = Math.min(Math.max(rawW, 260), 1120);
     const newH = Math.min(Math.max(rawH, 260), 960);
     assistantWindow.setSize(newW, newH, true);
     saveAssistantBoundsSync();
@@ -2096,29 +2928,21 @@ ipcMain.handle('web-search', async (event, query) => {
 });
 
 ipcMain.handle('trigger-dictation', async (event, params) => {
-  return new Promise((resolve) => {
+  try {
     const action = (params && params.action) || 'toggle';
     const sessionType = (params && params.session_type) || 'ai';
-    const payload = JSON.stringify({ action: action, session_type: sessionType });
-    const req = http.request({
-      hostname: '127.0.0.1',
-      port: 48198,
-      path: '/dictation/trigger',
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
-      timeout: 3000
-    }, (res) => {
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => {
-        try { resolve(JSON.parse(data)); } catch (e) { resolve({ success: true }); }
-      });
-    });
-    req.on('error', () => resolve({ success: false, error: 'Daemon not reachable' }));
-    req.on('timeout', () => { req.destroy(); resolve({ success: false, error: 'Daemon request timed out' }); });
-    req.write(payload);
-    req.end();
-  });
+    const mode = params && params.mode ? String(params.mode) : undefined;
+    const payload = { action, session_type: sessionType };
+    if (mode) payload.mode = mode;
+    const res = await callDaemonControl('/dictation/trigger', payload, 3000);
+    if (res && typeof res.recording === 'boolean') {
+      isDaemonRecording = res.recording;
+      activeRecordingSessionType = res.recording ? sessionType : 'idle';
+    }
+    return res;
+  } catch (_) {
+    return { success: false, error: 'Daemon not reachable' };
+  }
 });
 
 ipcMain.handle('get-system-theme', () => {
@@ -2178,13 +3002,33 @@ ipcMain.handle('open-update-center', () => {
   return { success: true };
 });
 
-ipcMain.handle('get-audio-input-devices', async () => {
+ipcMain.handle('get-audio-input-devices', async (event, opts) => {
+  const forceRefresh = Boolean(opts && opts.refresh);
+  const endpoint = forceRefresh ? '/assistant/audio-devices?refresh=1' : '/assistant/audio-devices';
   try {
     await waitForDaemonReady(8000);
-    const res = await callDaemonControlGet('/assistant/audio-devices', 3000);
+    const res = await callDaemonControlGet(endpoint, 4000);
     if (res && res.success) return res;
   } catch (_) {}
   return { success: false, devices: [] };
+});
+
+ipcMain.handle('cleanup-audio-vault', async (event, opts) => {
+  const payload = (opts && typeof opts === 'object') ? opts : {};
+  try {
+    const daemonRes = await callDaemonControl('/assistant/vault/cleanup', payload, 15000);
+    if (daemonRes && daemonRes.success) return daemonRes;
+  } catch (_) {}
+  return new Promise((resolve) => {
+    runBackendCommand('vault-cleanup', [JSON.stringify(payload)], { timeout: 15000 }, (error, stdout, stderr) => {
+      if (error) return resolve({ success: false, error: stderr || error.message });
+      try {
+        resolve(parseBackendJson(stdout));
+      } catch (_) {
+        resolve({ success: false, error: 'Invalid cleanup response' });
+      }
+    });
+  });
 });
 
 ipcMain.handle('open-data-folder', async () => {

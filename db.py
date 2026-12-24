@@ -1,13 +1,22 @@
+import base64
 import json
 import os
 import re
+import shutil
 import sqlite3
+import tempfile
 import threading
 import time
+import uuid
 from datetime import datetime
 
 _DB_LOCK = threading.RLock()
 _DB_INITIALIZED = False
+_DB_THREAD_LOCAL = threading.local()
+_CONFIG_CACHE_LOCK = threading.Lock()
+_CONFIG_CACHE = {"key": None, "cfg": None}
+_SYNC_TIMER_LOCK = threading.Lock()
+_SYNC_TIMER = None
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCAL_DATA = os.path.join(BASE_DIR, "data")
@@ -26,6 +35,11 @@ VOCAB_PATH = os.path.join(DATA_DIR, "vocabulary.json")
 USER_CACHE_PATH = os.path.join(DATA_DIR, "user_cache.json")
 DB_PATH = os.path.join(DATA_DIR, "flow.db")
 KEY_RECORDING_LOCK = os.path.join(DATA_DIR, ".key_recording")
+
+
+def get_assistant_media_dir() -> str:
+    """Returns the persistent media attachment directory inside the active DATA_DIR."""
+    return os.path.join(DATA_DIR, "assistant_media")
 
 from prompts import (
     PROMPT_AUTHENTIC_FLOW, PROMPT_DEFAULT_CUSTOM,
@@ -62,6 +76,8 @@ DEFAULT_CONFIG = {
     "ai_hotkey": "windows+ctrl",
     "ai_hotkey_mode": "both",
     "enable_system_commands": True,
+    "ai_execution_mode": "review_dangerous",
+    "command_timeout_seconds": 30,
     "enable_screen_vision": True,
     "ai_assistant_model": "MODEL_GOOGLE_GEMINI_2_5_FLASH",
     "ai_assistant_thinking_level": "high",
@@ -78,6 +94,29 @@ DEFAULT_CONFIG = {
     "keep_dashboard_in_memory": True,
     "auto_mute_media_on_dictate": True,
     "mic_device": "",
+    "stop_trailing_ms": 250,
+    "audio_retention_days": 0,
+    "assistant_font_size": 13,
+    "assistant_bg_opacity": 92,
+    "assistant_window_opacity": 100,
+    "assistant_blur": 24,
+    "assistant_corner_radius": 14,
+    "assistant_accent": "amber",
+    "assistant_always_on_top": True,
+    "assistant_hide_from_capture": False,
+    "assistant_density": "comfortable",
+    "assistant_auto_grow": True,
+    "pill_visibility": "active_only",
+    "pill_layout": "vertical",
+    "pill_scale": 1.0,
+    "pill_text_size": 11,
+    "pill_show_text": False,
+    "pill_opacity": 95,
+    "pill_blur": 35,
+    "pill_sensitivity": 1.2,
+    "pill_accent": "gold",
+    "pill_position": "right",
+    "pill_hide_from_capture": False,
     "update_channel": "stable",
     "auto_check_updates": True,
     "update_check_interval_hours": 24,
@@ -87,13 +126,82 @@ DEFAULT_CONFIG = {
     "skipped_update_version": ""
 }
 
+class _PooledConnProxy:
+    """Wraps a persistent thread-local sqlite3.Connection so legacy `conn.close()` is a no-op."""
+    def __init__(self, conn: sqlite3.Connection):
+        self._conn = conn
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def __enter__(self):
+        return self._conn.__enter__()
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        return self._conn.__exit__(exc_type, exc_val, exc_tb)
+
+    def close(self):
+        pass
+
+
+def _is_temp_db_path(target_path: str) -> bool:
+    try:
+        tmp_dir = os.path.normcase(os.path.abspath(tempfile.gettempdir()))
+        abs_p = os.path.normcase(os.path.abspath(target_path or ""))
+        return os.path.commonpath([tmp_dir, abs_p]) == tmp_dir
+    except Exception:
+        return False
+
+
+def close_cached_db():
+    """Closes the calling thread's pooled SQLite connection if any."""
+    rec = getattr(_DB_THREAD_LOCAL, "pooled", None)
+    _DB_THREAD_LOCAL.pooled = None
+    if isinstance(rec, dict) and rec.get("conn") is not None:
+        try:
+            rec["conn"].close()
+        except Exception:
+            pass
+
+
+def checkpoint_and_close_db():
+    """Flushes the SQLite WAL journal cleanly and closes the current thread's cached connection."""
+    with _DB_LOCK:
+        try:
+            conn = get_db()
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            except Exception:
+                pass
+        except Exception:
+            pass
+        finally:
+            close_cached_db()
+
+
 def get_db():
-    """Returns a high-concurrency SQLite connection with row factory enabled."""
-    conn = sqlite3.connect(DB_PATH, timeout=10.0)
+    """Returns a high-concurrency SQLite connection with row factory and per-thread pooling."""
+    abs_db = os.path.abspath(DB_PATH)
+    if _is_temp_db_path(abs_db):
+        # Never hold open handles to temp test DBs so Windows temp dirs delete cleanly
+        close_cached_db()
+        conn = sqlite3.connect(abs_db, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA temp_store = MEMORY;")
+        return conn
+
+    rec = getattr(_DB_THREAD_LOCAL, "pooled", None)
+    if isinstance(rec, dict) and rec.get("path") == abs_db and rec.get("conn") is not None:
+        return _PooledConnProxy(rec["conn"])
+
+    close_cached_db()
+    conn = sqlite3.connect(abs_db, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA synchronous = NORMAL;")
     conn.execute("PRAGMA temp_store = MEMORY;")
-    return conn
+    _DB_THREAD_LOCAL.pooled = {"path": abs_db, "conn": conn}
+    return _PooledConnProxy(conn)
 
 def init_db(force: bool = False):
     global _DB_INITIALIZED
@@ -188,6 +296,111 @@ def init_db(force: bool = False):
                 );
                 """)
 
+                conn.execute("""
+                CREATE TABLE IF NOT EXISTS assistant_conversations (
+                    id TEXT PRIMARY KEY,
+                    title TEXT DEFAULT 'New Conversation',
+                    model_id TEXT DEFAULT '',
+                    mode TEXT DEFAULT 'general',
+                    execution_mode TEXT DEFAULT 'review_dangerous',
+                    account_email TEXT DEFAULT '',
+                    pinned INTEGER DEFAULT 0,
+                    message_count INTEGER DEFAULT 0,
+                    last_preview TEXT DEFAULT '',
+                    created_at INTEGER DEFAULT 0,
+                    updated_at INTEGER DEFAULT 0
+                );
+                """)
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_asst_conv_updated ON assistant_conversations(pinned DESC, updated_at DESC);")
+
+                conn.execute("""
+                CREATE TABLE IF NOT EXISTS assistant_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    conversation_id TEXT NOT NULL,
+                    seq INTEGER NOT NULL DEFAULT 0,
+                    role TEXT NOT NULL,
+                    content TEXT DEFAULT '',
+                    thinking TEXT DEFAULT '',
+                    thinking_signature TEXT DEFAULT '',
+                    tool_calls_json TEXT DEFAULT '',
+                    tool_call_id TEXT DEFAULT '',
+                    tool_result_is_error INTEGER DEFAULT 0,
+                    steps_json TEXT DEFAULT '[]',
+                    citations_json TEXT DEFAULT '[]',
+                    screen_intel_json TEXT DEFAULT '',
+                    attachments_json TEXT DEFAULT '[]',
+                    created_at INTEGER DEFAULT 0
+                );
+                """)
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_asst_msgs_conv ON assistant_messages(conversation_id, seq ASC, id ASC);")
+
+                conn.execute("""
+                CREATE TABLE IF NOT EXISTS pending_approvals (
+                    approval_id TEXT PRIMARY KEY,
+                    conversation_id TEXT NOT NULL,
+                    state_json TEXT NOT NULL,
+                    created_at INTEGER DEFAULT 0
+                );
+                """)
+                os.makedirs(get_assistant_media_dir(), exist_ok=True)
+
+            # Optional FTS5 full-text indexes for instant search across dictations & chat history
+            try:
+                with conn:
+                    conn.execute("""
+                    CREATE VIRTUAL TABLE IF NOT EXISTS dictations_fts USING fts5(
+                        text, app_name, window_title, content='dictations', content_rowid='id'
+                    );
+                    """)
+                    conn.execute("""
+                    CREATE TRIGGER IF NOT EXISTS trg_dictations_ai AFTER INSERT ON dictations BEGIN
+                        INSERT INTO dictations_fts(rowid, text, app_name, window_title)
+                        VALUES (new.id, new.text, new.app_name, new.window_title);
+                    END;
+                    """)
+                    conn.execute("""
+                    CREATE TRIGGER IF NOT EXISTS trg_dictations_ad AFTER DELETE ON dictations BEGIN
+                        INSERT INTO dictations_fts(dictations_fts, rowid, text, app_name, window_title)
+                        VALUES ('delete', old.id, old.text, old.app_name, old.window_title);
+                    END;
+                    """)
+                    conn.execute("""
+                    CREATE TRIGGER IF NOT EXISTS trg_dictations_au AFTER UPDATE OF text, app_name, window_title ON dictations BEGIN
+                        INSERT INTO dictations_fts(dictations_fts, rowid, text, app_name, window_title)
+                        VALUES ('delete', old.id, old.text, old.app_name, old.window_title);
+                        INSERT INTO dictations_fts(rowid, text, app_name, window_title)
+                        VALUES (new.id, new.text, new.app_name, new.window_title);
+                    END;
+                    """)
+                    fts_cnt = conn.execute("SELECT COUNT(*) FROM dictations_fts").fetchone()[0]
+                    dict_cnt = conn.execute("SELECT COUNT(*) FROM dictations").fetchone()[0]
+                    if fts_cnt == 0 and dict_cnt > 0:
+                        conn.execute("INSERT INTO dictations_fts(dictations_fts) VALUES('rebuild');")
+
+                    conn.execute("""
+                    CREATE VIRTUAL TABLE IF NOT EXISTS assistant_fts USING fts5(
+                        conversation_id UNINDEXED, content, content='assistant_messages', content_rowid='id'
+                    );
+                    """)
+                    conn.execute("""
+                    CREATE TRIGGER IF NOT EXISTS trg_asst_msgs_ai AFTER INSERT ON assistant_messages BEGIN
+                        INSERT INTO assistant_fts(rowid, conversation_id, content)
+                        VALUES (new.id, new.conversation_id, new.content);
+                    END;
+                    """)
+                    conn.execute("""
+                    CREATE TRIGGER IF NOT EXISTS trg_asst_msgs_ad AFTER DELETE ON assistant_messages BEGIN
+                        INSERT INTO assistant_fts(assistant_fts, rowid, conversation_id, content)
+                        VALUES ('delete', old.id, old.conversation_id, old.content);
+                    END;
+                    """)
+                    af_cnt = conn.execute("SELECT COUNT(*) FROM assistant_fts").fetchone()[0]
+                    am_cnt = conn.execute("SELECT COUNT(*) FROM assistant_messages").fetchone()[0]
+                    if af_cnt == 0 and am_cnt > 0:
+                        conn.execute("INSERT INTO assistant_fts(assistant_fts) VALUES('rebuild');")
+            except Exception:
+                pass
+
             # 2. One-time Auto-Migration from history.json into SQLite on genuinely fresh DB
             cursor = conn.cursor()
             cursor.execute("SELECT value FROM app_meta WHERE key = 'legacy_json_migrated'")
@@ -247,13 +460,18 @@ def init_db(force: bool = False):
             except Exception:
                 pass
 
+_DICTATION_COLUMNS = (
+    "id, timestamp, time_str, date_str, text, duration_seconds, word_count, wpm, "
+    "app_name, window_title, category, session_type, audio_file, words_corrected, dictionary_fixes"
+)
+
+
 def _query_history_rows(limit=500) -> list:
     conn = get_db()
     try:
         cursor = conn.cursor()
-        cursor.execute("""
-        SELECT id, timestamp, time_str, date_str, text, duration_seconds, word_count, wpm,
-               app_name, window_title, category, session_type, audio_file, words_corrected, dictionary_fixes
+        cursor.execute(f"""
+        SELECT {_DICTATION_COLUMNS}
         FROM dictations
         ORDER BY id DESC
         LIMIT ?
@@ -263,6 +481,21 @@ def _query_history_rows(limit=500) -> list:
     finally:
         conn.close()
 
+
+def get_dictation_by_id(item_id: int) -> dict | None:
+    """Direct indexed SQLite lookup for a single dictation record by primary key ID."""
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            row = conn.execute(
+                f"SELECT {_DICTATION_COLUMNS} FROM dictations WHERE id = ? LIMIT 1",
+                (int(item_id),),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
 def sync_history_json():
     """Syncs the latest SQLite dictations to history.json for fast external readers."""
     with _DB_LOCK:
@@ -270,10 +503,80 @@ def sync_history_json():
             items = _query_history_rows(limit=500)
             tmp_path = HISTORY_PATH + ".tmp"
             with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(items, f, indent=2, ensure_ascii=False)
+                json.dump(items, f, separators=(",", ":"), ensure_ascii=False)
             os.replace(tmp_path, HISTORY_PATH)
         except Exception:
             pass
+
+
+def schedule_sync_history_json(delay_sec: float = 0.25):
+    """Coalesces background history.json writes off the critical speech-paste path."""
+    global _SYNC_TIMER
+    if _is_temp_db_path(HISTORY_PATH):
+        sync_history_json()
+        return
+    with _SYNC_TIMER_LOCK:
+        if _SYNC_TIMER is not None:
+            try:
+                _SYNC_TIMER.cancel()
+            except Exception:
+                pass
+        t = threading.Timer(delay_sec, sync_history_json)
+        t.daemon = True
+        _SYNC_TIMER = t
+        t.start()
+
+
+def _build_fts5_match_expr(query: str) -> str:
+    tokens = re.findall(r"[A-Za-z0-9_]+", (query or "").strip())
+    if not tokens:
+        return ""
+    return " AND ".join(f'"{t}"*' for t in tokens[:8])
+
+
+def search_history(query: str = "", limit: int = 200) -> list:
+    """Fast FTS5 full-text dictation search (falls back to LIKE when FTS5 unavailable)."""
+    q = (query or "").strip()
+    if not q:
+        return get_history(limit=limit)
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            match_expr = _build_fts5_match_expr(q)
+            if match_expr:
+                try:
+                    rows = conn.execute(
+                        """
+                        SELECT d.id, d.timestamp, d.time_str, d.date_str, d.text, d.duration_seconds,
+                               d.word_count, d.wpm, d.app_name, d.window_title, d.category,
+                               d.session_type, d.audio_file, d.words_corrected, d.dictionary_fixes
+                        FROM dictations d
+                        JOIN dictations_fts f ON d.id = f.rowid
+                        WHERE dictations_fts MATCH ?
+                        ORDER BY d.id DESC
+                        LIMIT ?
+                        """,
+                        (match_expr, int(limit)),
+                    ).fetchall()
+                    return [dict(r) for r in rows]
+                except Exception:
+                    pass
+            like = f"%{q}%"
+            rows = conn.execute(
+                """
+                SELECT id, timestamp, time_str, date_str, text, duration_seconds, word_count, wpm,
+                       app_name, window_title, category, session_type, audio_file, words_corrected, dictionary_fixes
+                FROM dictations
+                WHERE text LIKE ? OR app_name LIKE ? OR window_title LIKE ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (like, like, like, int(limit)),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
 
 def get_history(limit=500) -> list:
     with _DB_LOCK:
@@ -306,8 +609,67 @@ def get_user_profile() -> dict:
         "plan_badge": ""
     }
 
+def clear_user_profile():
+    """Clears persisted user identity, email, and quota cache cleanly upon Antigravity sign-out."""
+    with _DB_LOCK:
+        init_db()
+        try:
+            conn = get_db()
+            with conn:
+                conn.execute("""
+                UPDATE user_profile SET
+                    user_name = '',
+                    user_email = '',
+                    plan_name = '',
+                    plan_badge = '',
+                    weekly_percent = 0.0,
+                    five_hour_percent = 0.0,
+                    weekly_reset = '',
+                    five_hour_reset = '',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = 1
+                """)
+            conn.close()
+        except Exception as e:
+            print(f"[DB] clear_user_profile error: {e}")
+
+        for path_to_reset in (USER_CACHE_PATH, os.path.join(DATA_DIR, "models_cache.json")):
+            try:
+                if path_to_reset == USER_CACHE_PATH:
+                    tmp_path = USER_CACHE_PATH + ".tmp"
+                    with open(tmp_path, "w", encoding="utf-8") as f:
+                        json.dump({
+                            "signed_out": True,
+                            "name": "",
+                            "user_name": "",
+                            "email": "",
+                            "user_email": "",
+                            "planName": "",
+                            "plan_name": "",
+                            "planBadge": "",
+                            "plan_badge": "",
+                            "availablePromptCredits": 0,
+                            "availableFlowCredits": 0
+                        }, f, indent=2)
+                    os.replace(tmp_path, USER_CACHE_PATH)
+                elif os.path.exists(path_to_reset):
+                    os.remove(path_to_reset)
+            except Exception:
+                pass
+
 def save_user_profile(user_data: dict):
-    """Saves user identity and plan details to SQLite and disk cache."""
+    """Saves user identity and plan details to SQLite and disk cache, clearing model cache on account switch."""
+    new_email = str(user_data.get("email") or user_data.get("user_email") or "").strip().lower()
+    prev = get_user_profile()
+    prev_email = str(prev.get("email") or prev.get("user_email") or "").strip().lower()
+    if prev_email and new_email and prev_email != new_email:
+        try:
+            models_cache = os.path.join(DATA_DIR, "models_cache.json")
+            if os.path.exists(models_cache):
+                os.remove(models_cache)
+        except Exception:
+            pass
+
     with _DB_LOCK:
         init_db()
         try:
@@ -340,9 +702,11 @@ def save_user_profile(user_data: dict):
             print(f"[DB] save_user_profile error: {e}")
 
         try:
+            payload = dict(user_data or {})
+            payload["signed_out"] = False
             tmp_path = USER_CACHE_PATH + ".tmp"
             with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(user_data, f, indent=2)
+                json.dump(payload, f, indent=2)
             os.replace(tmp_path, USER_CACHE_PATH)
         except Exception:
             pass
@@ -426,7 +790,7 @@ def estimate_fixes(raw_word_count: int, text: str) -> dict:
         "dictionary_fixes": max(1, punct_count + int(raw_word_count * 0.08))
     }
 
-def save_dictation(text: str, duration: float, app_name: str = "", pcm_bytes: bytes = None, window_title: str = "", session_type: str = "dictate") -> dict:
+def save_dictation(text: str, duration: float, app_name: str = "", pcm_bytes: bytes = None, window_title: str = "", session_type: str = "dictate", async_json_sync: bool = False) -> dict:
     if not text or not str(text).strip():
         return None
     clean_text = str(text).strip()
@@ -492,7 +856,10 @@ def save_dictation(text: str, duration: float, app_name: str = "", pcm_bytes: by
         finally:
             conn.close()
 
-        sync_history_json()
+        if async_json_sync:
+            schedule_sync_history_json()
+        else:
+            sync_history_json()
         return entry
 
 def update_dictation_text(item_id: int, new_text: str) -> dict:
@@ -570,6 +937,101 @@ def delete_dictation(item_id: int) -> bool:
         sync_history_json()
         return True
 
+
+def cleanup_audio_vault(max_age_days: int = None, min_orphan_age_sec: int = 300, vacuum: bool = False) -> dict:
+    """Removes orphaned .enc audio blobs, optionally enforces retention age, and checkpoints WAL."""
+    deleted_orphans = 0
+    expired_files = 0
+    freed_bytes = 0
+    cleared_ids = []
+
+    if max_age_days is None:
+        try:
+            max_age_days = int(load_config().get("audio_retention_days") or 0)
+        except Exception:
+            max_age_days = 0
+    else:
+        max_age_days = max(0, int(max_age_days))
+
+    now_ts = time.time()
+    cutoff_retention = (now_ts - (max_age_days * 86400.0)) if max_age_days > 0 else None
+    cutoff_orphan = now_ts - max(0, int(min_orphan_age_sec))
+
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            rows = conn.execute("SELECT id, audio_file FROM dictations").fetchall()
+            referenced_paths = {}
+            all_ids = set()
+            for r in rows:
+                did = int(r["id"])
+                all_ids.add(did)
+                rel = (r["audio_file"] or "").strip()
+                if rel:
+                    full_p = os.path.normcase(os.path.abspath(os.path.join(DATA_DIR, rel)))
+                    referenced_paths[full_p] = did
+
+            if os.path.exists(RECORDINGS_DIR):
+                for fname in os.listdir(RECORDINGS_DIR):
+                    fpath = os.path.join(RECORDINGS_DIR, fname)
+                    if not os.path.isfile(fpath) or not fname.lower().endswith(".enc"):
+                        continue
+                    norm_p = os.path.normcase(os.path.abspath(fpath))
+                    stem = os.path.splitext(fname)[0]
+                    is_live_ref = norm_p in referenced_paths
+                    if not is_live_ref and stem.isdigit() and int(stem) in all_ids:
+                        referenced_paths[norm_p] = int(stem)
+                        is_live_ref = True
+
+                    try:
+                        st = os.stat(fpath)
+                    except OSError:
+                        continue
+
+                    if not is_live_ref:
+                        if st.st_mtime < cutoff_orphan:
+                            try:
+                                os.remove(fpath)
+                                deleted_orphans += 1
+                                freed_bytes += int(st.st_size)
+                            except OSError:
+                                pass
+                    elif cutoff_retention is not None and st.st_mtime < cutoff_retention:
+                        try:
+                            os.remove(fpath)
+                            expired_files += 1
+                            freed_bytes += int(st.st_size)
+                            cleared_ids.append(referenced_paths[norm_p])
+                        except OSError:
+                            pass
+
+            if cleared_ids:
+                with conn:
+                    conn.executemany(
+                        "UPDATE dictations SET audio_file = '' WHERE id = ?",
+                        [(cid,) for cid in cleared_ids],
+                    )
+
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                if vacuum:
+                    conn.execute("VACUUM;")
+            except Exception:
+                pass
+        finally:
+            conn.close()
+
+        if cleared_ids:
+            sync_history_json()
+
+    return {
+        "success": True,
+        "deleted_orphans": deleted_orphans,
+        "expired_files": expired_files,
+        "freed_bytes": freed_bytes,
+    }
+
 def clear_all_history() -> bool:
     with _DB_LOCK:
         init_db()
@@ -591,6 +1053,101 @@ def clear_all_history() -> bool:
 
         sync_history_json()
         return True
+
+
+def cleanup_audio_vault(max_age_days: int = None, min_orphan_age_sec: int = 300, vacuum: bool = False) -> dict:
+    """Removes orphaned .enc audio blobs, optionally enforces retention age, and checkpoints WAL."""
+    deleted_orphans = 0
+    expired_files = 0
+    freed_bytes = 0
+    cleared_ids = []
+
+    if max_age_days is None:
+        try:
+            max_age_days = int(load_config().get("audio_retention_days") or 0)
+        except Exception:
+            max_age_days = 0
+    else:
+        max_age_days = max(0, int(max_age_days))
+
+    now_ts = time.time()
+    cutoff_retention = (now_ts - (max_age_days * 86400.0)) if max_age_days > 0 else None
+    cutoff_orphan = now_ts - max(0, int(min_orphan_age_sec))
+
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            rows = conn.execute("SELECT id, audio_file FROM dictations").fetchall()
+            referenced_paths = {}
+            all_ids = set()
+            for r in rows:
+                did = int(r["id"])
+                all_ids.add(did)
+                rel = (r["audio_file"] or "").strip()
+                if rel:
+                    full_p = os.path.normcase(os.path.abspath(os.path.join(DATA_DIR, rel)))
+                    referenced_paths[full_p] = did
+
+            if os.path.exists(RECORDINGS_DIR):
+                for fname in os.listdir(RECORDINGS_DIR):
+                    fpath = os.path.join(RECORDINGS_DIR, fname)
+                    if not os.path.isfile(fpath) or not fname.lower().endswith(".enc"):
+                        continue
+                    norm_p = os.path.normcase(os.path.abspath(fpath))
+                    stem = os.path.splitext(fname)[0]
+                    is_live_ref = norm_p in referenced_paths
+                    if not is_live_ref and stem.isdigit() and int(stem) in all_ids:
+                        referenced_paths[norm_p] = int(stem)
+                        is_live_ref = True
+
+                    try:
+                        st = os.stat(fpath)
+                    except OSError:
+                        continue
+
+                    if not is_live_ref:
+                        if st.st_mtime < cutoff_orphan:
+                            try:
+                                os.remove(fpath)
+                                deleted_orphans += 1
+                                freed_bytes += int(st.st_size)
+                            except OSError:
+                                pass
+                    elif cutoff_retention is not None and st.st_mtime < cutoff_retention:
+                        try:
+                            os.remove(fpath)
+                            expired_files += 1
+                            freed_bytes += int(st.st_size)
+                            cleared_ids.append(referenced_paths[norm_p])
+                        except OSError:
+                            pass
+
+            if cleared_ids:
+                with conn:
+                    conn.executemany(
+                        "UPDATE dictations SET audio_file = '' WHERE id = ?",
+                        [(cid,) for cid in cleared_ids],
+                    )
+
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                if vacuum:
+                    conn.execute("VACUUM;")
+            except Exception:
+                pass
+        finally:
+            conn.close()
+
+        if cleared_ids:
+            sync_history_json()
+
+    return {
+        "success": True,
+        "deleted_orphans": deleted_orphans,
+        "expired_files": expired_files,
+        "freed_bytes": freed_bytes,
+    }
 
 def get_macros() -> list:
     """Returns all saved speech macros and snippets."""
@@ -716,32 +1273,648 @@ def expand_macro_text(text: str) -> str:
     expanded_result = pattern.sub(lambda _: expansion, clean, count=1).strip()
     return expanded_result if expanded_result else expansion
 
+
+# ==============================================================================
+# Persistent AI Assistant Conversations, Media Attachments & Approvals
+# ==============================================================================
+
+def _json_loads_safe(raw, default):
+    if raw is None or raw == "":
+        return default
+    try:
+        val = json.loads(raw)
+        return val if val is not None else default
+    except Exception:
+        return default
+
+
+def _derive_conversation_title(user_text: str) -> str:
+    clean = re.sub(r"\s+", " ", (user_text or "").strip())
+    for pfx in ("$ ", "> ", "run: ", "powershell: ", "cmd: "):
+        if clean.lower().startswith(pfx):
+            clean = clean[len(pfx):].strip()
+            break
+    if not clean:
+        return "New Conversation"
+    if len(clean) <= 58:
+        return clean
+    trimmed = clean[:58].rsplit(" ", 1)[0].strip()
+    return (trimmed or clean[:55]).rstrip(".,;:") + "…"
+
+
+def save_assistant_media(screenshot_info: dict = None) -> list:
+    """Persists an attached/captured image into DATA_DIR/assistant_media so DB rows stay small."""
+    if not isinstance(screenshot_info, dict):
+        return []
+    data_url = screenshot_info.get("data_url") or ""
+    src_path = screenshot_info.get("file_path") or ""
+    if not data_url and (not src_path or not os.path.isfile(src_path)):
+        return []
+
+    media_dir = get_assistant_media_dir()
+    os.makedirs(media_dir, exist_ok=True)
+
+    mime = "image/jpeg"
+    ext = "jpg"
+    raw_bytes = None
+
+    if data_url and "," in data_url:
+        header, b64 = data_url.split(",", 1)
+        hl = header.lower()
+        if "image/png" in hl:
+            mime, ext = "image/png", "png"
+        elif "image/webp" in hl:
+            mime, ext = "image/webp", "webp"
+        elif "image/gif" in hl:
+            mime, ext = "image/gif", "gif"
+        try:
+            raw_bytes = base64.b64decode(b64)
+        except Exception:
+            raw_bytes = None
+    elif src_path and os.path.isfile(src_path):
+        sl = src_path.lower()
+        if sl.endswith(".png"):
+            mime, ext = "image/png", "png"
+        elif sl.endswith(".webp"):
+            mime, ext = "image/webp", "webp"
+        try:
+            with open(src_path, "rb") as f:
+                raw_bytes = f.read()
+        except Exception:
+            raw_bytes = None
+
+    if not raw_bytes:
+        return []
+
+    media_id = uuid.uuid4().hex[:16]
+    dest_path = os.path.join(media_dir, f"{media_id}.{ext}")
+    try:
+        with open(dest_path, "wb") as f:
+            f.write(raw_bytes)
+    except Exception:
+        return []
+
+    return [{
+        "id": media_id,
+        "file_path": dest_path,
+        "mime_type": mime,
+        "width": int(screenshot_info.get("width") or 0),
+        "height": int(screenshot_info.get("height") or 0),
+        "label": str(screenshot_info.get("label") or "Image Attachment")[:80],
+    }]
+
+
+def load_assistant_media_data_url(att: dict) -> str:
+    """Safely hydrates a data:image URL from an owned assistant_media file."""
+    if not isinstance(att, dict):
+        return ""
+    if att.get("data_url"):
+        return att["data_url"]
+    fpath = att.get("file_path") or ""
+    if not fpath or not os.path.isfile(fpath):
+        return ""
+    try:
+        media_dir = os.path.abspath(get_assistant_media_dir())
+        abs_fp = os.path.abspath(fpath)
+        if os.path.commonpath([media_dir, abs_fp]) != media_dir:
+            return ""
+        mime = att.get("mime_type") or ("image/png" if abs_fp.lower().endswith(".png") else "image/jpeg")
+        with open(abs_fp, "rb") as f:
+            b64 = base64.b64encode(f.read()).decode("ascii")
+        return f"data:{mime};base64,{b64}"
+    except Exception:
+        return ""
+
+
+def save_assistant_turn(
+    conversation_id: str,
+    user_text: str = "",
+    user_attachments: list = None,
+    assistant_text: str = "",
+    thinking: str = "",
+    thinking_signature: str = "",
+    turn_messages: list = None,
+    steps: list = None,
+    citations: list = None,
+    screen_intel: dict = None,
+    model_id: str = "",
+    mode: str = "general",
+    execution_mode: str = "review_dangerous",
+    account_email: str = "",
+    title: str = "",
+) -> dict:
+    """Persists a completed user + assistant turn to SQLite so chats can be viewed & continued anytime."""
+    conv_id = str(conversation_id or uuid.uuid4())
+    now_ms = int(time.time() * 1000)
+
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            with conn:
+                row = conn.execute(
+                    "SELECT id, title, created_at FROM assistant_conversations WHERE id = ?",
+                    (conv_id,),
+                ).fetchone()
+
+                resolved_title = (title or "").strip()
+                if row:
+                    resolved_title = resolved_title or row["title"] or _derive_conversation_title(user_text)
+                    created_at = row["created_at"] or now_ms
+                else:
+                    resolved_title = resolved_title or _derive_conversation_title(user_text)
+                    created_at = now_ms
+
+                preview_src = (assistant_text or user_text or "").strip()
+                last_preview = re.sub(r"\s+", " ", preview_src)[:140]
+
+                conn.execute(
+                    """
+                    INSERT INTO assistant_conversations (
+                        id, title, model_id, mode, execution_mode, account_email,
+                        pinned, message_count, last_preview, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, COALESCE((SELECT pinned FROM assistant_conversations WHERE id = ?), 0),
+                              0, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        model_id = CASE WHEN excluded.model_id != '' THEN excluded.model_id ELSE assistant_conversations.model_id END,
+                        mode = CASE WHEN excluded.mode != '' THEN excluded.mode ELSE assistant_conversations.mode END,
+                        execution_mode = CASE WHEN excluded.execution_mode != '' THEN excluded.execution_mode ELSE assistant_conversations.execution_mode END,
+                        account_email = CASE WHEN excluded.account_email != '' THEN excluded.account_email ELSE assistant_conversations.account_email END,
+                        last_preview = CASE WHEN excluded.last_preview != '' THEN excluded.last_preview ELSE assistant_conversations.last_preview END,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        conv_id,
+                        resolved_title,
+                        model_id or "",
+                        mode or "general",
+                        execution_mode or "review_dangerous",
+                        account_email or "",
+                        conv_id,
+                        last_preview,
+                        created_at,
+                        now_ms,
+                    ),
+                )
+
+                seq_row = conn.execute(
+                    "SELECT COALESCE(MAX(seq), 0) FROM assistant_messages WHERE conversation_id = ?",
+                    (conv_id,),
+                ).fetchone()
+                next_seq = int(seq_row[0] if seq_row else 0) + 1
+
+                if user_text and user_text.strip():
+                    conn.execute(
+                        """
+                        INSERT INTO assistant_messages (
+                            conversation_id, seq, role, content, attachments_json, created_at
+                        ) VALUES (?, ?, 'user', ?, ?, ?)
+                        """,
+                        (
+                            conv_id,
+                            next_seq,
+                            user_text.strip(),
+                            json.dumps(user_attachments or [], ensure_ascii=False),
+                            now_ms,
+                        ),
+                    )
+                    next_seq += 1
+
+                rows_to_insert = list(turn_messages or [])
+                if not rows_to_insert and assistant_text:
+                    rows_to_insert = [{
+                        "role": "assistant",
+                        "content": assistant_text,
+                        "thinking": thinking or "",
+                        "thinking_signature": thinking_signature or "",
+                    }]
+
+                last_asst_idx = -1
+                for idx, tm in enumerate(rows_to_insert):
+                    if isinstance(tm, dict) and (tm.get("role") or "").lower() in ("assistant", "model"):
+                        last_asst_idx = idx
+
+                for idx, tm in enumerate(rows_to_insert):
+                    if not isinstance(tm, dict):
+                        continue
+                    role_val = str(tm.get("role") or "assistant").lower()
+                    if role_val == "model":
+                        role_val = "assistant"
+                    is_final_asst = (idx == last_asst_idx)
+                    msg_content = tm.get("content") if tm.get("content") is not None else (tm.get("text") or "")
+                    if is_final_asst and assistant_text and not msg_content:
+                        msg_content = assistant_text
+                    conn.execute(
+                        """
+                        INSERT INTO assistant_messages (
+                            conversation_id, seq, role, content, thinking, thinking_signature,
+                            tool_calls_json, tool_call_id, tool_result_is_error,
+                            steps_json, citations_json, screen_intel_json, attachments_json, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?)
+                        """,
+                        (
+                            conv_id,
+                            next_seq,
+                            role_val,
+                            str(msg_content or ""),
+                            str((tm.get("thinking") or (thinking if is_final_asst else "")) or ""),
+                            str((tm.get("thinking_signature") or tm.get("thinkingSignature") or (thinking_signature if is_final_asst else "")) or ""),
+                            json.dumps(tm.get("tool_calls") or tm.get("toolCalls") or [], ensure_ascii=False),
+                            str(tm.get("tool_call_id") or tm.get("toolCallId") or ""),
+                            1 if (tm.get("tool_result_is_error") or tm.get("toolResultIsError")) else 0,
+                            json.dumps(steps or [], ensure_ascii=False) if is_final_asst else "[]",
+                            json.dumps(citations or [], ensure_ascii=False) if is_final_asst else "[]",
+                            json.dumps(screen_intel, ensure_ascii=False) if (is_final_asst and screen_intel) else "",
+                            now_ms + idx,
+                        ),
+                    )
+                    next_seq += 1
+
+                cnt_row = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM assistant_messages
+                    WHERE conversation_id = ?
+                      AND (role = 'user' OR (role = 'assistant' AND TRIM(content) != ''))
+                    """,
+                    (conv_id,),
+                ).fetchone()
+                msg_count = int(cnt_row[0] if cnt_row else 0)
+                conn.execute(
+                    "UPDATE assistant_conversations SET message_count = ?, updated_at = ? WHERE id = ?",
+                    (msg_count, now_ms, conv_id),
+                )
+
+            return {"success": True, "conversation_id": conv_id, "title": resolved_title}
+        except Exception as e:
+            print(f"[DB] save_assistant_turn error: {e}")
+            return {"success": False, "error": str(e)}
+        finally:
+            conn.close()
+
+
+def list_assistant_conversations(limit: int = 100, search: str = "") -> list:
+    """Lists saved AntigravityFlow AI conversations ordered by pinned then most recent."""
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            cur = conn.cursor()
+            q = (search or "").strip()
+            if q:
+                like = f"%{q}%"
+                match_expr = _build_fts5_match_expr(q)
+                if match_expr:
+                    try:
+                        cur.execute(
+                            """
+                            SELECT id, title, model_id, mode, execution_mode, account_email,
+                                   pinned, message_count, last_preview, created_at, updated_at
+                            FROM assistant_conversations
+                            WHERE title LIKE ?
+                               OR last_preview LIKE ?
+                               OR id IN (SELECT DISTINCT conversation_id FROM assistant_fts WHERE assistant_fts MATCH ?)
+                            ORDER BY pinned DESC, updated_at DESC
+                            LIMIT ?
+                            """,
+                            (like, like, match_expr, int(limit)),
+                        )
+                        rows = [dict(r) for r in cur.fetchall()]
+                        for r in rows:
+                            r["pinned"] = bool(r.get("pinned"))
+                        return rows
+                    except Exception:
+                        pass
+                cur.execute(
+                    """
+                    SELECT id, title, model_id, mode, execution_mode, account_email,
+                           pinned, message_count, last_preview, created_at, updated_at
+                    FROM assistant_conversations
+                    WHERE title LIKE ? OR last_preview LIKE ?
+                    ORDER BY pinned DESC, updated_at DESC
+                    LIMIT ?
+                    """,
+                    (like, like, int(limit)),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT id, title, model_id, mode, execution_mode, account_email,
+                           pinned, message_count, last_preview, created_at, updated_at
+                    FROM assistant_conversations
+                    ORDER BY pinned DESC, updated_at DESC
+                    LIMIT ?
+                    """,
+                    (int(limit),),
+                )
+            rows = [dict(r) for r in cur.fetchall()]
+            for r in rows:
+                r["pinned"] = bool(r.get("pinned"))
+            return rows
+        except Exception as e:
+            print(f"[DB] list_assistant_conversations error: {e}")
+            return []
+        finally:
+            conn.close()
+
+
+def get_assistant_conversation(conversation_id: str, include_media_data_urls: bool = True) -> dict | None:
+    """Fetches a full AI conversation thread with messages, tool traces, citations, and media."""
+    conv_id = str(conversation_id or "").strip()
+    if not conv_id:
+        return None
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            conv_row = conn.execute(
+                """
+                SELECT id, title, model_id, mode, execution_mode, account_email,
+                       pinned, message_count, last_preview, created_at, updated_at
+                FROM assistant_conversations WHERE id = ?
+                """,
+                (conv_id,),
+            ).fetchone()
+            if not conv_row:
+                return None
+
+            conv = dict(conv_row)
+            conv["pinned"] = bool(conv.get("pinned"))
+
+            msg_rows = conn.execute(
+                """
+                SELECT id, conversation_id, seq, role, content, thinking, thinking_signature,
+                       tool_calls_json, tool_call_id, tool_result_is_error,
+                       steps_json, citations_json, screen_intel_json, attachments_json, created_at
+                FROM assistant_messages
+                WHERE conversation_id = ?
+                ORDER BY seq ASC, id ASC
+                """,
+                (conv_id,),
+            ).fetchall()
+
+            messages = []
+            for mr in msg_rows:
+                atts = _json_loads_safe(mr["attachments_json"], [])
+                if include_media_data_urls and atts:
+                    hydrated = []
+                    for att in atts:
+                        item = dict(att)
+                        durl = load_assistant_media_data_url(item)
+                        if durl:
+                            item["data_url"] = durl
+                        hydrated.append(item)
+                    atts = hydrated
+
+                tcalls = _json_loads_safe(mr["tool_calls_json"], [])
+                steps = _json_loads_safe(mr["steps_json"], [])
+                cites = _json_loads_safe(mr["citations_json"], [])
+                s_intel = _json_loads_safe(mr["screen_intel_json"], None)
+
+                msg_obj = {
+                    "id": mr["id"],
+                    "seq": mr["seq"],
+                    "role": mr["role"],
+                    "content": mr["content"] or "",
+                    "thinking": mr["thinking"] or "",
+                    "thinking_signature": mr["thinking_signature"] or "",
+                    "tool_calls": tcalls if isinstance(tcalls, list) else [],
+                    "tool_call_id": mr["tool_call_id"] or "",
+                    "tool_result_is_error": bool(mr["tool_result_is_error"]),
+                    "steps": steps if isinstance(steps, list) else [],
+                    "citations": cites if isinstance(cites, list) else [],
+                    "screen_intel": s_intel if isinstance(s_intel, dict) else None,
+                    "attachments": atts if isinstance(atts, list) else [],
+                    "created_at": mr["created_at"] or 0,
+                }
+                messages.append(msg_obj)
+
+            conv["messages"] = messages
+            return conv
+        except Exception as e:
+            print(f"[DB] get_assistant_conversation error: {e}")
+            return None
+        finally:
+            conn.close()
+
+
+def rename_assistant_conversation(conversation_id: str, new_title: str) -> bool:
+    conv_id = str(conversation_id or "").strip()
+    clean_title = re.sub(r"\s+", " ", (new_title or "").strip())[:100]
+    if not conv_id or not clean_title:
+        return False
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            with conn:
+                cur = conn.execute(
+                    "UPDATE assistant_conversations SET title = ? WHERE id = ?",
+                    (clean_title, conv_id),
+                )
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def toggle_pin_assistant_conversation(conversation_id: str, pinned: bool) -> bool:
+    conv_id = str(conversation_id or "").strip()
+    if not conv_id:
+        return False
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            with conn:
+                cur = conn.execute(
+                    "UPDATE assistant_conversations SET pinned = ? WHERE id = ?",
+                    (1 if pinned else 0, conv_id),
+                )
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def _unlink_owned_media(attachments: list):
+    media_dir = os.path.abspath(get_assistant_media_dir())
+    for att in attachments or []:
+        if not isinstance(att, dict):
+            continue
+        fp = att.get("file_path") or ""
+        if not fp:
+            continue
+        try:
+            abs_fp = os.path.abspath(fp)
+            if os.path.commonpath([media_dir, abs_fp]) == media_dir and os.path.isfile(abs_fp):
+                os.remove(abs_fp)
+        except Exception:
+            pass
+
+
+def delete_assistant_conversation(conversation_id: str) -> bool:
+    conv_id = str(conversation_id or "").strip()
+    if not conv_id:
+        return False
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            rows = conn.execute(
+                "SELECT attachments_json FROM assistant_messages WHERE conversation_id = ?",
+                (conv_id,),
+            ).fetchall()
+            for r in rows:
+                _unlink_owned_media(_json_loads_safe(r["attachments_json"], []))
+
+            with conn:
+                conn.execute("DELETE FROM assistant_messages WHERE conversation_id = ?", (conv_id,))
+                conn.execute("DELETE FROM pending_approvals WHERE conversation_id = ?", (conv_id,))
+                cur = conn.execute("DELETE FROM assistant_conversations WHERE id = ?", (conv_id,))
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def clear_assistant_conversations() -> bool:
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            with conn:
+                conn.execute("DELETE FROM assistant_messages;")
+                conn.execute("DELETE FROM pending_approvals;")
+                conn.execute("DELETE FROM assistant_conversations;")
+            media_dir = get_assistant_media_dir()
+            if os.path.isdir(media_dir):
+                for fname in os.listdir(media_dir):
+                    fpath = os.path.join(media_dir, fname)
+                    if os.path.isfile(fpath):
+                        try:
+                            os.remove(fpath)
+                        except Exception:
+                            pass
+            return True
+        except Exception as e:
+            print(f"[DB] clear_assistant_conversations error: {e}")
+            return False
+        finally:
+            conn.close()
+
+
+def save_pending_approval(approval_id: str, conversation_id: str, state: dict):
+    now_ms = int(time.time() * 1000)
+    cutoff_ms = now_ms - (24 * 3600 * 1000)
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            with conn:
+                conn.execute("DELETE FROM pending_approvals WHERE created_at < ?", (cutoff_ms,))
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO pending_approvals (approval_id, conversation_id, state_json, created_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (str(approval_id), str(conversation_id or ""), json.dumps(state, ensure_ascii=False), now_ms),
+                )
+        finally:
+            conn.close()
+
+
+def load_pending_approval(approval_id: str) -> dict | None:
+    aid = str(approval_id or "").strip()
+    if not aid:
+        return None
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            row = conn.execute(
+                "SELECT state_json FROM pending_approvals WHERE approval_id = ?",
+                (aid,),
+            ).fetchone()
+            return _json_loads_safe(row["state_json"], None) if row else None
+        finally:
+            conn.close()
+
+
+def delete_pending_approval(approval_id: str):
+    aid = str(approval_id or "").strip()
+    if not aid:
+        return
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            with conn:
+                conn.execute("DELETE FROM pending_approvals WHERE approval_id = ?", (aid,))
+        finally:
+            conn.close()
+
+def _copy_cfg(cfg: dict) -> dict:
+    try:
+        return json.loads(json.dumps(cfg))
+    except Exception:
+        return dict(cfg)
+
+
 def load_config() -> dict:
     with _DB_LOCK:
         init_db()
         if not os.path.exists(CONFIG_PATH):
             save_config(DEFAULT_CONFIG)
-            return DEFAULT_CONFIG.copy()
+            return _copy_cfg(DEFAULT_CONFIG)
+        abs_cfg = os.path.abspath(CONFIG_PATH)
+        try:
+            st = os.stat(abs_cfg)
+            stat_key = (abs_cfg, st.st_mtime_ns, st.st_size)
+        except OSError:
+            stat_key = None
+
+        with _CONFIG_CACHE_LOCK:
+            if stat_key is not None and _CONFIG_CACHE["key"] == stat_key and _CONFIG_CACHE["cfg"] is not None:
+                return _copy_cfg(_CONFIG_CACHE["cfg"])
+
         for attempt in range(3):
             try:
                 with open(CONFIG_PATH, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, dict):
-                        cfg = DEFAULT_CONFIG.copy()
+                        cfg = _copy_cfg(DEFAULT_CONFIG)
                         cfg.update(data)
+                        try:
+                            st2 = os.stat(abs_cfg)
+                            with _CONFIG_CACHE_LOCK:
+                                _CONFIG_CACHE["key"] = (abs_cfg, st2.st_mtime_ns, st2.st_size)
+                                _CONFIG_CACHE["cfg"] = _copy_cfg(cfg)
+                        except OSError:
+                            pass
                         return cfg
             except Exception:
                 if attempt < 2:
                     time.sleep(0.02)
-        return DEFAULT_CONFIG.copy()
+        return _copy_cfg(DEFAULT_CONFIG)
+
 
 def save_config(cfg: dict):
     with _DB_LOCK:
         init_db()
+        abs_cfg = os.path.abspath(CONFIG_PATH)
         tmp_path = f"{CONFIG_PATH}.{os.getpid()}.tmp"
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
         os.replace(tmp_path, CONFIG_PATH)
+        try:
+            merged = _copy_cfg(DEFAULT_CONFIG)
+            if isinstance(cfg, dict):
+                merged.update(cfg)
+            st = os.stat(abs_cfg)
+            with _CONFIG_CACHE_LOCK:
+                _CONFIG_CACHE["key"] = (abs_cfg, st.st_mtime_ns, st.st_size)
+                _CONFIG_CACHE["cfg"] = merged
+        except OSError:
+            with _CONFIG_CACHE_LOCK:
+                _CONFIG_CACHE["key"] = None
+                _CONFIG_CACHE["cfg"] = None
 
 if __name__ == "__main__":
     init_db()

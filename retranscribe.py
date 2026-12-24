@@ -16,23 +16,21 @@ def retranscribe(item_id: int):
     """Zero-Loss 1-Click Dashboard Retry (🔄 button) & Background Recovery.
     Uses unified single-shot batch transcription on decrypted audio buffer.
     """
-    # Determine app metadata from past record
+    # Determine app metadata cleanly via single indexed primary-key lookup
     category = "Other Tasks"
     app_name = "Desktop"
     window_title = ""
     rec_path = os.path.join(db.RECORDINGS_DIR, f"{item_id}.enc")
     try:
-        history = db.get_history()
-        for h in history:
-            if h.get("id") == item_id:
-                category = h.get("category", "Other Tasks")
-                app_name = h.get("app_name", "Desktop")
-                window_title = h.get("window_title", "")
-                if h.get("audio_file"):
-                    candidate = os.path.join(db.DATA_DIR, h["audio_file"])
-                    if os.path.exists(candidate):
-                        rec_path = candidate
-                break
+        rec = db.get_dictation_by_id(item_id)
+        if rec:
+            category = rec.get("category", "Other Tasks")
+            app_name = rec.get("app_name", "Desktop")
+            window_title = rec.get("window_title", "")
+            if rec.get("audio_file"):
+                candidate = os.path.join(db.DATA_DIR, rec["audio_file"])
+                if os.path.exists(candidate):
+                    rec_path = candidate
     except Exception:
         pass
 
@@ -44,6 +42,8 @@ def retranscribe(item_id: int):
         raise ValueError("Decrypted audio is empty")
 
     port, csrf_token = discover_server()
+    if not port or not csrf_token:
+        raise RuntimeError("Google Antigravity server is unavailable or signed out.")
     cfg = db.load_config()
 
     # Determine context cascade if enabled
@@ -84,8 +84,11 @@ def retranscribe(item_id: int):
             )
             if polished and polished.strip():
                 final_text = polished.strip()
+            else:
+                final_text = formatter.cleanup_transcript(final_text, category)
         except Exception as err:
-            print(f"[Retranscribe] AI Polish fallback: {err}")
+            print(f"[Retranscribe] AI Polish fallback to cleanup version: {err}")
+            final_text = formatter.cleanup_transcript(final_text, category)
 
     # Update database and return full updated row
     updated = db.update_dictation_text(item_id, final_text)

@@ -6,6 +6,7 @@
   <title>AntigravityFlow</title>
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="stylesheet" href="tailwind.css">
+  <script src="icons.js"></script>
   <style>
     * {
       box-sizing: border-box;
@@ -17,6 +18,67 @@
       background-color: #0d0e12;
       color: #f1f5f9;
     }
+
+    /* Modern Pill Toggle Switches for All Setting Checkboxes */
+    input[type="checkbox"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 34px !important;
+      height: 19px !important;
+      min-width: 34px;
+      border-radius: 9999px;
+      background: #232634;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      position: relative;
+      cursor: pointer;
+      transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+      flex-shrink: 0;
+    }
+    input[type="checkbox"]::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 13px;
+      height: 13px;
+      border-radius: 9999px;
+      background: #cbd5e1;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+    }
+    input[type="checkbox"]:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.35);
+    }
+    input[type="checkbox"]:checked {
+      background: #10b981;
+      border-color: rgba(16, 185, 129, 0.6);
+    }
+    input[type="checkbox"].accent-amber-500:checked {
+      background: #f59e0b;
+      border-color: rgba(245, 158, 11, 0.6);
+    }
+    input[type="checkbox"].accent-cyan-500:checked {
+      background: #06b6d4;
+      border-color: rgba(6, 182, 212, 0.6);
+    }
+    input[type="checkbox"].accent-purple-500:checked {
+      background: #a855f7;
+      border-color: rgba(168, 85, 247, 0.6);
+    }
+    input[type="checkbox"]:checked::after {
+      transform: translateX(15px);
+      background: #ffffff;
+    }
+    html.light input[type="checkbox"] {
+      background: #d8d4ca;
+      border-color: rgba(15, 23, 42, 0.14);
+    }
+    html.light input[type="checkbox"]::after {
+      background: #ffffff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.22);
+    }
+
     html.light body,
     html.light .bg-\[\#0d0e12\],
     html.light .bg-\[\#0f1016\] {
@@ -26,12 +88,16 @@
     html.light .bg-\[\#101115\],
     html.light .bg-\[\#101217\],
     html.light .bg-\[\#101218\],
-    html.light .bg-\[\#10121a\],
+    html.light .bg-\[\#10121a\] {
+      background-color: #efede6 !important;
+      color: #1e2028 !important;
+    }
     html.light .bg-\[\#121319\],
     html.light .bg-\[\#12141c\],
     html.light .bg-\[\#14151b\],
     html.light .bg-\[\#14151c\],
     html.light .bg-\[\#14161f\],
+    html.light .bg-\[\#14151b\]\/65,
     html.light .bg-\[\#15161d\],
     html.light .bg-\[\#15171f\],
     html.light .bg-\[\#151722\],
@@ -46,26 +112,49 @@
       background-color: #ffffff !important;
       color: #1e2028 !important;
     }
+    html.light aside button.af-nav-active {
+      background-color: #ffffff !important;
+      color: #047857 !important;
+      border-color: rgba(5, 150, 105, 0.30) !important;
+      box-shadow: inset 3px 0 0 #059669, 0 2px 6px rgba(15, 23, 42, 0.06) !important;
+    }
+    html.light #nav-update-dot {
+      --tw-ring-color: #efede6 !important;
+    }
+    html.light kbd {
+      background-color: #ebe7de !important;
+      border-color: rgba(15, 23, 42, 0.16) !important;
+      box-shadow: 0 1px 0 rgba(15, 23, 42, 0.08) !important;
+    }
     html.light .bg-\[\#1b1d27\],
     html.light .bg-\[\#1b1f2a\],
     html.light .bg-\[\#1d202b\],
     html.light .bg-\[\#1f1d2b\],
     html.light .bg-\[\#1f2230\],
     html.light .bg-\[\#222530\],
+    html.light .bg-black\/40,
+    html.light .bg-black\/50,
+    html.light .bg-purple-900\/60,
     html.light .bg-emerald-950\/10,
     html.light .bg-emerald-950\/40,
     html.light .bg-amber-950\/10,
     html.light .bg-purple-950\/40,
     html.light .hover\:bg-\[\#16171f\]:hover,
     html.light .hover\:bg-\[\#161820\]:hover,
+    html.light .hover\:bg-\[\#171922\]:hover,
     html.light .hover\:bg-\[\#1a1d26\]:hover,
     html.light .hover\:bg-\[\#1e212b\]:hover,
     html.light .hover\:bg-\[\#20222e\]:hover,
     html.light .hover\:bg-\[\#232632\]:hover,
     html.light .hover\:bg-\[\#252837\]:hover,
     html.light .hover\:bg-\[\#252a38\]:hover,
-    html.light .hover\:bg-\[\#2c303f\]:hover {
+    html.light .hover\:bg-\[\#2c303f\]:hover,
+    html.light .hover\:bg-purple-900\/50:hover,
+    html.light .hover\:bg-emerald-900\/50:hover {
       background-color: #efebe3 !important;
+    }
+    html.light .bg-rose-950\/30 {
+      background-color: #fff1f2 !important;
     }
     html.light .border-\[\#181a22\],
     html.light .border-\[\#181a23\],
@@ -137,8 +226,17 @@
     html.light #btn-banner-download,
     html.light #btn-banner-install,
     html.light #btn-modal-upd-download,
-    html.light #btn-modal-upd-install {
+    html.light #btn-modal-upd-install,
+    html.light #btn-ag-banner-download,
+    html.light #btn-ag-auth-recheck,
+    html.light #btn-ag-modal-download,
+    html.light #btn-ai-install-antigravity {
       color: #ffffff !important;
+    }
+    html.light #antigravity-required-banner,
+    html.light #antigravity-auth-banner {
+      background-color: #fff7ed !important;
+      border-color: rgba(217, 119, 6, 0.35) !important;
     }
     html.light .custom-scroll::-webkit-scrollbar-thumb {
       background: rgba(15, 23, 42, 0.18);
@@ -217,7 +315,37 @@
       <button id="btn-banner-download" type="button" class="hidden px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition cursor-pointer">Download</button>
       <button id="btn-banner-install" type="button" class="hidden px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition cursor-pointer">Restart &amp; Install</button>
       <button id="btn-banner-cancel" type="button" class="hidden px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[11px] font-medium transition cursor-pointer">Cancel</button>
-      <button id="btn-banner-dismiss" type="button" class="p-1 text-slate-400 hover:text-white rounded-md transition cursor-pointer" title="Dismiss Banner">✕</button>
+      <button id="btn-banner-dismiss" type="button" class="p-1 text-slate-400 hover:text-white rounded-md transition cursor-pointer inline-flex items-center justify-center" title="Dismiss Banner"><span data-icon="x" data-icon-class="w-3.5 h-3.5"></span></button>
+    </div>
+  </div>
+
+  <!-- Google Antigravity Requirement Banner (Shown when Antigravity is not installed) -->
+  <div id="antigravity-required-banner" class="hidden w-full px-4 py-2.5 bg-[#1c1412] border-b border-amber-500/40 flex items-center justify-between gap-3 text-xs z-40">
+    <div class="flex items-center gap-2.5 min-w-0 flex-1">
+      <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+      <div class="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span class="font-bold text-amber-300">Google Antigravity Required</span>
+        <span class="text-[11px] text-slate-200">Antigravity is not installed on your system. AntigravityFlow requires Google Antigravity to work.</span>
+        <a id="link-ag-banner-site" href="https://antigravity.google/download" target="_blank" class="text-[11px] font-mono text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer">antigravity.google/download</a>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btn-ag-banner-recheck" type="button" class="px-2.5 py-1 rounded-lg bg-[#232632] hover:bg-[#2d3242] border border-[#32384b] text-slate-200 text-[11px] font-medium transition cursor-pointer">Re-check</button>
+      <button id="btn-ag-banner-download" type="button" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold transition cursor-pointer shadow-sm">Download Antigravity ↗</button>
+    </div>
+  </div>
+
+  <!-- Antigravity Sign-In Required Banner (Shown when installed, but user is signed out) -->
+  <div id="antigravity-auth-banner" class="hidden w-full px-4 py-2.5 bg-[#1c1412] border-b border-amber-500/40 flex items-center justify-between gap-3 text-xs z-40">
+    <div class="flex items-center gap-2.5 min-w-0 flex-1">
+      <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+      <div class="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span class="font-bold text-amber-300">Antigravity Sign-In Required</span>
+        <span class="text-[11px] text-slate-200">You are signed out of Google Antigravity. AI models, live dictation refinement, and quota sync are unavailable until you sign in inside Antigravity.</span>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btn-ag-auth-recheck" type="button" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold transition cursor-pointer shadow-sm inline-flex items-center gap-1.5"><span data-icon="refresh" data-icon-class="w-3 h-3"></span><span>Check Sign-In</span></button>
     </div>
   </div>
 
@@ -235,46 +363,32 @@
         </div>
 
         <!-- 1. Dictations List View -->
-        <button id="nav-dictations" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-emerald-400 bg-[#191b22] border border-[#242733] transition shadow-md shadow-emerald-500/10 cursor-pointer" title="Today's Dictations">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <rect x="3" y="3" width="7" height="7" rx="1"></rect>
-            <rect x="14" y="3" width="7" height="7" rx="1"></rect>
-            <rect x="14" y="14" width="7" height="7" rx="1"></rect>
-            <rect x="3" y="14" width="7" height="7" rx="1"></rect>
-          </svg>
+        <button id="nav-dictations" class="af-nav-active w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-emerald-400 bg-[#191b22] border border-[#242733] transition shadow-[inset_3px_0_0_#10b981,0_4px_12px_rgba(16,185,129,0.08)] cursor-pointer" title="Today's Dictations">
+          <span class="inline-flex items-center justify-center" data-icon="layout-grid" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-medium tracking-tight leading-none">Activity</span>
         </button>
 
         <!-- 2. Insights & Analytics View -->
         <button id="nav-insights" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white hover:bg-[#161820] border border-transparent transition cursor-pointer" title="Insights &amp; Quota Summary">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <line x1="18" y1="20" x2="18" y2="10"></line>
-            <line x1="12" y1="20" x2="12" y2="4"></line>
-            <line x1="6" y1="20" x2="6" y2="14"></line>
-          </svg>
+          <span class="inline-flex items-center justify-center" data-icon="bar-chart-2" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-medium tracking-tight leading-none">Insights</span>
         </button>
 
         <!-- 3. Custom Vocabulary & Acronyms -->
         <button id="nav-vocab" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white hover:bg-[#161820] border border-transparent transition cursor-pointer" title="Custom Vocabulary &amp; Acronyms">
-          <span class="font-mono text-xs font-bold leading-4">Aa</span>
+          <span class="inline-flex items-center justify-center" data-icon="type" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-medium tracking-tight leading-none">Vocab</span>
         </button>
 
         <!-- 4. Speech Macros & Dynamic Snippets -->
         <button id="nav-macros" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-amber-300 hover:bg-[#161820] border border-transparent transition cursor-pointer" title="Speech Macros &amp; Dynamic Snippets">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-          </svg>
+          <span class="inline-flex items-center justify-center" data-icon="zap" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-medium tracking-tight leading-none">Macros</span>
         </button>
 
         <!-- 5. AI Policy & Intelligence -->
         <button id="nav-ai" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white hover:bg-[#161820] border border-transparent transition cursor-pointer" title="AI Policy, Prompts &amp; Context">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path d="M12 2a4 4 0 0 1 4 4c0 1.5-.8 2.8-2 3.5V11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9.5C4.8 8.8 4 7.5 4 6a4 4 0 0 1 4-4h4z"></path>
-            <path d="M12 18v4m-4-2h8m-8-7h8"></path>
-          </svg>
+          <span class="inline-flex items-center justify-center" data-icon="brain" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-medium tracking-tight leading-none">AI Policy</span>
         </button>
       </div>
@@ -282,17 +396,14 @@
       <!-- Bottom Action & Settings Group -->
       <div class="flex flex-col items-center space-y-2 w-full pt-2 border-t border-[#1a1c24]">
         <!-- Floating AntigravityFlow AI Assistant Launcher -->
-        <button id="btn-launch-assistant" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-purple-400 hover:text-purple-300 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 transition shadow-sm cursor-pointer" title="✨ Open Floating AntigravityFlow AI Panel">
-          <span class="text-xs leading-4">✦</span>
+        <button id="btn-launch-assistant" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-purple-400 hover:text-purple-300 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 transition shadow-sm cursor-pointer" title="Open Floating AntigravityFlow AI Panel">
+          <span class="inline-flex items-center justify-center" data-icon="sparkles" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-semibold tracking-tight leading-none">AI Panel</span>
         </button>
 
         <!-- 6. General Settings -->
         <button id="nav-general" class="relative w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white hover:bg-[#161820] border border-transparent transition cursor-pointer" title="General Settings, Updates &amp; System Controls">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
+          <span class="inline-flex items-center justify-center" data-icon="settings" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-medium tracking-tight leading-none">Settings</span>
           <span id="nav-update-dot" class="hidden absolute top-1 right-2 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#101115] animate-pulse"></span>
         </button>
@@ -305,12 +416,12 @@
       <!-- ============================================================= -->
       <!-- SCREEN 1: TODAY'S DICTATIONS (media_1795348206795.png)        -->
       <!-- ============================================================= -->
-      <section id="view-dictations" class="absolute inset-0 p-8 overflow-y-auto custom-scroll flex flex-col space-y-6">
+      <section id="view-dictations" class="absolute inset-0 p-5 sm:p-7 lg:p-8 overflow-y-auto custom-scroll flex flex-col space-y-6">
         
         <!-- Header & Live Dictation Hotkey Indicator -->
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-1">
           <div class="min-w-0">
-            <h1 id="user-greeting" class="text-2xl font-bold text-white tracking-tight">Welcome back</h1>
+            <h1 id="user-greeting" class="text-xl sm:text-2xl font-bold text-white tracking-tight">Welcome back</h1>
             <p class="text-xs text-slate-400 mt-1 flex items-center gap-1.5 flex-wrap">
               <span>Hold</span>
               <kbd id="header-ptt-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-[#2b2e3b] font-mono text-[11px] text-amber-400 font-semibold shadow-inner">WINDOWS + ALT</kbd>
@@ -327,7 +438,7 @@
           <div class="flex items-center gap-2 flex-wrap shrink-0">
             <!-- Quota Quick Pill -->
             <button id="quick-quota-pill" class="flex items-center space-x-2 bg-[#14151b] hover:bg-[#1a1d26] border border-[#242735] hover:border-emerald-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition group cursor-pointer" title="Click to view live Quota &amp; Account Details in Insights">
-              <span class="text-amber-400 font-bold text-[11px] group-hover:scale-110 transition-transform">⚡</span>
+              <span class="text-amber-400 inline-flex items-center group-hover:scale-110 transition-transform" data-icon="zap" data-icon-class="w-3 h-3"></span>
               <span id="quick-quota-plan" class="text-emerald-400 font-semibold font-mono text-[10px] tracking-wide">ACCOUNT</span>
               <span class="text-slate-500 font-bold text-[10px]">|</span>
               <span id="quick-quota-pct" class="text-slate-200 font-mono font-semibold text-[11px]">Active</span>
@@ -336,7 +447,7 @@
 
             <!-- AntigravityFlow AI Quick Launch Pill -->
             <button id="btn-quick-assistant" class="flex items-center space-x-1.5 bg-purple-950/40 hover:bg-purple-900/50 border border-purple-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition group cursor-pointer" title="Launch AntigravityFlow AI Assistant">
-              <span class="text-purple-400 font-bold text-[11px] group-hover:scale-110 transition-transform">✨</span>
+              <span class="text-purple-400 inline-flex items-center group-hover:scale-110 transition-transform" data-icon="sparkles" data-icon-class="w-3 h-3"></span>
               <span class="text-purple-300 font-semibold font-mono text-[10px] tracking-wide">AI ASSISTANT</span>
               <kbd id="quick-ai-badge" class="px-1.5 py-0.5 rounded bg-purple-900/60 border border-purple-400/40 font-mono text-[9px] text-purple-200">Win+Ctrl</kbd>
             </button>
@@ -363,8 +474,8 @@
               <div class="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Total Words</div>
               <div id="hero-total-words" class="text-2xl font-bold text-white mt-1">0</div>
             </div>
-            <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 text-lg">
-              📝
+            <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+              <span class="inline-flex items-center" data-icon="file-text" data-icon-class="w-5 h-5"></span>
             </div>
           </div>
 
@@ -377,8 +488,8 @@
                 <span class="text-xs text-slate-400 font-medium ml-1">WPM</span>
               </div>
             </div>
-            <div class="w-10 h-10 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-400 text-lg">
-              ⚡
+            <div class="w-10 h-10 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-400">
+              <span class="inline-flex items-center" data-icon="zap" data-icon-class="w-5 h-5"></span>
             </div>
           </div>
 
@@ -391,8 +502,8 @@
                 <span class="text-xs text-slate-400 font-medium ml-1">Days</span>
               </div>
             </div>
-            <div class="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 text-lg">
-              🔥
+            <div class="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+              <span class="inline-flex items-center" data-icon="flame" data-icon-class="w-5 h-5"></span>
             </div>
           </div>
         </div>
@@ -407,21 +518,21 @@
               <div id="dictation-lane-filters" class="flex items-center space-x-1 pl-1">
                 <button type="button" data-lane="all" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition">All</button>
                 <button type="button" data-lane="dictation" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-slate-200 cursor-pointer transition">Dictations</button>
-                <button type="button" data-lane="ai" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-purple-300 cursor-pointer transition">✦ AI Queries</button>
+                <button type="button" data-lane="ai" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-purple-300 cursor-pointer transition inline-flex items-center gap-1"><span data-icon="sparkles" data-icon-class="w-2.5 h-2.5"></span><span>AI Queries</span></button>
               </div>
             </div>
-            <div class="relative">
-              <input id="search-input" type="text" placeholder="Search dictations..." 
-                class="bg-[#15161d] border border-[#232632] rounded-lg px-2.5 py-1 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition w-48 focus:w-64">
-              <svg class="w-3 h-3 text-slate-400 absolute right-2.5 top-2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <circle cx="11" cy="11" r="8"></circle>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-              </svg>
+            <div class="relative flex items-center">
+              <span class="text-slate-400 absolute left-2.5 pointer-events-none inline-flex items-center" data-icon="search" data-icon-class="w-3 h-3"></span>
+              <input id="search-input" type="text" placeholder="Search dictations &amp; AI queries..." 
+                class="bg-[#15161d] border border-[#232632] rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition w-52 focus:w-72">
+              <button id="btn-clear-search" type="button" class="hidden absolute right-2 text-slate-400 hover:text-white p-0.5 rounded cursor-pointer inline-flex items-center justify-center" title="Clear search">
+                <span data-icon="x" data-icon-class="w-3 h-3"></span>
+              </button>
             </div>
           </div>
 
           <!-- Dictation Rows Container -->
-          <div id="dictations-list" class="space-y-1">
+          <div id="dictations-list" class="space-y-2">
             <!-- Dynamically populated via JS -->
             <div class="text-center py-12 text-slate-500 text-xs">Loading dictations...</div>
           </div>
@@ -432,13 +543,16 @@
       <!-- ============================================================= -->
       <!-- SCREEN 2: INSIGHTS                                            -->
       <!-- ============================================================= -->
-      <section id="view-insights" class="absolute inset-0 p-4 sm:p-6 lg:p-8 overflow-y-auto custom-scroll hidden flex-col space-y-6">
+      <section id="view-insights" class="absolute inset-0 p-5 sm:p-7 lg:p-8 overflow-y-auto custom-scroll hidden flex-col space-y-6">
         
         <!-- Header -->
         <div class="flex items-center justify-between pb-2 border-b border-[#1b1d25]">
           <div>
-            <h1 class="text-xl font-bold text-white tracking-tight">Insights & Analytics</h1>
-            <p class="text-xs text-slate-400 mt-0.5">Real-time statistics calculated from your encrypted dictations and Antigravity telemetry</p>
+            <h1 class="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
+              <span class="text-emerald-400 inline-flex items-center" data-icon="bar-chart-2" data-icon-class="w-5 h-5"></span>
+              <span>Insights &amp; Analytics</span>
+            </h1>
+            <p class="text-xs text-slate-400 mt-1">Real-time statistics calculated from your encrypted dictations and Antigravity telemetry</p>
           </div>
         </div>
 
@@ -448,8 +562,8 @@
           <!-- Card Header: User Identity & Auto-Detected Plan -->
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#1f222d]">
             <div class="flex items-center space-x-3.5">
-              <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-500/20 to-emerald-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 text-xl shadow-sm">
-                ⚡
+              <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-500/20 to-emerald-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-sm">
+                <span class="inline-flex items-center" data-icon="zap" data-icon-class="w-5 h-5"></span>
               </div>
               <div>
                 <div class="flex items-center gap-2.5 flex-wrap">
@@ -491,7 +605,7 @@
             <div class="bg-[#181a22] border border-[#242733] rounded-xl p-4 space-y-3 relative min-w-0">
               <div class="flex items-center justify-between">
                 <div class="flex items-center space-x-1.5">
-                  <span class="text-emerald-400 font-bold">📅</span>
+                  <span class="text-emerald-400 inline-flex items-center" data-icon="calendar" data-icon-class="w-3.5 h-3.5"></span>
                   <span class="text-xs font-semibold text-slate-200 uppercase tracking-wider">Gemini Weekly Allowance</span>
                 </div>
                 <span id="quota-weekly-badge" class="text-[11px] font-mono font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
@@ -507,7 +621,7 @@
                     <span class="text-xs text-slate-400 font-medium">remaining</span>
                   </div>
                   <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5 font-mono">
-                    <span>🕒 Refreshes:</span>
+                    <span class="inline-flex items-center gap-1"><span data-icon="clock" data-icon-class="w-3 h-3 text-slate-400"></span><span>Refreshes:</span></span>
                     <span id="quota-weekly-reset" class="text-emerald-400 font-semibold font-mono">--</span>
                   </div>
                 </div>
@@ -527,7 +641,7 @@
             <div class="bg-[#181a22] border border-[#242733] rounded-xl p-4 space-y-3 relative min-w-0">
               <div class="flex items-center justify-between">
                 <div class="flex items-center space-x-1.5">
-                  <span class="text-cyan-400 font-bold">⏱️</span>
+                  <span class="text-cyan-400 inline-flex items-center" data-icon="timer" data-icon-class="w-3.5 h-3.5"></span>
                   <span class="text-xs font-semibold text-slate-200 uppercase tracking-wider">5-Hour Cycle Remaining</span>
                 </div>
                 <span id="quota-5h-badge" class="text-[11px] font-mono font-bold text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded-full">
@@ -543,7 +657,7 @@
                     <span class="text-xs text-slate-400 font-medium">remaining</span>
                   </div>
                   <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5 font-mono">
-                    <span>🕒 Cycle resets:</span>
+                    <span class="inline-flex items-center gap-1"><span data-icon="clock" data-icon-class="w-3 h-3 text-slate-400"></span><span>Cycle resets:</span></span>
                     <span id="quota-5h-reset" class="text-cyan-400 font-semibold font-mono">--</span>
                   </div>
                 </div>
@@ -568,7 +682,7 @@
             <div class="p-3.5 rounded-xl bg-[#121319] border border-[#1e202a] space-y-2 min-w-0">
               <div class="flex items-center justify-between">
                 <span class="font-semibold text-slate-200 text-xs flex items-center gap-1.5">
-                  <span>🧠 Claude & GPT Weekly</span>
+                  <span class="inline-flex items-center gap-1.5"><span data-icon="brain" data-icon-class="w-3.5 h-3.5 text-purple-400"></span><span>Claude &amp; GPT Weekly</span></span>
                 </span>
                 <span id="quota-3p-weekly-reset" class="text-[10px] font-mono text-purple-400 bg-purple-500/10 border border-purple-500/20 px-1.5 py-0.5 rounded">--</span>
               </div>
@@ -585,7 +699,7 @@
             <div class="p-3.5 rounded-xl bg-[#121319] border border-[#1e202a] space-y-2 min-w-0">
               <div class="flex items-center justify-between">
                 <span class="font-semibold text-slate-200 text-xs flex items-center gap-1.5">
-                  <span>⚡ Claude & GPT 5-Hour</span>
+                  <span class="inline-flex items-center gap-1.5"><span data-icon="zap" data-icon-class="w-3.5 h-3.5 text-amber-400"></span><span>Claude &amp; GPT 5-Hour</span></span>
                 </span>
                 <span id="quota-3p-5h-reset" class="text-[10px] font-mono text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 px-1.5 py-0.5 rounded">--</span>
               </div>
@@ -601,7 +715,7 @@
             <!-- Available Prompt & Flow Credits -->
             <div class="p-3.5 rounded-xl bg-[#121319] border border-[#1e202a] space-y-2 min-w-0 sm:col-span-2 lg:col-span-1">
               <div class="flex items-center justify-between">
-                <span class="font-semibold text-slate-200 text-xs">💎 Account Credits</span>
+                <span class="font-semibold text-slate-200 text-xs inline-flex items-center gap-1.5"><span data-icon="gem" data-icon-class="w-3.5 h-3.5 text-cyan-400"></span><span>Account Credits</span></span>
                 <span id="quota-tier-info" class="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">ACTIVE</span>
               </div>
               <div class="grid grid-cols-2 gap-2 pt-0.5 font-mono">
@@ -628,7 +742,7 @@
             <div>
               <div id="insight-wpm-num" class="text-3xl font-bold text-white">0</div>
               <div class="text-[11px] font-semibold tracking-wider text-slate-400 uppercase mt-1 flex items-center gap-1">
-                WORDS PER MINUTE <span class="text-slate-500 cursor-help" title="Based on active speech duration">ⓘ</span>
+                WORDS PER MINUTE <span class="text-slate-500 hover:text-slate-300 cursor-help inline-flex items-center" title="Based on active speech duration" data-icon="info" data-icon-class="w-3 h-3"></span>
               </div>
             </div>
 
@@ -657,11 +771,11 @@
             <div class="space-y-2 pt-4 text-xs text-slate-300">
               <div class="flex items-center justify-between">
                 <span id="insight-words-corrected">0 words corrected</span>
-                <span class="text-slate-500 cursor-help" title="Grammar & casing improvements">ⓘ</span>
+                <span class="text-slate-500 hover:text-slate-300 cursor-help inline-flex items-center" title="Grammar & casing improvements" data-icon="info" data-icon-class="w-3 h-3"></span>
               </div>
               <div class="flex items-center justify-between">
                 <span id="insight-dict-fixes">0 dictionary fixes</span>
-                <span class="text-slate-500 cursor-help" title="Technical terminology & syntax">ⓘ</span>
+                <span class="text-slate-500 hover:text-slate-300 cursor-help inline-flex items-center" title="Technical terminology & syntax" data-icon="info" data-icon-class="w-3 h-3"></span>
               </div>
             </div>
           </div>
@@ -677,7 +791,7 @@
 
             <div class="flex items-center justify-between pt-4">
               <div class="flex items-center space-x-1.5 text-xs text-slate-300">
-                <span>💻</span>
+                <span class="text-slate-400 inline-flex items-center" data-icon="monitor" data-icon-class="w-3.5 h-3.5"></span>
                 <span>Desktop</span>
                 <span id="insight-desktop-words" class="text-slate-400 font-medium">0 words</span>
               </div>
@@ -702,7 +816,7 @@
               <div class="space-y-1">
                 <div class="flex items-center justify-between">
                   <div class="flex items-center space-x-2">
-                    <span class="text-slate-400">🤖</span>
+                    <span class="text-slate-400 inline-flex items-center" data-icon="bot" data-icon-class="w-3.5 h-3.5"></span>
                     <span class="text-slate-200">AI Prompts</span>
                   </div>
                   <span id="stat-ai-prompts-label" class="text-slate-400 font-mono text-[11px]">0 AI PROMPTS</span>
@@ -716,7 +830,7 @@
               <div class="space-y-1">
                 <div class="flex items-center justify-between">
                   <div class="flex items-center space-x-2">
-                    <span class="text-slate-400">📄</span>
+                    <span class="text-slate-400 inline-flex items-center" data-icon="file-text" data-icon-class="w-3.5 h-3.5"></span>
                     <span class="text-slate-200">Documents</span>
                   </div>
                   <span id="stat-docs-label" class="text-slate-400 font-mono text-[11px]">0 DOCUMENTS</span>
@@ -730,7 +844,7 @@
               <div class="space-y-1">
                 <div class="flex items-center justify-between">
                   <div class="flex items-center space-x-2">
-                    <span class="text-slate-400">✉️</span>
+                    <span class="text-slate-400 inline-flex items-center" data-icon="mail" data-icon-class="w-3.5 h-3.5"></span>
                     <span class="text-slate-200">Emails</span>
                   </div>
                   <span id="stat-emails-label" class="text-slate-400 font-mono text-[11px]">0 EMAILS</span>
@@ -744,7 +858,7 @@
               <div class="space-y-1">
                 <div class="flex items-center justify-between">
                   <div class="flex items-center space-x-2">
-                    <span class="text-slate-400">💼</span>
+                    <span class="text-slate-400 inline-flex items-center" data-icon="briefcase" data-icon-class="w-3.5 h-3.5"></span>
                     <span class="text-slate-200">Work messages</span>
                   </div>
                   <span id="stat-work-label" class="text-slate-400 font-mono text-[11px]">0 WORK MESSAGES</span>
@@ -758,7 +872,7 @@
               <div class="space-y-1">
                 <div class="flex items-center justify-between">
                   <div class="flex items-center space-x-2">
-                    <span class="text-slate-400">💬</span>
+                    <span class="text-slate-400 inline-flex items-center" data-icon="message-square" data-icon-class="w-3.5 h-3.5"></span>
                     <span class="text-slate-200">Personal messages</span>
                   </div>
                   <span id="stat-personal-label" class="text-slate-400 font-mono text-[11px]">0 PERSONAL MESSAGES</span>
@@ -772,7 +886,7 @@
               <div class="space-y-1">
                 <div class="flex items-center justify-between">
                   <div class="flex items-center space-x-2">
-                    <span class="text-slate-400">⚡</span>
+                    <span class="text-slate-400 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span>
                     <span class="text-slate-200">Other tasks</span>
                   </div>
                   <span id="stat-other-label" class="text-slate-400 font-mono text-[11px]">0 OTHER TASKS</span>
@@ -842,13 +956,13 @@
       <!-- ============================================================= -->
       <!-- VIEW 3: CUSTOM VOCABULARY & ACRONYMS                          -->
       <!-- ============================================================= -->
-      <section id="view-vocab" class="absolute inset-0 p-8 overflow-y-auto custom-scroll hidden flex-col space-y-6">
+      <section id="view-vocab" class="absolute inset-0 p-5 sm:p-7 lg:p-8 overflow-y-auto custom-scroll hidden flex-col space-y-6">
         
         <!-- Header -->
-        <div class="flex items-center justify-between pb-1 border-b border-[#1f222d]">
+        <div class="flex items-center justify-between pb-2 border-b border-[#1f222d]">
           <div>
-            <h1 class="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              <span class="text-emerald-400 font-mono">Aa</span>
+            <h1 class="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
+              <span class="text-emerald-400 inline-flex items-center" data-icon="type" data-icon-class="w-5 h-5"></span>
               <span>Custom Vocabulary &amp; Acronyms</span>
             </h1>
             <p class="text-xs text-slate-400 mt-1">
@@ -887,7 +1001,7 @@
               class="w-full bg-[#14151b] border border-[#20232c] rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500">
           </div>
           <span id="vocab-status-msg" class="text-xs text-emerald-400 font-medium hidden">
-            ✓ Vocabulary successfully saved
+            <span class="inline-flex items-center gap-1"><span data-icon="check" data-icon-class="w-3.5 h-3.5"></span><span>Vocabulary successfully saved</span></span>
           </span>
         </div>
 
@@ -901,13 +1015,13 @@
       <!-- ============================================================= -->
       <!-- VIEW 4: SPEECH MACROS & DYNAMIC SNIPPETS                      -->
       <!-- ============================================================= -->
-      <section id="view-macros" class="absolute inset-0 p-8 overflow-y-auto custom-scroll hidden flex-col space-y-6">
+      <section id="view-macros" class="absolute inset-0 p-5 sm:p-7 lg:p-8 overflow-y-auto custom-scroll hidden flex-col space-y-6">
         
         <!-- Header -->
-        <div class="flex items-center justify-between pb-1 border-b border-[#1f222d]">
+        <div class="flex items-center justify-between pb-2 border-b border-[#1f222d]">
           <div>
-            <h1 class="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              <span class="text-amber-400">⚡</span>
+            <h1 class="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
+              <span class="text-amber-400 inline-flex items-center" data-icon="zap" data-icon-class="w-5 h-5"></span>
               <span>Speech Macros &amp; Snippet Expansion Engine</span>
             </h1>
             <p class="text-xs text-slate-400 mt-1">
@@ -923,7 +1037,7 @@
         <!-- Dynamic Variables Legend Card -->
         <div class="p-4 rounded-2xl bg-[#14161f] border border-[#212534] flex flex-col space-y-2 text-xs">
           <div class="flex items-center gap-2 font-semibold text-slate-200">
-            <span class="text-amber-400">💡</span>
+            <span class="text-amber-400 inline-flex items-center" data-icon="lightbulb" data-icon-class="w-3.5 h-3.5"></span>
             <span>Dynamic Template Variables:</span>
           </div>
           <div class="flex items-center gap-2 flex-wrap text-[11px] font-mono">
@@ -939,10 +1053,10 @@
         <div id="macro-editor-card" class="hidden p-4 rounded-2xl bg-[#12141c] border border-amber-500/30 space-y-3">
           <div class="flex items-center justify-between">
             <h3 id="macro-editor-title" class="text-xs font-bold text-white flex items-center gap-1.5">
-              <span>⚡</span>
+              <span class="text-amber-400 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span>
               <span>Create Speech Macro</span>
             </h3>
-            <button id="btn-cancel-macro-edit" class="text-slate-400 hover:text-white text-xs cursor-pointer">✕</button>
+            <button id="btn-cancel-macro-edit" class="text-slate-400 hover:text-white text-xs cursor-pointer inline-flex items-center justify-center p-0.5"><span data-icon="x" data-icon-class="w-3.5 h-3.5"></span></button>
           </div>
           <input type="hidden" id="edit-macro-id" value="">
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -980,7 +1094,7 @@
 
         <!-- Live Macro Test Sandbox -->
         <div class="p-3.5 rounded-2xl bg-[#10121a] border border-[#1d202c] flex flex-wrap sm:flex-nowrap items-center gap-3">
-          <span class="text-xs font-semibold text-slate-300 shrink-0">🧪 Test Expansion:</span>
+          <span class="text-xs font-semibold text-slate-300 shrink-0 inline-flex items-center gap-1.5"><span data-icon="flask" data-icon-class="w-3.5 h-3.5 text-emerald-400"></span><span>Test Expansion:</span></span>
           <input id="macro-test-input" type="text" placeholder="Type a test phrase like 'macro standup' or 'check this macro email' and press Enter..." class="flex-1 min-w-[200px] bg-[#151822] border border-[#232737] rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 font-mono">
           <button id="btn-test-expand" class="px-3 py-1.5 bg-[#1a1d28] hover:bg-[#232737] border border-white/10 text-amber-300 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0">Expand</button>
         </div>
@@ -1003,13 +1117,13 @@
       <!-- ============================================================= -->
       <!-- VIEW 5: AI POLICY & INTELLIGENCE                              -->
       <!-- ============================================================= -->
-      <section id="view-ai" class="absolute inset-0 p-8 overflow-y-auto custom-scroll hidden flex-col space-y-6">
+      <section id="view-ai" class="absolute inset-0 p-5 sm:p-7 lg:p-8 overflow-y-auto custom-scroll hidden flex-col space-y-6">
         
         <!-- Header -->
-        <div class="flex items-center justify-between pb-1 border-b border-[#1f222d]">
+        <div class="flex items-center justify-between pb-2 border-b border-[#1f222d]">
           <div>
-            <h1 class="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              <span class="text-purple-400">🤖</span>
+            <h1 class="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
+              <span class="text-purple-400 inline-flex items-center" data-icon="bot" data-icon-class="w-5 h-5"></span>
               <span>AI Policy &amp; Intelligence Engine</span>
             </h1>
             <p class="text-xs text-slate-400 mt-1">
@@ -1018,7 +1132,7 @@
           </div>
           <div class="flex items-center gap-2">
             <span id="ai-status-msg" class="text-xs text-emerald-400 font-medium hidden">
-              ✓ AI settings saved
+              <span class="inline-flex items-center gap-1"><span data-icon="check" data-icon-class="w-3.5 h-3.5"></span><span>AI settings saved</span></span>
             </span>
             <button id="btn-save-ai" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs px-5 py-2 rounded-xl transition shadow-lg shadow-emerald-600/20 cursor-pointer">
               Save AI Policy
@@ -1029,17 +1143,20 @@
         <!-- Server Status Card -->
         <div class="bg-[#14151b] p-4 rounded-2xl border border-[#20232c] flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
-            <div class="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 text-lg shrink-0">
-              ⚡
+            <div class="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 shrink-0">
+              <span class="inline-flex items-center" data-icon="zap" data-icon-class="w-5 h-5"></span>
             </div>
             <div class="min-w-0">
               <div class="text-xs font-semibold text-white flex items-center gap-2 flex-wrap">
                 <span>Local Google Antigravity Refiner Service</span>
                 <span id="ls-status-badge" class="text-[9px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">CHECKING...</span>
               </div>
-              <p class="text-[11px] text-slate-400 mt-0.5">
+              <p id="ls-status-desc" class="text-[11px] text-slate-400 mt-0.5">
                 Connected via local authenticated session. Sub-second zero-cost refinement running directly on your system.
               </p>
+              <div id="ai-ag-missing-action" class="hidden mt-2 flex items-center gap-2 flex-wrap">
+                <button id="btn-ai-install-antigravity" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold transition cursor-pointer">Install Antigravity (antigravity.google/download) ↗</button>
+              </div>
             </div>
           </div>
           <div class="flex items-center gap-3 shrink-0">
@@ -1055,14 +1172,12 @@
               <label class="text-xs font-semibold text-slate-200">Active Dictation Refiner Model</label>
               <div class="text-[11px] text-slate-400">Fast models deliver refined dictation in under a second; larger models provide deep reasoning.</div>
             </div>
-            <select id="cfg-ai-model" class="bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-purple-500 cursor-pointer max-w-full sm:max-w-[300px]">
-              <optgroup label="🌟 Recommended Models">
-                <option value="MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE" selected>Gemini 2.5 Flash Lite (Fastest ~720ms - Default)</option>
-                <option value="MODEL_GOOGLE_GEMINI_2_5_FLASH">Gemini 2.5 Flash (⚡ ~600ms)</option>
-                <option value="MODEL_PLACEHOLDER_M50">Gemini 3.1 Flash (🧠 Reasoning ~800ms)</option>
-                <option value="gemini-3.8-flash">Gemini 3.8 Flash (🔬 Thinking)</option>
-              </optgroup>
-            </select>
+            <div class="flex items-center gap-2 max-w-full">
+              <select id="cfg-ai-model" class="bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-purple-500 cursor-pointer max-w-full sm:max-w-[300px]">
+                <option value="" disabled selected>Loading live models from Antigravity...</option>
+              </select>
+              <button id="btn-refresh-flow-models" type="button" class="px-2.5 py-2 rounded-xl bg-[#191b22] hover:bg-[#232632] border border-[#2b2e3b] text-slate-300 hover:text-white text-xs transition cursor-pointer shrink-0 inline-flex items-center justify-center" title="Refresh live models from Antigravity"><span data-icon="refresh" data-icon-class="w-3.5 h-3.5"></span></button>
+            </div>
           </div>
 
           <!-- Intelligence Modes -->
@@ -1076,7 +1191,7 @@
               <button type="button" class="btn-ai-mode flex flex-col p-4 rounded-xl border text-left transition cursor-pointer relative" data-mode="flow" id="card-mode-flow">
                 <div class="flex items-center justify-between w-full mb-1.5">
                   <span class="text-xs font-semibold text-white flex items-center gap-1.5">
-                    <span>🌿</span> Authentic Flow
+                    <span class="text-emerald-400 inline-flex items-center" data-icon="feather" data-icon-class="w-3.5 h-3.5"></span> Authentic Flow
                   </span>
                   <span class="text-[9px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">DEFAULT</span>
                 </div>
@@ -1089,7 +1204,7 @@
               <button type="button" class="btn-ai-mode flex flex-col p-4 rounded-xl border text-left transition cursor-pointer relative" data-mode="generative" id="card-mode-generative">
                 <div class="flex items-center justify-between w-full mb-1.5">
                   <span class="text-xs font-semibold text-white flex items-center gap-1.5">
-                    <span>⚡</span> Generative &amp; Coding
+                    <span class="text-amber-400 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span> Generative &amp; Coding
                   </span>
                   <span class="text-[9px] font-medium text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-1.5 py-0.5 rounded">TASKS</span>
                 </div>
@@ -1102,7 +1217,7 @@
               <button type="button" class="btn-ai-mode flex flex-col p-4 rounded-xl border text-left transition cursor-pointer relative" data-mode="custom" id="card-mode-custom">
                 <div class="flex items-center justify-between w-full mb-1.5">
                   <span class="text-xs font-semibold text-white flex items-center gap-1.5">
-                    <span>🛠️</span> Custom Rules
+                    <span class="text-cyan-400 inline-flex items-center" data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span> Custom Rules
                   </span>
                   <span class="text-[9px] font-medium text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded">CUSTOM</span>
                 </div>
@@ -1118,10 +1233,10 @@
             <div class="flex items-center justify-between">
               <span id="active-mode-label" class="text-xs font-medium text-slate-300 flex items-center gap-1.5">
                 <span class="text-slate-400">System Prompt:</span>
-                <span id="active-mode-name" class="text-emerald-400 font-semibold">🌿 Authentic Flow</span>
+                <span id="active-mode-name" class="text-emerald-400 font-semibold inline-flex items-center gap-1.5"><span data-icon="feather" data-icon-class="w-3.5 h-3.5"></span><span>Authentic Flow</span></span>
               </span>
               <button type="button" id="btn-reset-prompt" class="text-[11px] text-slate-400 hover:text-emerald-400 transition underline flex items-center gap-1 cursor-pointer">
-                <span>↺ Reset to Mode Default</span>
+                <span class="inline-flex items-center gap-1"><span data-icon="rotate-ccw" data-icon-class="w-3 h-3"></span><span>Reset to Mode Default</span></span>
               </button>
             </div>
             <textarea id="cfg-ai-prompt" rows="7" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-xl p-3.5 text-slate-200 focus:outline-none focus:border-emerald-500 font-mono text-xs leading-relaxed resize-none"></textarea>
@@ -1133,7 +1248,7 @@
           <div class="flex items-center justify-between pb-3 border-b border-[#20232c]">
             <div class="space-y-0.5">
               <div class="text-sm text-slate-200 font-semibold flex items-center gap-2">
-                <span>✦</span>
+                <span class="text-purple-400 inline-flex items-center" data-icon="sparkles" data-icon-class="w-4 h-4"></span>
                 <span>AntigravityFlow AI Policy &amp; Model</span>
                 <span class="text-[9px] font-mono text-purple-400 bg-purple-500/10 border border-purple-500/20 px-2 py-0.5 rounded">AUTONOMOUS MULTI-STEP</span>
               </div>
@@ -1147,17 +1262,17 @@
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="space-y-1.5">
               <label class="text-xs font-semibold text-slate-300">Assistant Intelligence Model</label>
-              <select id="cfg-asst-model" class="w-full bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-purple-300 font-mono text-xs focus:outline-none focus:border-purple-500 cursor-pointer">
-                <optgroup label="🌟 Recommended Models">
-                  <option value="MODEL_GOOGLE_GEMINI_2_5_FLASH" selected>Gemini 2.5 Flash (⚡ ~600ms)</option>
-                  <option value="MODEL_PLACEHOLDER_M50">Gemini 3.1 Flash (🧠 Reasoning)</option>
-                  <option value="gemini-3.8-flash">Gemini 3.8 Flash (🔬 Thinking)</option>
-                </optgroup>
-              </select>
+              <div class="flex items-center gap-2">
+                <select id="cfg-asst-model" class="w-full bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-purple-300 font-mono text-xs focus:outline-none focus:border-purple-500 cursor-pointer">
+                  <option value="" disabled selected>Loading live models from Antigravity...</option>
+                </select>
+                <button id="btn-refresh-asst-models" type="button" class="px-2.5 py-2 rounded-xl bg-[#191b22] hover:bg-[#232632] border border-[#2b2e3b] text-slate-300 hover:text-white text-xs transition cursor-pointer shrink-0 inline-flex items-center justify-center" title="Refresh live models from Antigravity"><span data-icon="refresh" data-icon-class="w-3.5 h-3.5"></span></button>
+              </div>
             </div>
             <div id="cfg-asst-thinking-box" class="space-y-1.5">
               <label class="text-xs font-semibold text-slate-300">Reasoning / Thinking Effort</label>
               <select id="cfg-asst-thinking-level" class="w-full bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-cyan-300 font-mono text-xs focus:outline-none focus:border-cyan-500 cursor-pointer">
+                <option value="xhigh">XHigh Effort (Maximum Reasoning)</option>
                 <option value="high">High Effort (Deep Reasoning)</option>
                 <option value="medium">Medium Effort (Balanced)</option>
                 <option value="low">Low Effort (Fast Response)</option>
@@ -1175,7 +1290,7 @@
               <!-- Preset 1: General Assistant -->
               <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-purple-500/40 bg-purple-500/10 text-left transition cursor-pointer" data-mode="general" id="card-asst-general">
                 <div class="flex items-center justify-between w-full mb-1">
-                  <span class="text-xs font-semibold text-white flex items-center gap-1">🌿 General</span>
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>General</span></span>
                   <span class="text-[8px] font-bold text-emerald-400 bg-emerald-500/10 px-1 py-0.5 rounded">DEFAULT</span>
                 </div>
                 <p class="text-[10px] text-slate-400 leading-snug">
@@ -1186,7 +1301,7 @@
               <!-- Preset 2: DevOps & Coding -->
               <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-mode="developer" id="card-asst-developer">
                 <div class="flex items-center justify-between w-full mb-1">
-                  <span class="text-xs font-semibold text-white flex items-center gap-1">⚡ DevOps</span>
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="terminal" data-icon-class="w-3.5 h-3.5"></span><span>DevOps</span></span>
                   <span class="text-[8px] font-medium text-cyan-400 bg-cyan-500/10 px-1 py-0.5 rounded">CODE-FIRST</span>
                 </div>
                 <p class="text-[10px] text-slate-400 leading-snug">
@@ -1197,7 +1312,7 @@
               <!-- Preset 3: Zero-Chatter -->
               <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-mode="concise" id="card-asst-concise">
                 <div class="flex items-center justify-between w-full mb-1">
-                  <span class="text-xs font-semibold text-white flex items-center gap-1">🎯 Direct</span>
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-cyan-400 inline-flex items-center" data-icon="target" data-icon-class="w-3.5 h-3.5"></span><span>Direct</span></span>
                   <span class="text-[8px] font-medium text-amber-400 bg-amber-500/10 px-1 py-0.5 rounded">PITHY</span>
                 </div>
                 <p class="text-[10px] text-slate-400 leading-snug">
@@ -1208,7 +1323,7 @@
               <!-- Preset 4: Custom Rules -->
               <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-mode="custom" id="card-asst-custom">
                 <div class="flex items-center justify-between w-full mb-1">
-                  <span class="text-xs font-semibold text-white flex items-center gap-1">🛠️ Custom</span>
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-purple-400 inline-flex items-center" data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>Custom</span></span>
                   <span class="text-[8px] font-medium text-purple-400 bg-purple-500/10 px-1 py-0.5 rounded">CUSTOM</span>
                 </div>
                 <p class="text-[10px] text-slate-400 leading-snug">
@@ -1223,10 +1338,10 @@
             <div class="flex items-center justify-between">
               <span class="text-xs font-medium text-slate-300 flex items-center gap-1.5">
                 <span class="text-slate-400">Assistant System Instructions:</span>
-                <span id="active-asst-mode-name" class="text-purple-400 font-semibold">🌿 General Assistant</span>
+                <span id="active-asst-mode-name" class="text-purple-400 font-semibold inline-flex items-center gap-1.5"><span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>General Assistant</span></span>
               </span>
               <button type="button" id="btn-reset-asst-prompt" class="text-[11px] text-slate-400 hover:text-purple-400 transition underline flex items-center gap-1 cursor-pointer">
-                <span>↺ Reset to Mode Default</span>
+                <span class="inline-flex items-center gap-1"><span data-icon="rotate-ccw" data-icon-class="w-3 h-3"></span><span>Reset to Mode Default</span></span>
               </button>
             </div>
             <textarea id="cfg-asst-prompt" rows="6" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-xl p-3.5 text-slate-200 focus:outline-none focus:border-purple-500 font-mono text-xs leading-relaxed resize-none"></textarea>
@@ -1237,10 +1352,22 @@
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
               <input id="ai-mirror-system-commands" type="checkbox" class="w-4 h-4 accent-cyan-500 rounded mt-0.5 cursor-pointer" checked>
               <div>
-                <div class="text-slate-200 font-medium">Run PowerShell / CMD Commands</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">Allows autonomous system diagnostics, app launch, and file inspection</div>
+                <div class="text-slate-200 font-medium">Run PowerShell / Python Commands</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Hidden console execution for diagnostics, scripts, and apps</div>
               </div>
             </label>
+
+            <div class="flex flex-col justify-center gap-1.5 p-3 rounded-xl bg-[#181a22] border border-[#242733]">
+              <label for="ai-mirror-exec-mode" class="text-slate-200 font-medium flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>Command Approval Policy</span></span>
+                <span id="ai-mirror-exec-badge" class="text-[9px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded">BALANCED</span>
+              </label>
+              <select id="ai-mirror-exec-mode" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-[11px] focus:outline-none focus:border-cyan-500 cursor-pointer">
+                <option value="unrestricted">Full Automation — Unrestricted Control</option>
+                <option value="review_dangerous">Smart Review — Ask on Dangerous Commands</option>
+                <option value="always_ask">Manual Approval — Review Every Command</option>
+              </select>
+            </div>
 
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
               <input id="ai-mirror-screen-vision" type="checkbox" class="w-4 h-4 accent-purple-500 rounded mt-0.5 cursor-pointer" checked>
@@ -1273,7 +1400,7 @@
           <div class="flex items-center justify-between pb-3 border-b border-[#20232c]">
             <div class="space-y-0.5 pr-2">
               <div class="text-sm text-slate-200 font-semibold flex items-center gap-2">
-                <span>🧠</span>
+                <span class="text-emerald-400 inline-flex items-center" data-icon="brain" data-icon-class="w-4 h-4"></span>
                 <span>Deep Contextual Intelligence</span>
                 <span class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">LIVE UIA SENSORS</span>
               </div>
@@ -1366,13 +1493,13 @@
       <!-- ============================================================= -->
       <!-- VIEW 6: GENERAL SETTINGS & SYSTEM CONTROLS                    -->
       <!-- ============================================================= -->
-      <section id="view-general" class="absolute inset-0 p-6 sm:p-8 overflow-y-auto custom-scroll hidden flex-col space-y-5">
+      <section id="view-general" class="absolute inset-0 p-5 sm:p-7 lg:p-8 overflow-y-auto custom-scroll hidden flex-col space-y-5">
         
         <!-- Sticky Settings Header & Save Action -->
         <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1f222d]">
           <div>
-            <h1 class="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              <span class="text-amber-400">⚙️</span>
+            <h1 class="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
+              <span class="text-amber-400 inline-flex items-center" data-icon="settings" data-icon-class="w-5 h-5"></span>
               <span>Settings &amp; Preferences</span>
             </h1>
             <p class="text-xs text-slate-400 mt-1">
@@ -1381,7 +1508,7 @@
           </div>
           <div class="flex items-center gap-2.5">
             <span id="general-status-msg" class="text-xs text-emerald-400 font-medium hidden">
-              ✓ Settings saved
+              <span class="inline-flex items-center gap-1"><span data-icon="check" data-icon-class="w-3.5 h-3.5"></span><span>Settings saved</span></span>
             </span>
             <button id="btn-save-settings" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs px-5 py-2 rounded-xl transition shadow-lg shadow-emerald-600/20 cursor-pointer">
               Save Settings
@@ -1391,18 +1518,18 @@
 
         <!-- Settings Section Filter Tabs -->
         <div id="settings-subtabs" class="flex items-center gap-1.5 flex-wrap pb-1">
-          <button type="button" data-stab="all" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition">All Sections</button>
-          <button type="button" data-stab="hotkeys" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition">⌨️ Hotkeys &amp; Identity</button>
-          <button type="button" data-stab="audio" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition">🎙️ Audio &amp; Neural Voice</button>
-          <button type="button" data-stab="ai" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition">🛡️ AI &amp; Permissions</button>
-          <button type="button" data-stab="updates" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition">🚀 Software Updates</button>
-          <button type="button" data-stab="system" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition">🧰 System &amp; Backup</button>
+          <button type="button" data-stab="all" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1.5">All Sections</button>
+          <button type="button" data-stab="hotkeys" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Hotkeys &amp; Identity</span></button>
+          <button type="button" data-stab="audio" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Audio &amp; Neural Voice</span></button>
+          <button type="button" data-stab="ai" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>AI &amp; Permissions</span></button>
+          <button type="button" data-stab="updates" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Software Updates</span></button>
+          <button type="button" data-stab="system" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>System &amp; Backup</span></button>
         </div>
 
         <!-- 1. HOTKEYS & PROFILE CARD -->
         <div data-settings-section="hotkeys" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
           <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-            <span>⌨️</span> Profile, Shortcuts &amp; Trigger Modes
+            <span class="text-amber-400 inline-flex items-center" data-icon="keyboard" data-icon-class="w-4 h-4"></span> Profile, Shortcuts &amp; Trigger Modes
           </div>
 
           <!-- User Display Name & Dictation Modality -->
@@ -1426,14 +1553,14 @@
           <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
             <div class="flex items-center justify-between text-xs">
               <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span>🎙️ Dictation Push-to-Talk Shortcut</span>
+                <span class="inline-flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Dictation Push-to-Talk Shortcut</span></span>
                 <span class="text-[10px] text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded-full border border-amber-400/20 font-medium">Hold to speak, release to paste</span>
               </label>
             </div>
             <div class="flex items-center gap-2">
               <input id="cfg-ptt-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="windows+alt">
               <button id="btn-record-ptt" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                <span>⌨️ Record Key</span>
+                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
               </button>
             </div>
             <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
@@ -1450,14 +1577,14 @@
           <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
             <div class="flex items-center justify-between text-xs">
               <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span>⚡ Dictation Hands-Free Toggle Shortcut</span>
+                <span class="inline-flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span><span>Dictation Hands-Free Toggle Shortcut</span></span>
                 <span class="text-[10px] text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full border border-emerald-400/20 font-medium">Tap to start, tap to stop</span>
               </label>
             </div>
             <div class="flex items-center gap-2">
               <input id="cfg-toggle-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="windows+alt+h">
               <button id="btn-record-toggle" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                <span>⌨️ Record Key</span>
+                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
               </button>
             </div>
             <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
@@ -1474,14 +1601,14 @@
           <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
             <div class="flex items-center justify-between text-xs">
               <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span>📋 Quick-Paste Last Dictation Shortcut</span>
+                <span class="inline-flex items-center gap-1.5"><span class="text-cyan-400 inline-flex items-center" data-icon="copy" data-icon-class="w-3.5 h-3.5"></span><span>Quick-Paste Last Dictation Shortcut</span></span>
                 <span class="text-[10px] text-cyan-400 bg-cyan-400/10 px-2 py-0.5 rounded-full border border-cyan-400/20 font-medium">Missed text box? Press to paste</span>
               </label>
             </div>
             <div class="flex items-center gap-2">
               <input id="cfg-paste-last-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="alt+v">
               <button id="btn-record-paste-last" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                <span>⌨️ Record Key</span>
+                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
               </button>
             </div>
             <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
@@ -1496,7 +1623,7 @@
           <div class="space-y-3 pt-3 border-t border-[#1f222d]">
             <div class="flex items-center justify-between text-xs gap-2">
               <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span class="text-purple-400">✦ AI Assistant Panel Shortcuts</span>
+                <span class="text-purple-400 inline-flex items-center gap-1.5"><span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>AI Assistant Panel Shortcuts</span></span>
                 <span class="text-[10px] text-purple-300 bg-purple-500/10 px-2 py-0.5 rounded-full border border-purple-500/20 font-medium">Hold to speak or tap to focus panel</span>
               </label>
               <input id="cfg-ai-hotkey-enabled" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer">
@@ -1507,7 +1634,7 @@
                 <label class="block text-[11px] text-slate-400 font-medium">AI Push-to-Talk &amp; Quick Focus</label>
                 <div class="flex items-center gap-2">
                   <input id="cfg-ai-hotkey" type="text" readonly class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-purple-300 font-mono font-semibold text-xs focus:outline-none focus:border-purple-500" value="windows+ctrl">
-                  <button id="btn-record-ai-hotkey" type="button" class="px-3 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition whitespace-nowrap cursor-pointer">⌨️ Record</button>
+                  <button id="btn-record-ai-hotkey" type="button" class="px-3 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record</span></button>
                 </div>
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <button type="button" onclick="setPresetHotkey('cfg-ai-hotkey', 'windows+ctrl')" class="px-2 py-0.5 bg-[#1f1d2b] hover:bg-[#2b263e] text-purple-300 border border-purple-500/30 rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl (Default)</button>
@@ -1520,7 +1647,7 @@
                 <label class="block text-[11px] text-slate-400 font-medium">AI Hands-Free Toggle Shortcut</label>
                 <div class="flex items-center gap-2">
                   <input id="cfg-ai-toggle-hotkey" type="text" readonly class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-purple-300 font-mono font-semibold text-xs focus:outline-none focus:border-purple-500" value="windows+ctrl+h">
-                  <button id="btn-record-ai-toggle" type="button" class="px-3 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition whitespace-nowrap cursor-pointer">⌨️ Record</button>
+                  <button id="btn-record-ai-toggle" type="button" class="px-3 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record</span></button>
                 </div>
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <button type="button" onclick="setPresetHotkey('cfg-ai-toggle-hotkey', 'windows+ctrl+h')" class="px-2 py-0.5 bg-[#1f1d2b] hover:bg-[#2b263e] text-purple-300 border border-purple-500/30 rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl+H (Default)</button>
@@ -1543,16 +1670,16 @@
         <!-- 2. AUDIO, MICROPHONE & NEURAL SPEECH (TTS) CARD -->
         <div data-settings-section="audio" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
           <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-            <span>🎙️</span> Audio Input, Dictation Behavior &amp; Neural Speech (TTS)
+            <span class="text-emerald-400 inline-flex items-center" data-icon="audio-lines" data-icon-class="w-4 h-4"></span> Audio Input, Dictation Behavior &amp; Neural Speech (TTS)
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
             <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
               <div class="flex items-center justify-between">
                 <label for="cfg-mic-device" class="text-slate-200 font-medium flex items-center gap-1.5">
-                  <span>🎙️</span> Microphone Input Device
+                  <span class="text-emerald-400 inline-flex items-center" data-icon="mic" data-icon-class="w-3.5 h-3.5"></span> Microphone Input Device
                 </label>
-                <button id="btn-refresh-mics" type="button" class="px-2 py-0.5 bg-[#222530] hover:bg-[#2c303f] border border-[#323646] rounded-md text-[10px] text-slate-300 transition cursor-pointer" title="Scan active Windows microphones">🔄 Refresh</button>
+                <button id="btn-refresh-mics" type="button" class="px-2 py-0.5 bg-[#222530] hover:bg-[#2c303f] border border-[#323646] rounded-md text-[10px] text-slate-300 transition cursor-pointer inline-flex items-center gap-1" title="Scan active Windows microphones"><span data-icon="refresh" data-icon-class="w-3 h-3"></span><span>Refresh</span></button>
               </div>
               <select id="cfg-mic-device" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
                 <option value="">System Default Microphone (Auto)</option>
@@ -1583,12 +1710,25 @@
                 <div class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">Subtle confirmation chimes on start, stop, or mode switch.</div>
               </div>
             </label>
+
+            <div class="md:col-span-2 p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <label for="cfg-stop-trailing-ms" class="text-slate-200 font-medium">Stop Trailing Capture Window</label>
+                <div class="text-[11px] text-slate-500 mt-0.5">Brief grace window after key release so final syllables aren't clipped.</div>
+              </div>
+              <select id="cfg-stop-trailing-ms" class="bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-1.5 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="150">150 ms (Ultra Snappy)</option>
+                <option value="250">250 ms (Balanced Default)</option>
+                <option value="400">400 ms (Relaxed)</option>
+                <option value="500">500 ms (Extra Trailing Safety)</option>
+              </select>
+            </div>
           </div>
 
           <!-- Microsoft Edge Online Natural Voice & Speech Engine (TTS) Sub-Panel -->
           <div class="p-4 rounded-xl border border-amber-500/20 bg-amber-950/10 space-y-3.5">
             <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center justify-between flex-wrap gap-2">
-              <span class="flex items-center gap-2"><span class="text-amber-400">🗣️</span> Microsoft Edge Online Natural Voice &amp; Speech Engine</span>
+              <span class="flex items-center gap-2"><span class="text-amber-400 inline-flex items-center" data-icon="volume-2" data-icon-class="w-4 h-4"></span> Microsoft Edge Online Natural Voice &amp; Speech Engine</span>
               <span class="text-[9px] font-mono text-amber-300 bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 rounded">NEURAL TTS</span>
             </div>
 
@@ -1597,17 +1737,17 @@
                 <label class="block text-slate-300 font-semibold text-xs">Neural Voice Character &amp; Regional Model</label>
                 <div class="flex items-center gap-2">
                   <select id="cfg-tts-voice" class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer">
-                    <option value="en-IN-NeerjaNeural">🇮🇳 Neerja (English - India, Natural Female)</option>
-                    <option value="en-IN-PrabhatNeural">🇮🇳 Prabhat (English - India, Natural Male)</option>
-                    <option value="en-US-JennyNeural">🇺🇸 Jenny (English - US, Natural Female)</option>
-                    <option value="en-US-GuyNeural">🇺🇸 Guy (English - US, Natural Male)</option>
-                    <option value="en-US-AriaNeural">🇺🇸 Aria (English - US, Expressive Female)</option>
-                    <option value="en-US-ChristopherNeural">🇺🇸 Christopher (English - US, Deep Male)</option>
-                    <option value="en-GB-SoniaNeural">🇬🇧 Sonia (English - UK, British Female)</option>
-                    <option value="en-GB-RyanNeural">🇬🇧 Ryan (English - UK, British Male)</option>
+                    <option value="en-IN-NeerjaNeural">[IN] Neerja (English - India, Natural Female)</option>
+                    <option value="en-IN-PrabhatNeural">[IN] Prabhat (English - India, Natural Male)</option>
+                    <option value="en-US-JennyNeural">[US] Jenny (English - US, Natural Female)</option>
+                    <option value="en-US-GuyNeural">[US] Guy (English - US, Natural Male)</option>
+                    <option value="en-US-AriaNeural">[US] Aria (English - US, Expressive Female)</option>
+                    <option value="en-US-ChristopherNeural">[US] Christopher (English - US, Deep Male)</option>
+                    <option value="en-GB-SoniaNeural">[UK] Sonia (English - UK, British Female)</option>
+                    <option value="en-GB-RyanNeural">[UK] Ryan (English - UK, British Male)</option>
                   </select>
                   <button id="btn-play-voice-demo-settings" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-amber-300 text-xs font-semibold rounded-xl border border-amber-500/30 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm">
-                    <span>▶ Play Demo</span>
+                    <span class="inline-flex items-center gap-1.5"><span data-icon="play" data-icon-class="w-3.5 h-3.5"></span><span>Play Demo</span></span>
                   </button>
                 </div>
                 <div id="tts-demo-status" class="hidden text-[11px] text-rose-400 mt-1"></div>
@@ -1654,7 +1794,7 @@
         <div data-settings-section="ai" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-              <span>🛡️</span> AI Capabilities, Screen Vision &amp; Context Permissions
+              <span class="text-cyan-400 inline-flex items-center" data-icon="shield" data-icon-class="w-4 h-4"></span> AI Capabilities, Screen Vision &amp; Context Permissions
             </div>
             <button id="btn-jump-ai-policy" type="button" class="px-3 py-1 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg text-[11px] font-medium transition cursor-pointer">Configure Prompts &amp; Models →</button>
           </div>
@@ -1663,12 +1803,12 @@
             <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733]">
               <div>
                 <div class="text-xs font-semibold text-white flex items-center gap-2 flex-wrap">
-                  <span>💻</span>
-                  <span>Unrestricted PowerShell / CMD</span>
-                  <span class="text-[9px] font-mono text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded">UNRESTRICTED</span>
+                  <span class="text-cyan-400 inline-flex items-center" data-icon="terminal" data-icon-class="w-4 h-4"></span>
+                  <span>System &amp; Code Execution</span>
+                  <span id="badge-exec-mode" class="text-[9px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">BALANCED</span>
                 </div>
                 <p class="text-[11px] text-slate-400 mt-0.5">
-                  Allows Assistant to run shell commands, open apps, and inspect diagnostics.
+                  Silent hidden PowerShell/CMD/Python execution, app launching, and file edits (zero popup console screens).
                 </p>
               </div>
               <input id="cfg-enable-system-commands" type="checkbox" class="w-4 h-4 accent-cyan-500 rounded cursor-pointer shrink-0" checked>
@@ -1677,7 +1817,67 @@
             <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733]">
               <div>
                 <div class="text-xs font-semibold text-white flex items-center gap-2 flex-wrap">
-                  <span>📷</span>
+                  <span class="text-slate-300 inline-flex items-center" data-icon="timer" data-icon-class="w-4 h-4"></span>
+                  <span>Command Timeout Limit</span>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-0.5">
+                  Maximum wait before terminating long background commands.
+                </p>
+              </div>
+              <select id="cfg-command-timeout" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-xs focus:outline-none focus:border-cyan-500 cursor-pointer shrink-0">
+                <option value="15">15s</option>
+                <option value="30">30s</option>
+                <option value="60">60s</option>
+                <option value="120">120s</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Execution Approval Mode Selector -->
+          <div id="exec-mode-panel" class="space-y-2 pt-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-slate-300">AI Control &amp; Human Approval Mode</span>
+              <span class="text-[10px] text-slate-500">Controls when AI pauses and asks you to click Allow Run</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <button type="button" class="btn-exec-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-exec-mode="unrestricted" id="card-exec-unrestricted">
+                <div class="flex items-center justify-between w-full mb-1">
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-cyan-400 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span><span>Full Automation</span></span>
+                  <span class="text-[8.5px] font-mono font-bold text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-1.5 py-0.5 rounded">UNRESTRICTED</span>
+                </div>
+                <p class="text-[10.5px] text-slate-400 leading-snug">
+                  Full unrestricted control. AI executes scripts, commands, and file writes autonomously without waiting.
+                </p>
+              </button>
+
+              <button type="button" class="btn-exec-mode flex flex-col p-3 rounded-xl border border-amber-500/50 bg-amber-500/10 text-left transition cursor-pointer" data-exec-mode="review_dangerous" id="card-exec-review_dangerous">
+                <div class="flex items-center justify-between w-full mb-1">
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="shield-check" data-icon-class="w-3.5 h-3.5"></span><span>Smart Review</span></span>
+                  <span class="text-[8.5px] font-mono font-bold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded">DANGEROUS ONLY</span>
+                </div>
+                <p class="text-[10.5px] text-slate-400 leading-snug">
+                  Runs safe read-only inspections freely; dangerous/destructive commands pause until you click Allow Run.
+                </p>
+              </button>
+
+              <button type="button" class="btn-exec-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-exec-mode="always_ask" id="card-exec-always_ask">
+                <div class="flex items-center justify-between w-full mb-1">
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="hand" data-icon-class="w-3.5 h-3.5"></span><span>Manual Approval</span></span>
+                  <span class="text-[8.5px] font-mono font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">EVERY COMMAND</span>
+                </div>
+                <p class="text-[10.5px] text-slate-400 leading-snug">
+                  Shows every normal and dangerous command for your review — AI proceeds only after Allow Run.
+                </p>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
+
+            <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733]">
+              <div>
+                <div class="text-xs font-semibold text-white flex items-center gap-2 flex-wrap">
+                  <span class="text-purple-400 inline-flex items-center" data-icon="camera" data-icon-class="w-4 h-4"></span>
                   <span>Screen Vision Analysis</span>
                   <span class="text-[9px] font-mono text-purple-400 bg-purple-500/10 border border-purple-500/20 px-2 py-0.5 rounded">MULTIMODAL</span>
                 </div>
@@ -1711,7 +1911,7 @@
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#1f222d]">
             <div>
               <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2 flex-wrap">
-                <span class="text-emerald-400">🚀</span>
+                <span class="text-emerald-400 inline-flex items-center" data-icon="rocket" data-icon-class="w-4 h-4"></span>
                 <span>Software Updates &amp; Release Delivery</span>
                 <span id="upd-status-badge" class="text-[9px] font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">UP TO DATE</span>
               </div>
@@ -1724,7 +1924,7 @@
 
             <div class="flex items-center gap-2 flex-wrap">
               <button id="btn-check-updates" type="button" class="px-3.5 py-1.5 bg-[#1b1f2a] hover:bg-[#252a38] text-white border border-[#32384b] rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer">
-                <span id="upd-check-icon">🔄</span>
+                <span id="upd-check-icon" class="inline-flex items-center" data-icon="refresh" data-icon-class="w-3.5 h-3.5"></span>
                 <span id="upd-check-label">Check for Updates</span>
               </button>
               <button id="btn-view-release-notes" type="button" class="hidden px-3 py-1.5 bg-[#181a22] hover:bg-[#232632] text-slate-200 border border-[#2b2e3b] rounded-xl text-xs font-medium transition cursor-pointer">Release Notes</button>
@@ -1809,12 +2009,12 @@
         <!-- 5. SYSTEM, APPEARANCE, BACKUP & MAINTENANCE CARD -->
         <div data-settings-section="system" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
           <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-            <span>🧰</span> Appearance, Startup, Backup &amp; Diagnostics
+            <span class="text-amber-400 inline-flex items-center" data-icon="sliders" data-icon-class="w-4 h-4"></span> Appearance, Startup, Backup &amp; Diagnostics
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733]">
-              <label for="cfg-theme" class="block text-slate-200 font-medium mb-1.5">🎨 Color Theme Mode</label>
+              <label for="cfg-theme" class="flex items-center gap-1.5 text-slate-200 font-medium mb-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="palette" data-icon-class="w-3.5 h-3.5"></span><span>Color Theme Mode</span></label>
               <select id="cfg-theme" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer">
                 <option value="auto">System Auto (Follows Windows)</option>
                 <option value="dark">Warm Studio Dark</option>
@@ -1837,16 +2037,183 @@
                 <div class="text-[11px] text-slate-500 mt-0.5">Instant (&lt;30ms) reopen (~150 MB RAM); disable for Low-RAM mode</div>
               </div>
             </label>
+
+            <div class="md:col-span-2 p-3 rounded-xl bg-[#181a22] border border-[#242733] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <label for="cfg-audio-retention-days" class="text-slate-200 font-medium">DPAPI Encrypted Audio Vault Retention</label>
+                <div class="text-[11px] text-slate-500 mt-0.5">Auto-prune encrypted .enc voice files older than N days while preserving text history.</div>
+              </div>
+              <select id="cfg-audio-retention-days" class="bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-1.5 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="0">Keep Forever (Manual Cleanup)</option>
+                <option value="7">7 Days</option>
+                <option value="30">30 Days</option>
+                <option value="90">90 Days</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Floating AI Window Customization -->
+          <div class="p-4 rounded-xl border border-[#242733] bg-[#181a22] space-y-3 text-xs">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="text-xs font-semibold text-white flex items-center gap-1.5">
+                <span class="text-amber-400 inline-flex items-center" data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span>
+                <span>AntigravityFlow AI Floating Window</span>
+              </div>
+              <span class="text-[10px] font-mono text-slate-400">Text size, blur, glass opacity &amp; screen privacy</span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Text Size</span><span id="badge-asst-font-size" class="font-mono text-amber-400">13px</span></div>
+                <input id="cfg-asst-font-size" type="range" min="10" max="20" step="1" value="13" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Glass Fill Opacity</span><span id="badge-asst-bg-opacity" class="font-mono text-amber-400">92%</span></div>
+                <input id="cfg-asst-bg-opacity" type="range" min="40" max="100" step="1" value="92" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Window Opacity</span><span id="badge-asst-window-opacity" class="font-mono text-amber-400">100%</span></div>
+                <input id="cfg-asst-window-opacity" type="range" min="40" max="100" step="1" value="100" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Backdrop Blur</span><span id="badge-asst-blur" class="font-mono text-amber-400">24px</span></div>
+                <input id="cfg-asst-blur" type="range" min="0" max="48" step="1" value="24" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Corner Radius</span><span id="badge-asst-corner-radius" class="font-mono text-amber-400">14px</span></div>
+                <input id="cfg-asst-corner-radius" type="range" min="0" max="26" step="1" value="14" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <label for="cfg-asst-accent" class="block text-slate-300 font-medium">Accent Palette</label>
+                <select id="cfg-asst-accent" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                  <option value="amber">Warm Amber</option>
+                  <option value="cyan">Electric Cyan</option>
+                  <option value="emerald">Emerald</option>
+                  <option value="violet">Violet</option>
+                  <option value="rose">Crimson Rose</option>
+                  <option value="slate">Monochrome Slate</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5 items-center">
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733]">
+                <label for="cfg-asst-density" class="block text-[11px] text-slate-400 mb-1">Message Density</label>
+                <select id="cfg-asst-density" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                  <option value="compact">Compact</option>
+                  <option value="comfortable">Balanced</option>
+                  <option value="spacious">Spacious</option>
+                </select>
+              </div>
+              <label class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733] cursor-pointer">
+                <span class="text-slate-200 font-medium">Always on Top</span>
+                <input id="cfg-asst-always-on-top" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
+              </label>
+              <label class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733] cursor-pointer">
+                <span class="text-slate-200 font-medium">Hide from Screen Share</span>
+                <input id="cfg-asst-hide-capture" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer">
+              </label>
+              <label class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733] cursor-pointer">
+                <span class="text-slate-200 font-medium">Auto-Grow Height</span>
+                <input id="cfg-asst-auto-grow" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
+              </label>
+            </div>
+          </div>
+
+          <!-- Floating Flow Indicator Customization -->
+          <div class="p-4 rounded-xl border border-[#242733] bg-[#181a22] space-y-3 text-xs">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="text-xs font-semibold text-white flex items-center gap-1.5">
+                <span class="text-emerald-400 inline-flex items-center" data-icon="layers" data-icon-class="w-3.5 h-3.5"></span>
+                <span>Floating Flow Indicator</span>
+              </div>
+              <button id="btn-dash-preview-pill" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 transition">
+                <span data-icon="eye" data-icon-class="w-3 h-3"></span>
+                <span>Preview Indicator</span>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
+                <label for="cfg-pill-visibility" class="block text-slate-300 font-medium">Visibility</label>
+                <select id="cfg-pill-visibility" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                  <option value="active_only">While Dictating</option>
+                  <option value="always">Always Docked</option>
+                  <option value="hidden">Hidden</option>
+                </select>
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
+                <label for="cfg-pill-layout" class="block text-slate-300 font-medium">Layout</label>
+                <select id="cfg-pill-layout" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                  <option value="vertical">Vertical Bar</option>
+                  <option value="horizontal">Horizontal Pill</option>
+                </select>
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
+                <label for="cfg-pill-position" class="block text-slate-300 font-medium">Dock Position</label>
+                <select id="cfg-pill-position" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                  <option value="right">Right Edge</option>
+                  <option value="left">Left Edge</option>
+                  <option value="top">Top Center</option>
+                  <option value="bottom">Bottom Center</option>
+                </select>
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
+                <label for="cfg-pill-accent" class="block text-slate-300 font-medium">Bar Accent</label>
+                <select id="cfg-pill-accent" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                  <option value="gold">Studio Gold</option>
+                  <option value="amber">Warm Amber</option>
+                  <option value="cyan">Electric Cyan</option>
+                  <option value="emerald">Emerald</option>
+                  <option value="violet">Violet</option>
+                  <option value="rose">Crimson Rose</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Indicator Scale</span><span id="badge-pill-scale" class="font-mono text-amber-400">1.00x</span></div>
+                <input id="cfg-pill-scale" type="range" min="0.7" max="1.75" step="0.05" value="1.0" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Label Text Size</span><span id="badge-pill-text-size" class="font-mono text-amber-400">11px</span></div>
+                <input id="cfg-pill-text-size" type="range" min="9" max="18" step="1" value="11" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Opacity</span><span id="badge-pill-opacity" class="font-mono text-amber-400">95%</span></div>
+                <input id="cfg-pill-opacity" type="range" min="35" max="100" step="1" value="95" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Glass Blur &amp; Glow</span><span id="badge-pill-blur" class="font-mono text-amber-400">35%</span></div>
+                <input id="cfg-pill-blur" type="range" min="0" max="100" step="1" value="35" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Bar Sensitivity</span><span id="badge-pill-sensitivity" class="font-mono text-amber-400">1.2x</span></div>
+                <input id="cfg-pill-sensitivity" type="range" min="0.5" max="2.5" step="0.1" value="1.2" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="flex flex-col justify-center gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733]">
+                <label class="flex items-center justify-between gap-2 cursor-pointer">
+                  <span class="text-slate-200 font-medium">Show Status Label</span>
+                  <input id="cfg-pill-show-text" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer">
+                </label>
+                <label class="flex items-center justify-between gap-2 cursor-pointer">
+                  <span class="text-slate-200 font-medium">Hide from Screen Share</span>
+                  <input id="cfg-pill-hide-capture" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer">
+                </label>
+              </div>
+            </div>
           </div>
 
           <div class="p-3.5 rounded-xl border border-[#242733] bg-[#181a22] space-y-2.5">
             <div id="maintenance-status-msg" class="text-[11px] text-slate-400">Manage persistent data vault, portable config backups, diagnostic logs, and default preferences.</div>
             <div class="flex items-center gap-2 flex-wrap text-xs">
-              <button id="btn-open-data-folder" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer">📂 Open Data Vault</button>
-              <button id="btn-open-logs" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer">📜 View Daemon Logs</button>
-              <button id="btn-export-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-emerald-300 border border-emerald-500/30 rounded-xl font-medium transition cursor-pointer">⬇️ Export Settings &amp; Vocab</button>
-              <button id="btn-import-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-cyan-300 border border-cyan-500/30 rounded-xl font-medium transition cursor-pointer">⬆️ Import Backup</button>
-              <button id="btn-reset-settings" type="button" class="px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl font-medium transition cursor-pointer">↺ Reset Preferences to Defaults</button>
+              <button id="btn-open-data-folder" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="folder" data-icon-class="w-3.5 h-3.5"></span><span>Open Data Vault</span></button>
+              <button id="btn-open-logs" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="file-text" data-icon-class="w-3.5 h-3.5"></span><span>View Daemon Logs</span></button>
+              <button id="btn-cleanup-vault" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-violet-300 border border-violet-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>Compact &amp; Clean Vault</span></button>
+              <button id="btn-export-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-emerald-300 border border-emerald-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="download" data-icon-class="w-3.5 h-3.5"></span><span>Export Settings &amp; Vocab</span></button>
+              <button id="btn-import-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-cyan-300 border border-cyan-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="arrow-up" data-icon-class="w-3.5 h-3.5"></span><span>Import Backup</span></button>
+              <button id="btn-reset-settings" type="button" class="px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="rotate-ccw" data-icon-class="w-3.5 h-3.5"></span><span>Reset Preferences to Defaults</span></button>
             </div>
           </div>
 
@@ -1863,7 +2230,7 @@
           <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#20232f]">
             <div class="flex items-center gap-3">
               <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500/20 to-emerald-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 font-bold text-sm shadow-sm">
-                ⚡
+                <span class="inline-flex items-center" data-icon="zap" data-icon-class="w-4 h-4"></span>
               </div>
               <div>
                 <h3 class="text-sm font-bold text-white tracking-tight flex items-center gap-2 flex-wrap">
@@ -1881,32 +2248,32 @@
 
           <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
             <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-amber-400 font-semibold flex items-center gap-1.5"><span>👑</span> Author &amp; Creator</div>
+              <div class="text-[10px] font-mono uppercase text-amber-400 font-semibold flex items-center gap-1.5"><span data-icon="crown" data-icon-class="w-3.5 h-3.5"></span> Author &amp; Creator</div>
               <div class="text-white font-semibold text-xs">Aryans Dev Studios</div>
               <div class="text-[11px] text-slate-400">Lead Design &amp; Architecture (<a href="https://github.com/AryansDevStudios" target="_blank" class="text-amber-400 hover:underline">@AryansDevStudios</a>)</div>
             </div>
             <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-emerald-400 font-semibold flex items-center gap-1.5"><span>🧠</span> Multimodal AI Core</div>
+              <div class="text-[10px] font-mono uppercase text-emerald-400 font-semibold flex items-center gap-1.5"><span data-icon="brain" data-icon-class="w-3.5 h-3.5"></span> Multimodal AI Core</div>
               <div class="text-white font-semibold text-xs">Google Gemini</div>
               <div class="text-[11px] text-slate-400">Gemini 2.5 Flash / 3.1 Reasoning / 3.8 Thinking</div>
             </div>
             <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-cyan-400 font-semibold flex items-center gap-1.5"><span>🗣️</span> Neural Speech (TTS)</div>
+              <div class="text-[10px] font-mono uppercase text-cyan-400 font-semibold flex items-center gap-1.5"><span data-icon="volume-2" data-icon-class="w-3.5 h-3.5"></span> Neural Speech (TTS)</div>
               <div class="text-white font-semibold text-xs">Microsoft Edge Voice</div>
               <div class="text-[11px] text-slate-400">Online natural speech models (en-IN, en-US, en-GB)</div>
             </div>
             <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-purple-400 font-semibold flex items-center gap-1.5"><span>🎙️</span> Dual-Lane Transcription</div>
+              <div class="text-[10px] font-mono uppercase text-purple-400 font-semibold flex items-center gap-1.5"><span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span> Dual-Lane Transcription</div>
               <div class="text-white font-semibold text-xs">Whisper &amp; Google ASR</div>
               <div class="text-[11px] text-slate-400">Low-latency acoustic streaming &amp; settled transcription</div>
             </div>
             <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-rose-400 font-semibold flex items-center gap-1.5"><span>🔒</span> Audio Storage Vault</div>
-              <div class="text-white font-semibold text-xs">AES-256-CBC Encryption</div>
-              <div class="text-[11px] text-slate-400">Zero-leak encrypted local recordings &amp; SQLite DB</div>
+              <div class="text-[10px] font-mono uppercase text-rose-400 font-semibold flex items-center gap-1.5"><span data-icon="lock" data-icon-class="w-3.5 h-3.5"></span> Audio Storage Vault</div>
+              <div class="text-white font-semibold text-xs">DPAPI AES-256-GCM Encryption</div>
+              <div class="text-[11px] text-slate-400">Windows DPAPI (AFV2) AEAD encrypted local audio vault</div>
             </div>
             <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-blue-400 font-semibold flex items-center gap-1.5"><span>💻</span> Desktop Runtime</div>
+              <div class="text-[10px] font-mono uppercase text-blue-400 font-semibold flex items-center gap-1.5"><span data-icon="monitor" data-icon-class="w-3.5 h-3.5"></span> Desktop Runtime</div>
               <div class="text-white font-semibold text-xs">Electron &amp; Tailwind CSS</div>
               <div class="text-[11px] text-slate-400">Native Windows UIA, KaTeX, and Prism highlighting</div>
             </div>
@@ -1914,11 +2281,47 @@
 
           <div class="pt-2 flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-slate-500 gap-1 border-t border-[#1e202c]">
             <span>© 2026 <strong class="text-slate-400">Aryans Dev Studios</strong>. Released under the MIT License.</span>
-            <span class="font-mono text-[10px]">Built with Google Antigravity &amp; Windows UIA</span>
+            <span class="font-mono text-[10px]">Built with <a href="https://antigravity.google" target="_blank" class="text-emerald-400 hover:underline">Google Antigravity</a> &amp; Windows UIA</span>
           </div>
         </div>
 
       </section></main>
+  </div>
+
+  <!-- Antigravity Required Setup Modal -->
+  <div id="antigravity-required-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4">
+    <div class="w-full max-w-lg rounded-2xl border border-amber-500/40 bg-[#14151b] p-5 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400 shrink-0"><span class="inline-flex items-center" data-icon="alert-triangle" data-icon-class="w-5 h-5"></span></div>
+          <div class="min-w-0">
+            <h2 class="text-sm font-bold text-white">Google Antigravity Is Required</h2>
+            <p class="text-[11px] text-amber-300 font-medium mt-0.5">Antigravity installation not detected on this system</p>
+          </div>
+        </div>
+        <button id="btn-ag-modal-close" type="button" class="p-1 text-slate-400 hover:text-white rounded-lg transition cursor-pointer inline-flex items-center justify-center" title="Close"><span data-icon="x" data-icon-class="w-4 h-4"></span></button>
+      </div>
+
+      <p class="text-xs text-slate-300 leading-relaxed">
+        AntigravityFlow requires <strong class="text-white">Google Antigravity</strong> to be installed on your computer for voice dictation transcription, AI text refinement, usage quota sync, and the AntigravityFlow AI assistant to work.
+      </p>
+
+      <div class="p-3 rounded-xl bg-[#0f1016] border border-[#232635] flex items-center justify-between gap-3 flex-wrap">
+        <div class="min-w-0">
+          <div class="text-[10px] font-mono uppercase text-slate-400 font-semibold">Official Installation Website</div>
+          <a id="link-ag-modal-site" href="https://antigravity.google/download" target="_blank" class="text-xs font-mono text-amber-300 hover:underline break-all">https://antigravity.google/download</a>
+        </div>
+        <a href="https://antigravity.google" target="_blank" class="text-[11px] text-slate-300 hover:text-white underline underline-offset-2 shrink-0">antigravity.google ↗</a>
+      </div>
+
+      <div id="ag-modal-check-status" class="hidden text-[11px] text-amber-300 font-medium"></div>
+
+      <div class="flex items-center justify-end gap-2 pt-1 flex-wrap">
+        <button id="btn-ag-modal-later" type="button" class="px-3 py-1.5 rounded-xl bg-[#181a22] hover:bg-[#232632] border border-[#2b2e3b] text-slate-300 text-xs font-medium transition cursor-pointer">Continue</button>
+        <button id="btn-ag-modal-recheck" type="button" class="px-3 py-1.5 rounded-xl bg-[#1e2230] hover:bg-[#272c3d] border border-[#32384b] text-slate-200 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="refresh" data-icon-class="w-3.5 h-3.5"></span><span>Re-check Installation</span></button>
+        <button id="btn-ag-modal-download" type="button" class="px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold transition cursor-pointer shadow-lg shadow-amber-900/20">Download Antigravity ↗</button>
+      </div>
+    </div>
   </div>
 
   <!-- Release Notes & Installer Modal -->
@@ -1927,13 +2330,13 @@
       <div class="px-5 py-4 border-b border-[#20232c] flex items-center justify-between gap-3">
         <div>
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="text-base">🚀</span>
+            <span class="text-emerald-400 inline-flex items-center" data-icon="rocket" data-icon-class="w-4 h-4"></span>
             <h2 id="modal-upd-title" class="text-sm font-bold text-white">AntigravityFlow Update</h2>
             <span id="modal-upd-channel" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">STABLE</span>
           </div>
           <div id="modal-upd-meta" class="text-[11px] text-slate-400 mt-1 font-mono"></div>
         </div>
-        <button id="btn-modal-upd-close" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1f222e] transition cursor-pointer">✕</button>
+        <button id="btn-modal-upd-close" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1f222e] transition cursor-pointer inline-flex items-center justify-center"><span data-icon="x" data-icon-class="w-4 h-4"></span></button>
       </div>
 
       <div id="modal-upd-body" class="p-5 overflow-y-auto custom-scroll text-xs text-slate-300 leading-relaxed space-y-2 flex-1"></div>
@@ -2017,7 +2420,7 @@
       if (!views[viewName]) viewName = 'dictations';
       activeViewName = viewName;
 
-      const activeClass = "w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-emerald-400 bg-[#191b22] border border-[#242733] transition shadow-md shadow-emerald-500/10 cursor-pointer";
+      const activeClass = "af-nav-active w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-emerald-400 bg-[#191b22] border border-[#242733] transition shadow-[inset_3px_0_0_#10b981,0_4px_12px_rgba(16,185,129,0.08)] cursor-pointer";
       const inactiveClass = "w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white hover:bg-[#161820] border border-transparent transition cursor-pointer";
 
       Object.entries(views).forEach(([name, v]) => {
@@ -2134,10 +2537,11 @@ CORE EXECUTION RULES:
 
       // Update label
       const modeLabel = document.getElementById('active-mode-name');
+      const _icon = (name, cls) => (typeof uiIcon === 'function' ? uiIcon(name, cls) : '');
       if (modeLabel) {
-        if (validMode === 'flow') modeLabel.textContent = '🌿 Authentic Flow (Default)';
-        else if (validMode === 'generative') modeLabel.textContent = '⚡ Generative & Coding';
-        else modeLabel.textContent = '🛠️ Custom Instructions';
+        if (validMode === 'flow') modeLabel.innerHTML = `${_icon('feather', 'w-3.5 h-3.5 text-emerald-400')}<span>Authentic Flow (Default)</span>`;
+        else if (validMode === 'generative') modeLabel.innerHTML = `${_icon('zap', 'w-3.5 h-3.5 text-amber-400')}<span>Generative &amp; Coding</span>`;
+        else modeLabel.innerHTML = `${_icon('wrench', 'w-3.5 h-3.5 text-cyan-400')}<span>Custom Instructions</span>`;
       }
 
       // If requested, update prompt textarea
@@ -2197,11 +2601,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
 
       const label = document.getElementById('active-asst-mode-name');
+      const _icon = (name, cls) => (typeof uiIcon === 'function' ? uiIcon(name, cls) : '');
       if (label) {
-        if (validMode === 'general') label.textContent = '🌿 General Assistant (Default)';
-        else if (validMode === 'developer') label.textContent = '⚡ DevOps & Coding';
-        else if (validMode === 'concise') label.textContent = '🎯 Zero-Chatter Direct';
-        else label.textContent = '🛠️ Custom Instructions';
+        if (validMode === 'general') label.innerHTML = `${_icon('sparkles', 'w-3.5 h-3.5 text-emerald-400')}<span>General Assistant (Default)</span>`;
+        else if (validMode === 'developer') label.innerHTML = `${_icon('terminal', 'w-3.5 h-3.5 text-amber-400')}<span>DevOps &amp; Coding</span>`;
+        else if (validMode === 'concise') label.innerHTML = `${_icon('target', 'w-3.5 h-3.5 text-cyan-400')}<span>Zero-Chatter Direct</span>`;
+        else label.innerHTML = `${_icon('wrench', 'w-3.5 h-3.5 text-purple-400')}<span>Custom Instructions</span>`;
       }
 
       if (updatePrompt) {
@@ -2316,7 +2721,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         }
 
         const originalHtml = btn.innerHTML;
-        btn.innerHTML = `<span class="animate-pulse text-amber-400 font-bold">⏺ Press up to 3 keys...</span>`;
+        const _icon = (name, cls) => (typeof uiIcon === 'function' ? uiIcon(name, cls) : '');
+        btn.innerHTML = `<span class="animate-pulse text-amber-400 font-bold inline-flex items-center gap-1.5">${_icon('record-dot', 'w-3 h-3 text-rose-400')}<span>Press up to 3 keys...</span></span>`;
         btn.classList.add('border-amber-400/50', 'bg-amber-500/10');
 
         const pressedSet = new Set();
@@ -2531,13 +2937,20 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setCheck('cfg-cascade-enabled', cfg.enable_context_cascade !== false);
 
       // Sync AI Policy mirror checkboxes with General Settings master switches
-      setCheck('ai-mirror-system-commands', cfg.enable_system_commands !== false);
+      const execModeVal = cfg.ai_execution_mode || 'review_dangerous';
+      const cmdsEnabled = cfg.enable_system_commands !== false;
+      setCheck('ai-mirror-system-commands', cmdsEnabled);
+      setVal('ai-mirror-exec-mode', execModeVal);
+      setVal('cfg-command-timeout', String(cfg.command_timeout_seconds || 30));
+      applyExecutionModeUI(execModeVal, cmdsEnabled);
       setCheck('ai-mirror-screen-vision', cfg.enable_screen_vision !== false);
       setCheck('ai-mirror-native-res', cfg.screen_native_resolution !== false);
       setCheck('ai-mirror-cascade', cfg.enable_context_cascade !== false);
 
       // Microphone Input & Software Update Controls
       loadAudioDevicesToUI(cfg.mic_device || '');
+      setVal('cfg-stop-trailing-ms', String(cfg.stop_trailing_ms !== undefined ? cfg.stop_trailing_ms : 250));
+      setVal('cfg-audio-retention-days', String(cfg.audio_retention_days !== undefined ? cfg.audio_retention_days : 0));
       setVal('cfg-update-channel', cfg.update_channel === 'beta' ? 'beta' : 'stable');
       setVal('cfg-update-interval', String(cfg.update_check_interval_hours !== undefined ? cfg.update_check_interval_hours : 24));
       setCheck('cfg-auto-check-updates', cfg.auto_check_updates !== false);
@@ -2548,8 +2961,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const aiEnabled = cfg.enable_ai_polish === true;
       setCheck('cfg-ai-enabled', aiEnabled);
 
-      const activeModel = cfg.ai_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE';
-      setVal('cfg-ai-model', activeModel === 'MODEL_PLACEHOLDER_M318' ? 'gemini-3.8-flash' : activeModel);
+      const activeModel = cfg.ai_model || '';
+      if (activeModel) setVal('cfg-ai-model', activeModel);
 
       const activeMode = cfg.ai_preset_mode || 'flow';
       setActiveAiMode(activeMode, false);
@@ -2603,130 +3016,127 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setVal('cfg-theme', themeChoice);
       syncDashboardTheme(themeChoice);
       setCheck('cfg-screen-native-res', cfg.screen_native_resolution !== false);
+
+      // AI Floating Window & Flow Indicator Customization
+      const asstFontSize = Number(cfg.assistant_font_size ?? 13) || 13;
+      const asstBgOpacity = Number(cfg.assistant_bg_opacity ?? 92) || 92;
+      const asstWinOpacity = Number(cfg.assistant_window_opacity ?? 100) || 100;
+      const asstBlur = Number(cfg.assistant_blur ?? 24);
+      const asstRadius = Number(cfg.assistant_corner_radius ?? 14);
+      setVal('cfg-asst-font-size', asstFontSize);
+      const bFont = document.getElementById('badge-asst-font-size'); if (bFont) bFont.textContent = `${asstFontSize}px`;
+      setVal('cfg-asst-bg-opacity', asstBgOpacity);
+      const bBgOp = document.getElementById('badge-asst-bg-opacity'); if (bBgOp) bBgOp.textContent = `${asstBgOpacity}%`;
+      setVal('cfg-asst-window-opacity', asstWinOpacity);
+      const bWinOp = document.getElementById('badge-asst-window-opacity'); if (bWinOp) bWinOp.textContent = `${asstWinOpacity}%`;
+      setVal('cfg-asst-blur', asstBlur);
+      const bBlur = document.getElementById('badge-asst-blur'); if (bBlur) bBlur.textContent = `${asstBlur}px`;
+      setVal('cfg-asst-corner-radius', asstRadius);
+      const bRad = document.getElementById('badge-asst-corner-radius'); if (bRad) bRad.textContent = `${asstRadius}px`;
+      setVal('cfg-asst-accent', cfg.assistant_accent || 'amber');
+      setVal('cfg-asst-density', cfg.assistant_density || 'comfortable');
+      setCheck('cfg-asst-always-on-top', cfg.assistant_always_on_top !== false);
+      setCheck('cfg-asst-hide-capture', Boolean(cfg.assistant_hide_from_capture));
+      setCheck('cfg-asst-auto-grow', cfg.assistant_auto_grow !== false);
+
+      const pillScale = Number(cfg.pill_scale ?? 1.0) || 1.0;
+      const pillTextSize = Number(cfg.pill_text_size ?? 11) || 11;
+      const pillOpacity = Number(cfg.pill_opacity ?? 95) || 95;
+      const pillBlur = Number(cfg.pill_blur ?? 35);
+      const pillSens = Number(cfg.pill_sensitivity ?? 1.2) || 1.2;
+      setVal('cfg-pill-visibility', cfg.pill_visibility || 'active_only');
+      setVal('cfg-pill-layout', cfg.pill_layout || 'vertical');
+      setVal('cfg-pill-position', cfg.pill_position || 'right');
+      setVal('cfg-pill-accent', cfg.pill_accent || 'gold');
+      setVal('cfg-pill-scale', pillScale.toFixed(2));
+      const bPScale = document.getElementById('badge-pill-scale'); if (bPScale) bPScale.textContent = `${pillScale.toFixed(2)}x`;
+      setVal('cfg-pill-text-size', pillTextSize);
+      const bPTxt = document.getElementById('badge-pill-text-size'); if (bPTxt) bPTxt.textContent = `${pillTextSize}px`;
+      setVal('cfg-pill-opacity', pillOpacity);
+      const bPOp = document.getElementById('badge-pill-opacity'); if (bPOp) bPOp.textContent = `${pillOpacity}%`;
+      setVal('cfg-pill-blur', pillBlur);
+      const bPBlur = document.getElementById('badge-pill-blur'); if (bPBlur) bPBlur.textContent = `${pillBlur}%`;
+      setVal('cfg-pill-sensitivity', pillSens.toFixed(1));
+      const bPSens = document.getElementById('badge-pill-sensitivity'); if (bPSens) bPSens.textContent = `${pillSens.toFixed(1)}x`;
+      setCheck('cfg-pill-show-text', Boolean(cfg.pill_show_text));
+      setCheck('cfg-pill-hide-capture', Boolean(cfg.pill_hide_from_capture));
     }
 
-    async function loadAssistantModelsToUI(cfg) {
+    let liveModelsCatalogLoaded = false;
+
+    function buildDynamicModelOptions(selectEl, allModels, savedValue, preferredDefault, fastFirst = false) {
+      if (!selectEl) return;
+      selectEl.innerHTML = '';
+
+      if (!Array.isArray(allModels) || allModels.length === 0) {
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = savedValue || '';
+        emptyOpt.textContent = savedValue ? `${savedValue} (Offline)` : 'Connect Antigravity to load live models';
+        selectEl.appendChild(emptyOpt);
+        return;
+      }
+
+      const primaryList = allModels.filter(m => m.isPrimary || m.section === 'primary');
+      const otherList = allModels.filter(m => !m.isPrimary && m.section !== 'primary');
+
+      const formatLabel = (m) => {
+        const tag = m.tagTitle ? ` [${m.tagTitle}]` : (m.isDefault ? ' [Default]' : '');
+        return `${m.label || m.displayName || m.modelId}${tag}`;
+      };
+
+      const appendGroup = (labelText, list) => {
+        if (!list.length) return;
+        const grp = document.createElement('optgroup');
+        grp.label = labelText;
+        list.forEach(m => {
+          const opt = document.createElement('option');
+          opt.value = m.modelId || m.key;
+          opt.textContent = formatLabel(m);
+          if (m.hasThinkingLevels) opt.dataset.hasThinkingLevels = '1';
+          grp.appendChild(opt);
+        });
+        selectEl.appendChild(grp);
+      };
+
+      if (fastFirst) {
+        appendGroup(`Fast & Utility Refiner Models (${otherList.length})`, otherList);
+        appendGroup(`Active Antigravity Models (${primaryList.length})`, primaryList);
+      } else {
+        appendGroup(`Active Antigravity Models (${primaryList.length})`, primaryList);
+        appendGroup(`Additional / Fast Models (${otherList.length})`, otherList);
+      }
+
+      const liveIds = new Set(Array.from(selectEl.options).map(o => o.value).filter(Boolean));
+      if (savedValue && liveIds.has(savedValue)) {
+        selectEl.value = savedValue;
+      } else if (preferredDefault && liveIds.has(preferredDefault)) {
+        selectEl.value = preferredDefault;
+      } else if (selectEl.options.length > 0) {
+        selectEl.value = selectEl.options[0].value;
+      }
+    }
+
+    async function loadAssistantModelsToUI(cfg, forceRefresh = false) {
       const asstModelSelect = document.getElementById('cfg-asst-model');
       const asstThinkingSelect = document.getElementById('cfg-asst-thinking-level');
       const flowModelSelect = document.getElementById('cfg-ai-model');
       if (!window.api || !window.api.getAvailableModels) return;
 
       try {
-        const res = await window.api.getAvailableModels();
-        if (!res || !res.success) return;
+        const res = await window.api.getAvailableModels({ refresh: forceRefresh });
+        const allModels = (res && Array.isArray(res.allModels)) ? res.allModels : [];
+        if (allModels.length > 0) liveModelsCatalogLoaded = true;
 
-        const allModels = Array.isArray(res.allModels) ? res.allModels : [];
+        const defaultRefiner = (res && res.defaultRefinerModel) || (allModels[0] && allModels[0].modelId) || '';
+        const defaultAsst = (res && res.defaultAssistantModel) || (allModels[0] && allModels[0].modelId) || '';
 
         if (flowModelSelect) {
-          flowModelSelect.innerHTML = '';
-          const grpFlowPrimary = document.createElement('optgroup');
-          grpFlowPrimary.label = "🌟 Recommended Models";
-          [
-            ['MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE', 'Gemini 2.5 Flash Lite (Fastest ~720ms - Default)'],
-            ['MODEL_GOOGLE_GEMINI_2_5_FLASH', 'Gemini 2.5 Flash (⚡ ~600ms)'],
-            ['MODEL_PLACEHOLDER_M50', 'Gemini 3.1 Flash (🧠 Reasoning ~800ms)'],
-            ['gemini-3.8-flash', 'Gemini 3.8 Flash (🔬 Thinking)']
-          ].forEach(([val, lbl]) => {
-            const o = document.createElement('option');
-            o.value = val;
-            o.textContent = lbl;
-            grpFlowPrimary.appendChild(o);
-          });
-          flowModelSelect.appendChild(grpFlowPrimary);
-
-          const flowRecIds = new Set([
-            'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE',
-            'MODEL_GOOGLE_GEMINI_2_5_FLASH',
-            'MODEL_PLACEHOLDER_M50',
-            'MODEL_PLACEHOLDER_M318',
-            'MODEL_PLACEHOLDER_M319',
-            'MODEL_PLACEHOLDER_M320'
-          ]);
-          const flowAdv = allModels.filter(m => !flowRecIds.has(m.modelId || m.key));
-          if (flowAdv.length > 0) {
-            const grpFlowAdv = document.createElement('optgroup');
-            grpFlowAdv.label = `✨ All Models (${flowAdv.length})`;
-            flowAdv.forEach(m => {
-              const opt = document.createElement('option');
-              opt.value = m.modelId || m.key;
-              opt.textContent = `${m.label}${m.supportsThinking ? ' [Thinking]' : ''}`;
-              grpFlowAdv.appendChild(opt);
-            });
-            flowModelSelect.appendChild(grpFlowAdv);
-          }
-
-          const savedFlowModel = cfg.ai_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE';
-          const flowResolvedOpt = (savedFlowModel === 'MODEL_PLACEHOLDER_M318') ? 'gemini-3.8-flash' : savedFlowModel;
-          const flowHasOpt = Array.from(flowModelSelect.options).some(o => o.value === flowResolvedOpt);
-          if (!flowHasOpt && flowResolvedOpt) {
-            const customOpt = document.createElement('option');
-            customOpt.value = flowResolvedOpt;
-            customOpt.textContent = flowResolvedOpt;
-            flowModelSelect.appendChild(customOpt);
-          }
-          flowModelSelect.value = flowResolvedOpt;
+          buildDynamicModelOptions(flowModelSelect, allModels, (cfg && cfg.ai_model) || '', defaultRefiner, true);
         }
 
         if (asstModelSelect) {
-          asstModelSelect.innerHTML = '';
-
-          const grpPrimary = document.createElement('optgroup');
-          grpPrimary.label = "🌟 Recommended Models";
-          [
-            ['MODEL_GOOGLE_GEMINI_2_5_FLASH', 'Gemini 2.5 Flash (⚡ ~600ms)'],
-            ['MODEL_PLACEHOLDER_M50', 'Gemini 3.1 Flash (🧠 Reasoning)'],
-            ['gemini-3.8-flash', 'Gemini 3.8 Flash (🔬 Thinking)']
-          ].forEach(([val, lbl]) => {
-            const o = document.createElement('option');
-            o.value = val;
-            o.textContent = lbl;
-            grpPrimary.appendChild(o);
-          });
-          asstModelSelect.appendChild(grpPrimary);
-
-          const asstRecIds = new Set([
-            'MODEL_GOOGLE_GEMINI_2_5_FLASH',
-            'MODEL_PLACEHOLDER_M50',
-            'MODEL_PLACEHOLDER_M318',
-            'MODEL_PLACEHOLDER_M319',
-            'MODEL_PLACEHOLDER_M320'
-          ]);
-          const asstAdv = allModels.filter(m => !asstRecIds.has(m.modelId || m.key));
-          if (asstAdv.length > 0) {
-            const grpAdv = document.createElement('optgroup');
-            grpAdv.label = `✨ Advanced Models (${asstAdv.length})`;
-
-            asstAdv.forEach(m => {
-              const opt = document.createElement('option');
-              opt.value = m.modelId || m.key;
-              const thinkBadge = m.supportsThinking ? " [Thinking]" : "";
-              opt.textContent = `${m.label}${thinkBadge}`;
-              grpAdv.appendChild(opt);
-            });
-
-            asstModelSelect.appendChild(grpAdv);
-          }
-
-          const savedModel = cfg.ai_assistant_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH';
-          if (['MODEL_PLACEHOLDER_M318', 'MODEL_PLACEHOLDER_M319', 'MODEL_PLACEHOLDER_M320'].includes(savedModel)) {
-            asstModelSelect.value = 'gemini-3.8-flash';
-            if (asstThinkingSelect) {
-              if (savedModel === 'MODEL_PLACEHOLDER_M318') asstThinkingSelect.value = 'high';
-              else if (savedModel === 'MODEL_PLACEHOLDER_M319') asstThinkingSelect.value = 'medium';
-              else if (savedModel === 'MODEL_PLACEHOLDER_M320') asstThinkingSelect.value = 'low';
-            }
-          } else {
-            const exists = Array.from(asstModelSelect.options).some(o => o.value === savedModel);
-            if (!exists && savedModel) {
-              const customOpt = document.createElement('option');
-              customOpt.value = savedModel;
-              customOpt.textContent = savedModel;
-              asstModelSelect.appendChild(customOpt);
-            }
-            asstModelSelect.value = savedModel;
-          }
-
-          if (cfg.ai_assistant_thinking_level && asstThinkingSelect) {
+          buildDynamicModelOptions(asstModelSelect, allModels, (cfg && cfg.ai_assistant_model) || '', defaultAsst, false);
+          if (cfg && cfg.ai_assistant_thinking_level && asstThinkingSelect) {
             asstThinkingSelect.value = cfg.ai_assistant_thinking_level;
           }
           updateAsstThinkingVisibility();
@@ -2736,16 +3146,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
     }
 
+    document.getElementById('btn-refresh-flow-models')?.addEventListener('click', () => loadAssistantModelsToUI(currentConfig, true));
+    document.getElementById('btn-refresh-asst-models')?.addEventListener('click', () => loadAssistantModelsToUI(currentConfig, true));
+
     function updateAsstThinkingVisibility() {
       const asstModelSelect = document.getElementById('cfg-asst-model');
       const thinkingBox = document.getElementById('cfg-asst-thinking-box');
       if (!asstModelSelect || !thinkingBox) return;
-      const val = asstModelSelect.value;
-      if (val === 'gemini-3.8-flash' || val === 'MODEL_PLACEHOLDER_M35' || val === 'MODEL_PLACEHOLDER_M26' || val === 'MODEL_OPENAI_GPT_OSS_120B_MEDIUM') {
-        thinkingBox.classList.remove('hidden');
-      } else {
-        thinkingBox.classList.add('hidden');
-      }
+      const selOpt = asstModelSelect.options[asstModelSelect.selectedIndex];
+      const hasSubLevels = Boolean(selOpt && selOpt.dataset && selOpt.dataset.hasThinkingLevels === '1');
+      thinkingBox.classList.toggle('hidden', !hasSubLevels);
     }
 
     function openSettingsModal(defaultTab = 'general') {
@@ -2813,20 +3223,21 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const sysCommandsEl = document.getElementById('cfg-enable-system-commands');
       const sysCommands = sysCommandsEl ? sysCommandsEl.checked : (currentConfig.enable_system_commands !== false);
 
+      const mirrorExecEl = document.getElementById('ai-mirror-exec-mode');
+      const execMode = currentConfig.ai_execution_mode || (mirrorExecEl ? mirrorExecEl.value : 'review_dangerous') || 'review_dangerous';
+
+      const cmdTimeoutEl = document.getElementById('cfg-command-timeout');
+      const cmdTimeout = cmdTimeoutEl ? (parseInt(cmdTimeoutEl.value, 10) || 30) : (currentConfig.command_timeout_seconds || 30);
+
       const screenVisionEl = document.getElementById('cfg-enable-screen-vision');
       const screenVision = screenVisionEl ? screenVisionEl.checked : (currentConfig.enable_screen_vision !== false);
 
       // Assistant configuration values
       const asstModelEl = document.getElementById('cfg-asst-model');
-      const asstModelRaw = (asstModelEl && asstModelEl.value) ? asstModelEl.value : (currentConfig.ai_assistant_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH');
+      const asstModelToSave = (asstModelEl && asstModelEl.value) ? asstModelEl.value : (currentConfig.ai_assistant_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH');
 
       const asstThinkingEl = document.getElementById('cfg-asst-thinking-level');
       const asstThinkingEffort = asstThinkingEl?.value || currentConfig.ai_assistant_thinking_level || 'high';
-
-      let asstModelToSave = asstModelRaw;
-      if (asstModelRaw === 'gemini-3.8-flash') {
-        asstModelToSave = asstThinkingEffort === 'high' ? 'MODEL_PLACEHOLDER_M318' : (asstThinkingEffort === 'medium' ? 'MODEL_PLACEHOLDER_M319' : 'MODEL_PLACEHOLDER_M320');
-      }
 
       const asstMode = currentConfig.ai_assistant_mode || 'general';
       const asstPromptEl = document.getElementById('cfg-asst-prompt');
@@ -2855,10 +3266,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const aiPolishVal = aiPolishEl ? aiPolishEl.checked : (currentConfig.enable_ai_polish === true);
 
       const aiModelEl = document.getElementById('cfg-ai-model');
-      let aiModelVal = (aiModelEl && aiModelEl.value) ? aiModelEl.value : (currentConfig.ai_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE');
-      if (aiModelVal === 'gemini-3.8-flash') {
-        aiModelVal = 'MODEL_PLACEHOLDER_M318';
-      }
+      const aiModelVal = (aiModelEl && aiModelEl.value) ? aiModelEl.value : (currentConfig.ai_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE');
 
       const soundEl = document.getElementById('cfg-sound');
       const soundVal = soundEl ? soundEl.checked : (currentConfig.enable_sound !== false);
@@ -2874,6 +3282,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       const micDevEl = document.getElementById('cfg-mic-device');
       const micDeviceVal = micDevEl ? micDevEl.value : (currentConfig.mic_device || '');
+
+      const stopTrailingEl = document.getElementById('cfg-stop-trailing-ms');
+      const stopTrailingVal = stopTrailingEl ? parseInt(stopTrailingEl.value, 10) : (currentConfig.stop_trailing_ms !== undefined ? currentConfig.stop_trailing_ms : 250);
+
+      const audioRetEl = document.getElementById('cfg-audio-retention-days');
+      const audioRetVal = audioRetEl ? parseInt(audioRetEl.value, 10) : (currentConfig.audio_retention_days !== undefined ? currentConfig.audio_retention_days : 0);
 
       const updChanEl = document.getElementById('cfg-update-channel');
       const updChanVal = updChanEl ? updChanEl.value : (currentConfig.update_channel || 'stable');
@@ -2917,12 +3331,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         ai_toggle_hotkey: aiToggleHotkey,
         ai_hotkey: aiHotkey,
         enable_system_commands: sysCommands,
+        ai_execution_mode: execMode,
+        command_timeout_seconds: cmdTimeout,
         enable_screen_vision: screenVision,
         enable_sound: soundVal,
         auto_mute_media_on_dictate: autoMuteVal,
         keep_dashboard_in_memory: keepDashVal,
         auto_paste: autoPasteVal,
         mic_device: micDeviceVal,
+        stop_trailing_ms: Number.isFinite(stopTrailingVal) ? stopTrailingVal : 250,
+        audio_retention_days: Number.isFinite(audioRetVal) ? audioRetVal : 0,
         update_channel: updChanVal,
         update_check_interval_hours: Number.isFinite(updIntervalVal) ? updIntervalVal : 24,
         auto_check_updates: autoCheckUpdVal,
@@ -2957,7 +3375,28 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         tts_auto_speak_voice: ttsAutoSpeak,
         tts_rate: ttsRate,
         theme: themeVal,
-        screen_native_resolution: screenNativeRes
+        screen_native_resolution: screenNativeRes,
+        assistant_font_size: parseInt(document.getElementById('cfg-asst-font-size')?.value || '13', 10) || 13,
+        assistant_bg_opacity: parseInt(document.getElementById('cfg-asst-bg-opacity')?.value || '92', 10) || 92,
+        assistant_window_opacity: parseInt(document.getElementById('cfg-asst-window-opacity')?.value || '100', 10) || 100,
+        assistant_blur: parseInt(document.getElementById('cfg-asst-blur')?.value ?? '24', 10),
+        assistant_corner_radius: parseInt(document.getElementById('cfg-asst-corner-radius')?.value ?? '14', 10),
+        assistant_accent: document.getElementById('cfg-asst-accent')?.value || 'amber',
+        assistant_density: document.getElementById('cfg-asst-density')?.value || 'comfortable',
+        assistant_always_on_top: document.getElementById('cfg-asst-always-on-top')?.checked !== false,
+        assistant_hide_from_capture: Boolean(document.getElementById('cfg-asst-hide-capture')?.checked),
+        assistant_auto_grow: document.getElementById('cfg-asst-auto-grow')?.checked !== false,
+        pill_visibility: document.getElementById('cfg-pill-visibility')?.value || 'active_only',
+        pill_layout: document.getElementById('cfg-pill-layout')?.value || 'vertical',
+        pill_position: document.getElementById('cfg-pill-position')?.value || 'right',
+        pill_accent: document.getElementById('cfg-pill-accent')?.value || 'gold',
+        pill_scale: parseFloat(document.getElementById('cfg-pill-scale')?.value || '1.0') || 1.0,
+        pill_text_size: parseInt(document.getElementById('cfg-pill-text-size')?.value || '11', 10) || 11,
+        pill_opacity: parseInt(document.getElementById('cfg-pill-opacity')?.value || '95', 10) || 95,
+        pill_blur: parseInt(document.getElementById('cfg-pill-blur')?.value ?? '35', 10),
+        pill_sensitivity: parseFloat(document.getElementById('cfg-pill-sensitivity')?.value || '1.2') || 1.2,
+        pill_show_text: Boolean(document.getElementById('cfg-pill-show-text')?.checked),
+        pill_hide_from_capture: Boolean(document.getElementById('cfg-pill-hide-capture')?.checked)
       };
 
       if (ttsRateEl) ttsRateEl.value = ttsRate;
@@ -2992,7 +3431,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         }
         btnPlayVoiceDemoSettings.disabled = true;
         const origText = btnPlayVoiceDemoSettings.innerHTML;
-        btnPlayVoiceDemoSettings.innerHTML = `<span class="animate-spin text-xs">⏳</span> Playing...`;
+        const _icon = (name, cls) => (typeof uiIcon === 'function' ? uiIcon(name, cls) : '');
+        btnPlayVoiceDemoSettings.innerHTML = `<span class="inline-flex items-center gap-1.5">${_icon('loader', 'w-3.5 h-3.5 animate-spin')}<span>Playing...</span></span>`;
         try {
           if (window.api && window.api.playTtsDemo) {
             const res = await window.api.playTtsDemo({ voice: v, rate: r });
@@ -3103,14 +3543,128 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     // Instant real-time auto-save listeners on all settings toggles
-    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-mic-device', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-screen-native-res', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit'].forEach(id => {
+    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-audio-retention-days', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-screen-native-res', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
         el.addEventListener('change', () => {
+          if (id === 'cfg-enable-system-commands') {
+            applyExecutionModeUI(currentConfig.ai_execution_mode || 'review_dangerous', el.checked);
+          }
           saveAllConfig();
         });
       }
     });
+
+    ['cfg-pill-visibility', 'cfg-pill-layout', 'cfg-pill-position', 'cfg-pill-accent', 'cfg-pill-show-text', 'cfg-pill-hide-capture'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('change', async () => {
+          await saveAllConfig();
+          if (id !== 'cfg-pill-visibility' || el.value !== 'hidden') {
+            window.api?.previewPill?.({ duration: 3.0 }).catch(() => {});
+          }
+        });
+      }
+    });
+
+    [
+      ['cfg-asst-font-size', 'badge-asst-font-size', v => `${v}px`, false],
+      ['cfg-asst-bg-opacity', 'badge-asst-bg-opacity', v => `${v}%`, false],
+      ['cfg-asst-window-opacity', 'badge-asst-window-opacity', v => `${v}%`, false],
+      ['cfg-asst-blur', 'badge-asst-blur', v => `${v}px`, false],
+      ['cfg-asst-corner-radius', 'badge-asst-corner-radius', v => `${v}px`, false],
+      ['cfg-pill-scale', 'badge-pill-scale', v => `${parseFloat(v).toFixed(2)}x`, true],
+      ['cfg-pill-text-size', 'badge-pill-text-size', v => `${v}px`, true],
+      ['cfg-pill-opacity', 'badge-pill-opacity', v => `${v}%`, true],
+      ['cfg-pill-blur', 'badge-pill-blur', v => `${v}%`, true],
+      ['cfg-pill-sensitivity', 'badge-pill-sensitivity', v => `${parseFloat(v).toFixed(1)}x`, true]
+    ].forEach(([id, badgeId, fmt, isPill]) => {
+      const el = document.getElementById(id);
+      const badge = document.getElementById(badgeId);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        if (badge) badge.textContent = fmt(el.value);
+        if (id === 'cfg-asst-window-opacity' || id === 'cfg-asst-always-on-top' || id === 'cfg-asst-hide-capture') {
+          window.api?.setAssistantAppearance?.({ assistant_window_opacity: parseInt(el.value, 10) || 100 });
+        }
+      });
+      el.addEventListener('change', async () => {
+        await saveAllConfig();
+        if (isPill) {
+          window.api?.previewPill?.({ duration: 3.0 }).catch(() => {});
+        }
+      });
+    });
+
+    document.getElementById('btn-dash-preview-pill')?.addEventListener('click', async () => {
+      await saveAllConfig();
+      await window.api?.previewPill?.({ duration: 3.5 });
+    });
+
+    function applyExecutionModeUI(modeVal, cmdsEnabled = true) {
+      const mode = modeVal || 'review_dangerous';
+      const panel = document.getElementById('exec-mode-panel');
+      if (panel) {
+        panel.classList.toggle('opacity-50', !cmdsEnabled);
+      }
+      document.querySelectorAll('.btn-exec-mode').forEach((btn) => {
+        const isActive = btn.dataset.execMode === mode && cmdsEnabled;
+        btn.classList.remove(
+          'border-cyan-500/60', 'bg-cyan-500/10',
+          'border-amber-500/50', 'bg-amber-500/10',
+          'border-emerald-500/50', 'bg-emerald-500/10',
+          'border-white/10', 'bg-[#181a22]'
+        );
+        if (isActive) {
+          if (mode === 'unrestricted') btn.classList.add('border-cyan-500/60', 'bg-cyan-500/10');
+          else if (mode === 'always_ask') btn.classList.add('border-emerald-500/50', 'bg-emerald-500/10');
+          else btn.classList.add('border-amber-500/50', 'bg-amber-500/10');
+        } else {
+          btn.classList.add('border-white/10', 'bg-[#181a22]');
+        }
+      });
+
+      const labelMap = {
+        unrestricted: 'UNRESTRICTED',
+        review_dangerous: 'BALANCED',
+        always_ask: 'EVERY CMD',
+      };
+      const badgeTxt = cmdsEnabled ? (labelMap[mode] || 'BALANCED') : 'DISABLED';
+      const b1 = document.getElementById('badge-exec-mode');
+      const b2 = document.getElementById('ai-mirror-exec-badge');
+      if (b1) b1.textContent = badgeTxt;
+      if (b2) b2.textContent = badgeTxt;
+      const mirrorSel = document.getElementById('ai-mirror-exec-mode');
+      if (mirrorSel) {
+        mirrorSel.value = mode;
+        mirrorSel.disabled = !cmdsEnabled;
+      }
+    }
+
+    document.querySelectorAll('.btn-exec-mode').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.execMode || 'review_dangerous';
+        currentConfig.ai_execution_mode = nextMode;
+        const sysEl = document.getElementById('cfg-enable-system-commands');
+        if (sysEl && !sysEl.checked) {
+          sysEl.checked = true;
+          const mEl = document.getElementById('ai-mirror-system-commands');
+          if (mEl) mEl.checked = true;
+        }
+        applyExecutionModeUI(nextMode, true);
+        saveAllConfig();
+      });
+    });
+
+    const mirrorExecSelect = document.getElementById('ai-mirror-exec-mode');
+    if (mirrorExecSelect) {
+      mirrorExecSelect.addEventListener('change', () => {
+        const nextMode = mirrorExecSelect.value || 'review_dangerous';
+        currentConfig.ai_execution_mode = nextMode;
+        applyExecutionModeUI(nextMode, document.getElementById('cfg-enable-system-commands')?.checked !== false);
+        saveAllConfig();
+      });
+    }
 
     // Settings category filter sub-tabs & bidirectional AI permission mirrors
     let activeSettingsTab = 'all';
@@ -3119,8 +3673,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       document.querySelectorAll('.btn-settings-tab').forEach((btn) => {
         const isOn = btn.dataset.stab === activeSettingsTab;
         btn.className = isOn
-          ? 'btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition'
-          : 'btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition';
+          ? 'btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1.5'
+          : 'btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5';
       });
       document.querySelectorAll('.settings-card').forEach((card) => {
         const sec = card.dataset.settingsSection || '';
@@ -3144,6 +3698,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (mirrorEl && masterEl) {
         mirrorEl.addEventListener('change', () => {
           masterEl.checked = mirrorEl.checked;
+          if (masterId === 'cfg-enable-system-commands') {
+            applyExecutionModeUI(currentConfig.ai_execution_mode || 'review_dangerous', mirrorEl.checked);
+          }
           saveAllConfig();
         });
         masterEl.addEventListener('change', () => {
@@ -3409,7 +3966,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         macroCatInput.value = 'General';
         macroDescInput.value = '';
         macroExpInput.value = '';
-        macroEditorTitle.innerHTML = `<span>⚡</span><span>Create Speech Macro</span>`;
+        const _icon = (name, cls) => (typeof uiIcon === 'function' ? uiIcon(name, cls) : '');
+        macroEditorTitle.innerHTML = `<span class="text-amber-400 inline-flex items-center">${_icon('zap', 'w-3.5 h-3.5')}</span><span>Create Speech Macro</span>`;
         macroEditorCard.classList.remove('hidden');
         macroTriggerInput.focus();
       });
@@ -3536,7 +4094,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             macroCatInput.value = btn.dataset.cat;
             macroDescInput.value = btn.dataset.desc;
             macroExpInput.value = btn.dataset.exp;
-            macroEditorTitle.innerHTML = `<span>✏️</span><span>Edit Speech Macro</span>`;
+            const _icon = (name, cls) => (typeof uiIcon === 'function' ? uiIcon(name, cls) : '');
+            macroEditorTitle.innerHTML = `<span class="text-amber-400 inline-flex items-center">${_icon('pencil', 'w-3.5 h-3.5')}</span><span>Edit Speech Macro</span>`;
             macroEditorCard.classList.remove('hidden');
             macroExpInput.focus();
           });
@@ -3589,27 +4148,221 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           const isActive = (b.dataset.lane === activeLaneFilter);
           if (isActive) {
             b.className = activeLaneFilter === 'ai'
-              ? 'btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/40 cursor-pointer transition'
-              : 'btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition';
+              ? 'btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/40 cursor-pointer transition inline-flex items-center gap-1'
+              : 'btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1';
           } else {
-            b.className = 'btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-slate-200 cursor-pointer transition';
+            b.className = 'btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-slate-200 cursor-pointer transition inline-flex items-center gap-1';
           }
         });
         renderFilteredDictations();
       });
     });
 
+    const ANTIGRAVITY_DOWNLOAD_URL = 'https://antigravity.google/download';
+    let isAntigravityInstalled = true;
+    let isAntigravityLoggedOut = false;
+    let lastKnownAuthEmail = '';
+    let hasPromptedAntigravityModal = false;
+
+    function openAntigravityInstallWebsite(url = ANTIGRAVITY_DOWNLOAD_URL) {
+      if (window.api && window.api.openExternalUrl) {
+        window.api.openExternalUrl(url);
+      } else {
+        window.open(url, '_blank');
+      }
+    }
+
+    function openAntigravityRequiredModal() {
+      const modal = document.getElementById('antigravity-required-modal');
+      if (!modal) return;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeAntigravityRequiredModal() {
+      const modal = document.getElementById('antigravity-required-modal');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function applyAntigravityInstallStateToUI(installed, downloadUrl = ANTIGRAVITY_DOWNLOAD_URL) {
+      isAntigravityInstalled = Boolean(installed);
+      const banner = document.getElementById('antigravity-required-banner');
+      const linkBanner = document.getElementById('link-ag-banner-site');
+      const linkModal = document.getElementById('link-ag-modal-site');
+      const aiMissing = document.getElementById('ai-ag-missing-action');
+      const lsDesc = document.getElementById('ls-status-desc');
+
+      if (linkBanner) linkBanner.href = downloadUrl || ANTIGRAVITY_DOWNLOAD_URL;
+      if (linkModal) {
+        linkModal.href = downloadUrl || ANTIGRAVITY_DOWNLOAD_URL;
+        linkModal.textContent = downloadUrl || ANTIGRAVITY_DOWNLOAD_URL;
+      }
+      if (banner) {
+        banner.classList.toggle('hidden', isAntigravityInstalled);
+      }
+      if (aiMissing) {
+        aiMissing.classList.toggle('hidden', isAntigravityInstalled);
+      }
+      if (lsDesc) {
+        if (!isAntigravityInstalled) {
+          lsDesc.textContent = 'Google Antigravity is required for voice dictation, text refinement, and AI assistant responses.';
+        } else if (isAntigravityLoggedOut) {
+          lsDesc.textContent = 'Signed out of Google Antigravity. Open Antigravity and sign in with your Google account so AI models can work.';
+        } else {
+          lsDesc.textContent = 'Connected via local authenticated session. Sub-second zero-cost refinement running directly on your system.';
+        }
+      }
+      if (isAntigravityInstalled) {
+        closeAntigravityRequiredModal();
+        const checkMsg = document.getElementById('ag-modal-check-status');
+        if (checkMsg) checkMsg.classList.add('hidden');
+      } else if (!hasPromptedAntigravityModal && !document.hidden) {
+        hasPromptedAntigravityModal = true;
+        openAntigravityRequiredModal();
+      }
+    }
+
+    async function recheckAntigravityInstallation() {
+      const statusMsg = document.getElementById('ag-modal-check-status');
+      if (statusMsg) {
+        statusMsg.textContent = 'Checking for Google Antigravity on your system...';
+        statusMsg.classList.remove('hidden');
+      }
+      let installed = isAntigravityInstalled;
+      let downloadUrl = ANTIGRAVITY_DOWNLOAD_URL;
+      try {
+        if (window.api && window.api.getAntigravityStatus) {
+          const agRes = await window.api.getAntigravityStatus({ refresh: true });
+          if (agRes && typeof agRes.installed === 'boolean') {
+            installed = agRes.installed;
+            downloadUrl = agRes.downloadUrl || ANTIGRAVITY_DOWNLOAD_URL;
+          }
+        }
+      } catch (_) {}
+      applyAntigravityInstallStateToUI(installed, downloadUrl);
+      await refreshEngineAndLsStatus();
+      if (!installed && statusMsg) {
+        statusMsg.textContent = 'Still not detected. Install Google Antigravity from antigravity.google/download, then click Re-check.';
+        statusMsg.classList.remove('hidden');
+      }
+    }
+
+    document.getElementById('btn-ag-banner-download')?.addEventListener('click', () => openAntigravityInstallWebsite());
+    document.getElementById('btn-ag-modal-download')?.addEventListener('click', () => openAntigravityInstallWebsite());
+    document.getElementById('btn-ai-install-antigravity')?.addEventListener('click', () => openAntigravityInstallWebsite());
+    document.getElementById('btn-ag-banner-recheck')?.addEventListener('click', recheckAntigravityInstallation);
+    document.getElementById('btn-ag-auth-recheck')?.addEventListener('click', async () => {
+      await refreshEngineAndLsStatus();
+      await loadQuotaSummary();
+      await loadAssistantModelsToUI(currentConfig, true);
+    });
+    document.getElementById('btn-ag-modal-recheck')?.addEventListener('click', recheckAntigravityInstallation);
+    document.getElementById('btn-ag-modal-close')?.addEventListener('click', closeAntigravityRequiredModal);
+    document.getElementById('btn-ag-modal-later')?.addEventListener('click', closeAntigravityRequiredModal);
+    document.getElementById('engine-status-badge')?.addEventListener('click', () => {
+      if (!isAntigravityInstalled) openAntigravityRequiredModal();
+    });
+
+    function clearQuotaAndModelsForSignedOutUI() {
+      latestQuotaData = null;
+      rawUserEmail = '';
+      updateEmailDisplay();
+      const quickPlan = document.getElementById('quick-quota-plan');
+      const quickPct = document.getElementById('quick-quota-pct');
+      const quickReset = document.getElementById('quick-quota-reset');
+      if (quickPlan) quickPlan.textContent = 'SIGNED OUT';
+      if (quickPct) quickPct.textContent = 'Sign in required';
+      if (quickReset) quickReset.textContent = 'Locked';
+
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setTxt('quota-user-name', 'Not Signed In');
+      setTxt('quota-plan-badge', 'SIGNED OUT');
+      setTxt('quota-weekly-pct', '--%');
+      setTxt('quota-weekly-reset', 'Sign in required');
+      setTxt('quota-weekly-badge', 'SIGNED OUT');
+      setTxt('quota-weekly-desc', 'Sign in inside Google Antigravity to view live quota and use AI models.');
+      setTxt('quota-5h-pct', '--%');
+      setTxt('quota-5h-reset', 'Sign in required');
+      setTxt('quota-5h-badge', 'SIGNED OUT');
+      setTxt('quota-5h-desc', 'No active Antigravity session detected.');
+      setTxt('quota-3p-weekly-pct', '--%');
+      setTxt('quota-3p-weekly-reset', 'Unavailable');
+      setTxt('quota-3p-5h-pct', '--%');
+      setTxt('quota-3p-5h-reset', 'Unavailable');
+      setTxt('quota-credits-prompt', '--');
+      setTxt('quota-credits-flow', '--');
+      setTxt('quota-tier-info', 'SIGNED OUT');
+      ['bar-quota-weekly', 'bar-quota-5h', 'bar-quota-3p-weekly', 'bar-quota-3p-5h'].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) b.style.width = '0%';
+      });
+
+      const flowModelSelect = document.getElementById('cfg-ai-model');
+      const asstModelSelect = document.getElementById('cfg-asst-model');
+      [flowModelSelect, asstModelSelect].forEach(sel => {
+        if (!sel) return;
+        sel.innerHTML = '';
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'Sign in to Antigravity to load AI models';
+        sel.appendChild(opt);
+      });
+      liveModelsCatalogLoaded = false;
+    }
+
     async function refreshEngineAndLsStatus() {
       const dotEl = document.getElementById('engine-status-dot');
       const textEl = document.getElementById('engine-status-text');
+      const badgeEl = document.getElementById('engine-status-badge');
       const lsBadge = document.getElementById('ls-status-badge');
+      const authBanner = document.getElementById('antigravity-auth-banner');
       if (!window.api || !window.api.getDaemonStatus) return;
 
       try {
         const res = await window.api.getDaemonStatus();
         const online = Boolean(res && res.online);
+        const agInstalled = (res && typeof res.antigravity_installed === 'boolean') ? res.antigravity_installed : true;
+        const agLoggedOut = Boolean(agInstalled && res && res.antigravity_logged_out);
+        const liveEmail = String((res && res.antigravity_email) || '').trim();
+        const wasLoggedOut = isAntigravityLoggedOut;
+        const accountChanged = Boolean(liveEmail && lastKnownAuthEmail && liveEmail.toLowerCase() !== lastKnownAuthEmail.toLowerCase());
+
+        isAntigravityLoggedOut = agLoggedOut;
+        applyAntigravityInstallStateToUI(agInstalled, res && res.antigravity_download_url);
+
+        if (authBanner) {
+          authBanner.classList.toggle('hidden', !(agInstalled && agLoggedOut));
+        }
+
+        if (agLoggedOut) {
+          lastKnownAuthEmail = '';
+          clearQuotaAndModelsForSignedOutUI();
+        } else if (liveEmail) {
+          const signedBackIn = wasLoggedOut;
+          lastKnownAuthEmail = liveEmail;
+          if (signedBackIn || accountChanged) {
+            liveModelsCatalogLoaded = false;
+            loadQuotaSummary();
+            loadAssistantModelsToUI(currentConfig, true);
+          }
+        }
+
+        if (badgeEl) {
+          badgeEl.classList.toggle('cursor-pointer', !agInstalled);
+          badgeEl.title = !agInstalled
+            ? 'Google Antigravity Required — Click to install from antigravity.google/download'
+            : (agLoggedOut ? 'Sign in to Google Antigravity required' : 'Background Daemon Status');
+        }
         if (dotEl && textEl) {
-          if (online) {
+          if (!agInstalled) {
+            dotEl.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+            textEl.textContent = 'Antigravity Required';
+          } else if (agLoggedOut) {
+            dotEl.className = 'w-2 h-2 rounded-full bg-amber-400';
+            textEl.textContent = 'Sign in Required';
+          } else if (online) {
             dotEl.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]';
             textEl.textContent = res.recording ? 'Listening...' : 'Engine Active';
           } else {
@@ -3618,7 +4371,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           }
         }
         if (lsBadge) {
-          if (online && res.ls_connected) {
+          if (!agInstalled) {
+            lsBadge.className = 'text-[9px] font-mono text-rose-400 bg-rose-500/10 border border-rose-500/25 px-2 py-0.5 rounded-full';
+            lsBadge.textContent = 'ANTIGRAVITY NOT INSTALLED';
+          } else if (agLoggedOut) {
+            lsBadge.className = 'text-[9px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 rounded-full';
+            lsBadge.textContent = 'ANTIGRAVITY SIGNED OUT';
+          } else if (online && res.ls_connected) {
             lsBadge.className = 'text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full';
             lsBadge.textContent = res.ls_port ? `127.0.0.1:${res.ls_port} • ONLINE` : 'CONNECTED • ONLINE';
           } else if (online) {
@@ -3629,15 +4388,33 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             lsBadge.textContent = 'DAEMON OFFLINE';
           }
         }
+        if (agInstalled && !agLoggedOut && online && res.ls_connected && !liveModelsCatalogLoaded) {
+          loadAssistantModelsToUI(currentConfig, true);
+        }
       } catch (_) {}
     }
 
     // Search filter
     const searchInput = document.getElementById('search-input');
+    const btnClearSearch = document.getElementById('btn-clear-search');
     if (searchInput) {
+      const syncClearSearch = () => {
+        if (btnClearSearch) {
+          btnClearSearch.classList.toggle('hidden', !searchInput.value.trim());
+        }
+      };
       searchInput.addEventListener('input', () => {
+        syncClearSearch();
         renderFilteredDictations();
       });
+      if (btnClearSearch) {
+        btnClearSearch.addEventListener('click', () => {
+          searchInput.value = '';
+          syncClearSearch();
+          renderFilteredDictations();
+          searchInput.focus();
+        });
+      }
     }
 
     // Clear History
@@ -3682,19 +4459,29 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           const userCacheRes = await window.api.getUserCache();
           if (userCacheRes && userCacheRes.success && userCacheRes.data) {
             const cachedUser = userCacheRes.data;
+            const cEmail = (cachedUser.email || cachedUser.user_email || '').trim();
+            const cName = (cachedUser.name || cachedUser.user_name || '').trim();
+            const validCachedAuth = Boolean(!isAntigravityLoggedOut && !cachedUser.signed_out && (cEmail || cName));
             const greetingEl = document.getElementById('user-greeting');
             if (greetingEl) {
               const customName = (currentConfig && currentConfig.user_name) ? currentConfig.user_name.trim() : '';
               greetingEl.textContent = customName ? `Welcome back, ${customName}` : 'Welcome back';
             }
             const badgeEl = document.getElementById('quick-quota-plan');
-            if (badgeEl) {
-              const plan = (cachedUser.planBadge || cachedUser.planName || '').toUpperCase();
-              badgeEl.textContent = plan || 'ACCOUNT';
-            }
             const pctEl = document.getElementById('quick-quota-pct');
-            if (pctEl && cachedUser.weekly_percent !== undefined) {
-              pctEl.textContent = `${Math.round(cachedUser.weekly_percent)}% Remaining`;
+            const resetEl = document.getElementById('quick-quota-reset');
+            if (validCachedAuth) {
+              if (badgeEl) {
+                const plan = (cachedUser.planBadge || cachedUser.planName || '').toUpperCase();
+                badgeEl.textContent = plan || 'ACCOUNT';
+              }
+              if (pctEl && cachedUser.weekly_percent !== undefined) {
+                pctEl.textContent = `${Math.round(cachedUser.weekly_percent)}% Remaining`;
+              }
+            } else {
+              if (badgeEl) badgeEl.textContent = isAntigravityLoggedOut ? 'SIGNED OUT' : 'ACCOUNT';
+              if (pctEl) pctEl.textContent = isAntigravityLoggedOut ? 'Sign in required' : 'Checking...';
+              if (resetEl) resetEl.textContent = isAntigravityLoggedOut ? 'Locked' : '--';
             }
           }
         } catch (_) {}
@@ -3869,7 +4656,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const activeHotkey = (currentConfig.toggle_hotkey || currentConfig.push_to_talk_hotkey || 'windows+alt').toUpperCase();
         container.innerHTML = `
           <div class="text-center py-16 text-slate-500 space-y-2">
-            <div class="text-2xl">🎙️</div>
+            <div class="w-10 h-10 mx-auto mb-2 rounded-full bg-slate-800/70 border border-slate-700/60 flex items-center justify-center text-slate-400">${typeof uiIcon === 'function' ? uiIcon('mic', 'w-5 h-5') : ''}</div>
             <div class="text-xs font-medium">No activity found</div>
             <div class="text-[11px] text-slate-600">Press [${escapeHtml(activeHotkey)}] anywhere on your PC to dictate.</div>
           </div>
@@ -3882,14 +4669,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const isPlaying = currentPlayingId === item.id;
         const appLabel = (item.app_name || '').replace('.exe', '');
         const isAiLane = item.session_type === 'ai';
+        const _icon = (n, c) => (typeof uiIcon === 'function' ? uiIcon(n, c) : '');
 
         return `
-          <div class="group relative rounded-xl hover:bg-[#16171f] transition px-4 py-3.5 border-b border-[#181a23] flex items-start space-x-4">
+          <div class="group relative rounded-xl bg-[#14151b]/65 hover:bg-[#171922] border border-[#1d202b] hover:border-[#2a2e3d] transition px-4 py-3.5 flex items-start space-x-4 shadow-sm" style="box-shadow: inset 3px 0 0 ${isAiLane ? 'rgba(168, 85, 247, 0.55)' : 'rgba(16, 185, 129, 0.45)'};">
             
             <!-- Left: Time, Lane & App Badge -->
             <div class="w-24 shrink-0 pt-0.5 flex flex-col space-y-1 select-none">
               <span class="text-xs text-slate-400 font-mono font-medium">${escapeHtml(timeDisplay)}</span>
-              ${isAiLane ? `<span class="text-[9px] text-purple-300 font-mono font-semibold w-fit bg-purple-500/15 px-1.5 py-0.5 rounded border border-purple-500/30">✦ AI</span>` : ''}
+              ${isAiLane ? `<span class="text-[9px] text-purple-300 font-mono font-semibold w-fit bg-purple-500/15 px-1.5 py-0.5 rounded border border-purple-500/30 inline-flex items-center gap-1">${_icon('sparkles', 'w-2.5 h-2.5')}<span>AI</span></span>` : ''}
               ${appLabel ? `<span class="text-[10px] text-slate-500 font-mono truncate max-w-[88px] bg-[#181a24] px-1.5 py-0.5 rounded border border-[#242735]" title="${escapeHtml(item.app_name)}">${escapeHtml(appLabel)}</span>` : ''}
             </div>
 
@@ -3901,9 +4689,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
               
               <!-- Metrics: duration & words -->
               <div class="flex items-center space-x-3 mt-1.5 text-[10px] text-slate-500 font-mono">
-                ${item.duration_seconds ? `<span>⏱ ${parseFloat(item.duration_seconds).toFixed(1)}s</span>` : ''}
-                ${item.word_count ? `<span>📝 ${item.word_count} words</span>` : ''}
-                ${item.wpm ? `<span>⚡ ${item.wpm} WPM</span>` : ''}
+                ${item.duration_seconds ? `<span class="inline-flex items-center gap-1">${_icon('timer', 'w-3 h-3 text-slate-500')}<span>${parseFloat(item.duration_seconds).toFixed(1)}s</span></span>` : ''}
+                ${item.word_count ? `<span class="inline-flex items-center gap-1">${_icon('file-text', 'w-3 h-3 text-slate-500')}<span>${item.word_count} words</span></span>` : ''}
+                ${item.wpm ? `<span class="inline-flex items-center gap-1">${_icon('zap', 'w-3 h-3 text-amber-400')}<span>${item.wpm} WPM</span></span>` : ''}
               </div>
 
               <!-- Inline Audio Player Indicator if active -->
@@ -3920,44 +4708,30 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             </div>
 
             <!-- Right: Direct Functional Actions -->
-            <div class="shrink-0 flex items-center space-x-1 opacity-70 group-hover:opacity-100 transition">
+            <div class="shrink-0 flex items-center space-x-1 opacity-65 group-hover:opacity-100 transition">
               <!-- 1. Play Audio -->
-              <button onclick="playDictationAudio(${item.id})" class="p-1.5 text-slate-400 hover:text-white hover:bg-[#20222e] rounded-lg transition" title="Play Recording">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                </svg>
+              <button onclick="playDictationAudio(${item.id})" class="p-1.5 text-slate-400 hover:text-white hover:bg-[#20222e] rounded-lg transition cursor-pointer inline-flex items-center justify-center" title="Play Recording">
+                ${_icon(isPlaying ? 'pause' : 'play', 'w-3.5 h-3.5')}
               </button>
 
               <!-- 2. Copy Text -->
-              <button onclick="copyDictationText(${item.id}, this)" class="p-1.5 text-slate-400 hover:text-white hover:bg-[#20222e] rounded-lg transition" title="Copy to Clipboard">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                </svg>
+              <button onclick="copyDictationText(${item.id}, this)" class="p-1.5 text-slate-400 hover:text-white hover:bg-[#20222e] rounded-lg transition cursor-pointer inline-flex items-center justify-center" title="Copy to Clipboard">
+                ${_icon('copy', 'w-3.5 h-3.5')}
               </button>
 
               <!-- 3. Retry Transcription -->
-              <button id="btn-retry-${item.id}" onclick="retryDictation(${item.id})" class="p-1.5 text-slate-400 hover:text-emerald-400 hover:bg-[#20222e] rounded-lg transition" title="Re-transcribe Audio">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                  <polyline points="23 4 23 10 17 10"></polyline>
-                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-                </svg>
+              <button id="btn-retry-${item.id}" onclick="retryDictation(${item.id})" class="p-1.5 text-slate-400 hover:text-emerald-400 hover:bg-[#20222e] rounded-lg transition cursor-pointer inline-flex items-center justify-center" title="Re-transcribe Audio">
+                ${_icon('refresh', 'w-3.5 h-3.5')}
               </button>
 
               <!-- 4. Export WAV -->
-              <button onclick="extractDictationAudio(${item.id})" class="p-1.5 text-slate-400 hover:text-white hover:bg-[#20222e] rounded-lg transition" title="Export WAV Audio">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                  <polyline points="7 10 12 15 17 10"></polyline>
-                  <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
+              <button onclick="extractDictationAudio(${item.id})" class="p-1.5 text-slate-400 hover:text-white hover:bg-[#20222e] rounded-lg transition cursor-pointer inline-flex items-center justify-center" title="Export WAV Audio">
+                ${_icon('download', 'w-3.5 h-3.5')}
               </button>
 
               <!-- 5. Delete -->
-              <button onclick="deleteDictationItem(${item.id})" class="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition" title="Delete Recording">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                  <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                </svg>
+              <button onclick="deleteDictationItem(${item.id})" class="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer inline-flex items-center justify-center" title="Delete Recording">
+                ${_icon('trash', 'w-3.5 h-3.5')}
               </button>
             </div>
 
@@ -4006,7 +4780,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       await navigator.clipboard.writeText(target.text);
       
       const origHtml = btnElem.innerHTML;
-      btnElem.innerHTML = `<span class="text-[10px] text-emerald-400 font-bold">✓</span>`;
+      btnElem.innerHTML = `<span class="text-emerald-400 inline-flex items-center">${typeof uiIcon === 'function' ? uiIcon('check', 'w-3 h-3') : ''}</span>`;
       setTimeout(() => {
         btnElem.innerHTML = origHtml;
       }, 1200);
@@ -4272,9 +5046,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     function renderQuotaUI() {
       if (!latestQuotaData || !latestQuotaData.success) return;
       const q = latestQuotaData;
+      if (q.loggedOut || q.authenticated === false) {
+        clearQuotaAndModelsForSignedOutUI();
+        return;
+      }
       const user = q.user || {};
       const gemini = q.gemini || {};
       const thirdParty = q.thirdParty || {};
+      if (user.email) {
+        lastKnownAuthEmail = String(user.email).trim();
+      }
 
       // 1. Quick pill in Dictations view header
       const quickPlan = document.getElementById('quick-quota-plan');
@@ -4340,22 +5121,23 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (fiveHDescEl) fiveHDescEl.textContent = gemini.fiveHourDescription || `Cycle refreshes ${gemini.fiveHourResetHuman || 'soon'}`;
       if (bar5h) bar5h.style.width = `${Math.min(100, Math.max(0, fiveHPct))}%`;
 
-      // 3. Claude & GPT Models Quota
+      // 3. Third-Party Models Quota (show plan-gated state if absent from Antigravity tier)
+      const hasThirdParty = Boolean(q.rawGroups && q.rawGroups.thirdParty);
       const tpWeeklyPctEl = document.getElementById('quota-3p-weekly-pct');
       const tpWeeklyResetEl = document.getElementById('quota-3p-weekly-reset');
       const barTpWeekly = document.getElementById('bar-quota-3p-weekly');
       const tpWeeklyPct = thirdParty.weeklyPercentRemaining !== undefined ? thirdParty.weeklyPercentRemaining : 100;
-      if (tpWeeklyPctEl) tpWeeklyPctEl.textContent = `${tpWeeklyPct}%`;
-      if (tpWeeklyResetEl) tpWeeklyResetEl.textContent = thirdParty.weeklyResetHuman || 'Soon';
-      if (barTpWeekly) barTpWeekly.style.width = `${Math.min(100, Math.max(0, tpWeeklyPct))}%`;
+      if (tpWeeklyPctEl) tpWeeklyPctEl.textContent = hasThirdParty ? `${tpWeeklyPct}%` : 'N/A';
+      if (tpWeeklyResetEl) tpWeeklyResetEl.textContent = hasThirdParty ? (thirdParty.weeklyResetHuman || 'Active') : 'Paid / Unavailable';
+      if (barTpWeekly) barTpWeekly.style.width = hasThirdParty ? `${Math.min(100, Math.max(0, tpWeeklyPct))}%` : '0%';
 
       const tp5hPctEl = document.getElementById('quota-3p-5h-pct');
       const tp5hResetEl = document.getElementById('quota-3p-5h-reset');
       const barTp5h = document.getElementById('bar-quota-3p-5h');
       const tp5hPct = thirdParty.fiveHourPercentRemaining !== undefined ? thirdParty.fiveHourPercentRemaining : 100;
-      if (tp5hPctEl) tp5hPctEl.textContent = `${tp5hPct}%`;
-      if (tp5hResetEl) tp5hResetEl.textContent = thirdParty.fiveHourResetHuman || 'Soon';
-      if (barTp5h) barTp5h.style.width = `${Math.min(100, Math.max(0, tp5hPct))}%`;
+      if (tp5hPctEl) tp5hPctEl.textContent = hasThirdParty ? `${tp5hPct}%` : 'N/A';
+      if (tp5hResetEl) tp5hResetEl.textContent = hasThirdParty ? (thirdParty.fiveHourResetHuman || 'Active') : 'Paid / Unavailable';
+      if (barTp5h) barTp5h.style.width = hasThirdParty ? `${Math.min(100, Math.max(0, tp5hPct))}%` : '0%';
 
       // 4. Credits & Tier Info
       const promptCreditsEl = document.getElementById('quota-credits-prompt');
@@ -4490,7 +5272,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         return;
       }
       try {
-        const res = await window.api.getAudioInputDevices();
+        const res = await window.api.getAudioInputDevices({ refresh: Boolean(forceRefresh) });
         if (res && res.success && Array.isArray(res.devices)) {
           lastLoadedMicsTime = now;
           const curVal = selectedMic || sel.value || '';
@@ -4898,6 +5680,22 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
     document.getElementById('btn-open-data-folder')?.addEventListener('click', () => window.api?.openDataFolder());
     document.getElementById('btn-open-logs')?.addEventListener('click', () => window.api?.openLogsFolder());
+    document.getElementById('btn-cleanup-vault')?.addEventListener('click', async () => {
+      const daysVal = parseInt(document.getElementById('cfg-audio-retention-days')?.value || '0', 10);
+      showMaintenanceMessage('Running audio vault cleanup & SQLite WAL compaction...');
+      const res = await window.api?.cleanupAudioVault?.({
+        max_age_days: Number.isFinite(daysVal) ? daysVal : 0,
+        vacuum: true,
+      });
+      if (res && res.success) {
+        const freedMb = ((Number(res.freed_bytes || 0)) / (1024 * 1024)).toFixed(2);
+        showMaintenanceMessage(
+          `Vault compacted: ${res.deleted_orphans || 0} orphan(s) & ${res.expired_files || 0} expired audio file(s) removed (${freedMb} MB freed).`
+        );
+      } else {
+        showMaintenanceMessage(`Vault cleanup notice: ${res?.error || 'Completed with warnings'}`, true);
+      }
+    });
     document.getElementById('btn-export-backup')?.addEventListener('click', async () => {
       const res = await window.api?.exportSettingsBundle();
       if (res && res.success) {
@@ -4933,6 +5731,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     });
 
     // Initialize
+    if (typeof hydrateIcons === 'function') hydrateIcons(document);
     initAppVersionAndUpdater();
     loadData();
   </script>

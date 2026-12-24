@@ -1,5 +1,6 @@
 import asyncio
 import base64
+from collections import OrderedDict
 import hashlib
 import os
 import json
@@ -83,9 +84,58 @@ EDGE_VOICES = [
     }
 ]
 
-# In-memory LRU cache for audio snippets
-_AUDIO_CACHE = {}
+# In-memory LRU cache for audio snippets + persistent background asyncio loop thread
+_AUDIO_CACHE = OrderedDict()
 _CACHE_LOCK = threading.Lock()
+_MAX_TTS_CACHE_ITEMS = 120
+_MAX_TTS_CACHE_CHARS = 650
+
+_TTS_LOOP_LOCK = threading.Lock()
+_TTS_LOOP = None
+_TTS_LOOP_THREAD = None
+
+
+def _get_tts_event_loop() -> asyncio.AbstractEventLoop:
+    """Returns a single persistent background asyncio event loop thread for Edge TTS synthesis."""
+    global _TTS_LOOP, _TTS_LOOP_THREAD
+    with _TTS_LOOP_LOCK:
+        if _TTS_LOOP is not None and _TTS_LOOP.is_running():
+            return _TTS_LOOP
+        ready = threading.Event()
+        holder = {}
+
+        def _loop_runner():
+            if os.name == "nt":
+                try:
+                    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+                except Exception:
+                    pass
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            holder["loop"] = loop
+            ready.set()
+            try:
+                loop.run_forever()
+            finally:
+                try:
+                    loop.close()
+                except Exception:
+                    pass
+
+        t = threading.Thread(target=_loop_runner, daemon=True, name="EdgeTTSLoop")
+        t.start()
+        ready.wait(timeout=3.0)
+        _TTS_LOOP = holder.get("loop")
+        _TTS_LOOP_THREAD = t
+        return _TTS_LOOP
+
+
+def _run_tts_coro(coro, timeout: float = 35.0):
+    loop = _get_tts_event_loop()
+    if loop is not None and loop.is_running():
+        fut = asyncio.run_coroutine_threadsafe(coro, loop)
+        return fut.result(timeout=timeout)
+    return asyncio.run(coro)
 
 def normalize_rate(rate: str) -> str:
     """Normalizes user-supplied TTS rate strings (e.g. '100', '+100', '-20%') to valid Edge TTS '[+-]N%' format."""
@@ -162,6 +212,8 @@ def synthesize_text(
     cache_key = f"{norm_voice}_{norm_rate}_{pitch}_{text_hash}"
     with _CACHE_LOCK:
         cached_entry = _AUDIO_CACHE.get(cache_key)
+        if cached_entry is not None:
+            _AUDIO_CACHE.move_to_end(cache_key)
     if cached_entry is not None:
         if isinstance(cached_entry, dict):
             return {
@@ -193,7 +245,7 @@ def synthesize_text(
         if not spoken_text or not re.search(r"[^\W_]", spoken_text, re.UNICODE):
             return {"success": False, "error": "No speakable words in text"}
 
-        raw_mp3, used_voice = asyncio.run(
+        raw_mp3, used_voice = _run_tts_coro(
             _synthesize_with_retries_async(
                 spoken_text,
                 voice=norm_voice,
@@ -209,17 +261,17 @@ def synthesize_text(
         b64 = base64.b64encode(raw_mp3).decode("ascii")
         data_url = f"data:audio/mp3;base64,{b64}"
 
-        if len(clean_text) < 250:
+        if len(clean_text) <= _MAX_TTS_CACHE_CHARS:
             with _CACHE_LOCK:
-                if len(_AUDIO_CACHE) >= 60:
-                    oldest_key = next(iter(_AUDIO_CACHE))
-                    _AUDIO_CACHE.pop(oldest_key, None)
+                while len(_AUDIO_CACHE) >= _MAX_TTS_CACHE_ITEMS:
+                    _AUDIO_CACHE.popitem(last=False)
                 _AUDIO_CACHE[cache_key] = {
                     "voice": used_voice,
                     "data_url": data_url,
                     "audio_b64": b64,
                     "format": "audio/mp3"
                 }
+                _AUDIO_CACHE.move_to_end(cache_key)
 
         return {
             "success": True,

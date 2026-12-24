@@ -27,8 +27,10 @@ contextBridge.exposeInMainWorld('api', {
   // Quota & User Allowance Summary
   getQuotaSummary: () => ipcRenderer.invoke('get-quota-summary'),
   getUserCache: () => ipcRenderer.invoke('get-user-cache'),
-  getAvailableModels: () => ipcRenderer.invoke('get-available-models'),
+  getAvailableModels: (opts) => ipcRenderer.invoke('get-available-models', opts),
   getDaemonStatus: () => ipcRenderer.invoke('get-daemon-status'),
+  getAntigravityStatus: (opts) => ipcRenderer.invoke('get-antigravity-status', opts),
+  openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url),
 
   // Speech Macros & Snippets Engine
   getMacros: () => ipcRenderer.invoke('get-macros'),
@@ -43,10 +45,20 @@ contextBridge.exposeInMainWorld('api', {
   openDashboard: (opts) => ipcRenderer.invoke('open-dashboard', opts),
   resizeAssistant: (size) => ipcRenderer.invoke('resize-assistant', size),
   getAssistantBounds: () => ipcRenderer.invoke('get-assistant-bounds'),
+  setAssistantAppearance: (cfg) => ipcRenderer.invoke('set-assistant-appearance', cfg),
+  previewPill: (opts) => ipcRenderer.invoke('preview-pill', opts),
   refinePrompt: (params) => ipcRenderer.invoke('refine-prompt', params),
   webSearch: (query) => ipcRenderer.invoke('web-search', query),
   triggerDictation: (params) => ipcRenderer.invoke('trigger-dictation', params),
   queryAssistant: (params) => ipcRenderer.invoke('query-assistant', params),
+  resolveAssistantApproval: (params) => ipcRenderer.invoke('resolve-assistant-approval', params),
+  getAssistantConversations: (params) => ipcRenderer.invoke('get-assistant-conversations', params),
+  getAssistantConversation: (params) => ipcRenderer.invoke('get-assistant-conversation', params),
+  renameAssistantConversation: (params) => ipcRenderer.invoke('rename-assistant-conversation', params),
+  pinAssistantConversation: (params) => ipcRenderer.invoke('pin-assistant-conversation', params),
+  deleteAssistantConversation: (params) => ipcRenderer.invoke('delete-assistant-conversation', params),
+  clearAssistantConversations: () => ipcRenderer.invoke('clear-assistant-conversations'),
+  pickAssistantImage: () => ipcRenderer.invoke('pick-assistant-image'),
   executeSystemCommand: (command) => ipcRenderer.invoke('execute-system-command', command),
   captureScreenshot: () => ipcRenderer.invoke('capture-screenshot'),
   readClipboardImage: () => ipcRenderer.invoke('read-clipboard-image'),
@@ -66,7 +78,8 @@ contextBridge.exposeInMainWorld('api', {
   installUpdate: (opts) => ipcRenderer.invoke('install-update', opts),
   skipUpdateVersion: (ver) => ipcRenderer.invoke('skip-update-version', ver),
   openUpdateCenter: () => ipcRenderer.invoke('open-update-center'),
-  getAudioInputDevices: () => ipcRenderer.invoke('get-audio-input-devices'),
+  getAudioInputDevices: (opts) => ipcRenderer.invoke('get-audio-input-devices', opts),
+  cleanupAudioVault: (opts) => ipcRenderer.invoke('cleanup-audio-vault', opts),
   openDataFolder: () => ipcRenderer.invoke('open-data-folder'),
   openLogsFolder: () => ipcRenderer.invoke('open-logs-folder'),
   exportSettingsBundle: () => ipcRenderer.invoke('export-settings-bundle'),
@@ -76,7 +89,17 @@ contextBridge.exposeInMainWorld('api', {
   // Event Listeners
   onAssistantVoiceQuery: (callback) => ipcRenderer.on('assistant-voice-query', (_, text) => callback(text)),
   onAssistantVoiceState: (callback) => ipcRenderer.on('assistant-voice-state', (_, state) => callback(state)),
+  onAssistantVoiceLevel: (callback) => {
+    const fn = (_, evt) => callback(evt);
+    ipcRenderer.on('assistant-voice-level', fn);
+    return () => ipcRenderer.removeListener('assistant-voice-level', fn);
+  },
   onAssistantFocusPrompt: (callback) => ipcRenderer.on('assistant-focus-prompt', (_, data) => callback(data)),
+  onAssistantStreamEvent: (callback) => {
+    const fn = (_, evt) => callback(evt);
+    ipcRenderer.on('assistant-stream-event', fn);
+    return () => ipcRenderer.removeListener('assistant-stream-event', fn);
+  },
   onConfigUpdated: (callback) => ipcRenderer.on('config-updated', (_, cfg) => callback(cfg)),
   onUpdateStatus: (callback) => ipcRenderer.on('update-status', (_, state) => callback(state)),
   onOpenUpdateView: (callback) => ipcRenderer.on('open-update-view', (_, state) => callback(state)),

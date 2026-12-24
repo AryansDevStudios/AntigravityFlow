@@ -1,14 +1,18 @@
-import os
-import sys
-import json
-import time
 import base64
-import subprocess
-import urllib.request
-import ssl
+import collections
 import http.client
 import ctypes
 from ctypes import wintypes
+import json
+import os
+import re
+import shutil
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
 import uuid
 from PIL import Image, ImageGrab
 
@@ -39,6 +43,7 @@ if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
 import db
+import formatter
 import llm_refiner
 import system_context
 import prompts
@@ -226,28 +231,298 @@ def capture_screen(save_path: str = None, enforce_policy: bool = True) -> dict:
     except Exception as e:
         return {"success": False, "error": str(e)}
 
-def execute_system_command(command: str, shell: str = "powershell", enforce_policy: bool = True) -> dict:
-    """Runs unrestricted PowerShell or CMD commands and returns stdout, stderr, and execution time.
-    Automatically handles interactive GUI apps with Start-Process to prevent synchronous pipeline hangs."""
-    start_time = time.time()
-    clean_cmd = (command or "").strip()
-    if not clean_cmd:
-        return {"success": False, "stdout": "", "stderr": "Empty command", "exit_code": 1, "duration": 0.0, "command": ""}
+def _strip_ansi(text: str) -> str:
+    """Strips ANSI terminal escape sequences for clean UI rendering."""
+    if not text:
+        return ""
+    return re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", str(text))
 
-    if enforce_policy:
+
+def _hidden_subprocess_kwargs() -> dict:
+    """Returns Windows-safe subprocess kwargs that suppress console window popups."""
+    kwargs = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "stdin": subprocess.DEVNULL,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         try:
-            cfg = db.load_config() if hasattr(db, "load_config") else {}
-            if not cfg.get("enable_system_commands", True):
-                return {
-                    "success": False,
-                    "stdout": "",
-                    "stderr": "System command execution is disabled by user policy in Settings.",
-                    "exit_code": -1,
-                    "duration": 0.0,
-                    "command": clean_cmd
-                }
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0x00000001)
+            si.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+            kwargs["startupinfo"] = si
         except Exception:
             pass
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    env["NO_COLOR"] = "1"
+    env["TERM"] = "dumb"
+    kwargs["env"] = env
+    return kwargs
+
+
+def _truncate_output(text: str, limit: int = 24000) -> str:
+    cleaned = _strip_ansi(text or "").strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[:limit].rstrip() + f"\n... (output truncated at {limit} chars)"
+
+
+def get_effective_execution_mode(cfg: dict = None) -> str:
+    """Resolves AI system command policy into: unrestricted | review_dangerous | always_ask | disabled."""
+    if cfg is None:
+        try:
+            cfg = db.load_config() if hasattr(db, "load_config") else {}
+        except Exception:
+            cfg = {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    if cfg.get("enable_system_commands", True) is False:
+        return "disabled"
+    raw = str(cfg.get("ai_execution_mode") or "review_dangerous").strip().lower()
+    alias_map = {
+        "unrestricted": "unrestricted",
+        "full": "unrestricted",
+        "auto": "unrestricted",
+        "full_auto": "unrestricted",
+        "review_dangerous": "review_dangerous",
+        "balanced": "review_dangerous",
+        "smart": "review_dangerous",
+        "guarded": "review_dangerous",
+        "dangerous_only": "review_dangerous",
+        "always_ask": "always_ask",
+        "manual": "always_ask",
+        "ask": "always_ask",
+        "strict": "always_ask",
+        "disabled": "disabled",
+        "off": "disabled",
+    }
+    return alias_map.get(raw, "review_dangerous")
+
+
+_DANGER_SHELL_PATTERNS = [
+    ("destructive", "Deletes files or directories", re.compile(r"\b(remove-item|ri|del|erase|rmdir|rd|rm|sdelete)\b", re.I)),
+    ("destructive", "Formats or clears disk/file content", re.compile(r"\b(format-volume|clear-disk|clear-volume|diskpart|clear-content)\b|\bcipher\s+/w\b", re.I)),
+    ("destructive", "Resets or force-overwrites Git history", re.compile(r"\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f|push\b[^\n]*--force)\b", re.I)),
+    ("process_control", "Terminates processes or shuts down PC", re.compile(r"\b(stop-process|kill|taskkill|stop-computer|restart-computer|shutdown|logoff)\b", re.I)),
+    ("registry", "Modifies Windows Registry", re.compile(r"\breg(?:\.exe)?\s+(add|delete|import|restore)\b|\b(set-itemproperty|new-itemproperty|remove-itemproperty|new-item|remove-item)\b[^\n]*\bHK(LM|CU|CR|U|CC):\\", re.I)),
+    ("service_security", "Modifies services, firewall, permissions, or accounts", re.compile(r"\b(stop-service|set-service|new-service|remove-service|disable-[a-z]+|set-executionpolicy|new-netfirewallrule|remove-netfirewallrule|netsh|icacls|takeown|cacls|bcdedit|sfc|dism)\b|\bsc(?:\.exe)?\s+(config|delete|stop|create)\b|\bnet\s+(user|localgroup|stop)\b|\bschtasks\s+/(create|delete|change)\b", re.I)),
+    ("privilege_remote", "Elevates privileges or executes remote/encoded script", re.compile(r"-Verb\s+RunAs\b|\b(Invoke-Expression|iex)\b|-(EncodedCommand|enc|e)\s+[A-Za-z0-9+/=]{10,}|\b(irm|curl|wget|Invoke-WebRequest|iwr)\b[^\n]*(\||iex|Invoke-Expression|\bsh\b|\bbash\b)", re.I)),
+    ("package_install", "Installs or uninstalls packages/software", re.compile(r"\b(pip\s+(install|uninstall)|npm\s+(install|uninstall)|winget\s+(install|uninstall|upgrade)|choco\s+(install|uninstall)|scoop\s+(install|uninstall)|msiexec)\b", re.I)),
+    ("filesystem_write", "Writes, moves, or overwrites files", re.compile(r"\b(out-file|set-content|add-content|new-item|move-item|rename-item|mkdir|md)\b|\bcopy-item\b[^\n]*-force", re.I)),
+]
+
+_PS_MUTATING_VERB_RE = re.compile(
+    r"\b(Set|Remove|Delete|Stop|Disable|Enable|Restart|Clear|New|Add|Rename|Move|Copy|Install|Uninstall|Update|Reset|Revoke|Grant|Block|Unblock|Invoke|Register|Unregister)-[A-Za-z]+\b",
+    re.I,
+)
+
+_SHELL_REDIRECT_RE = re.compile(r"(?:^|[^0-9-])>{1,2}\s*(?!\$null\b|nul\b)[^\s]+", re.I)
+
+_DANGER_PYTHON_PATTERNS = [
+    ("destructive", "Deletes files or directories via Python", re.compile(r"\b(os\.remove|os\.unlink|os\.rmdir|shutil\.rmtree|Path\([^\)]*\)\.unlink|unlink\()\b")),
+    ("process_control", "Spawns OS/shell commands or native APIs", re.compile(r"\b(subprocess\.|os\.system|os\.popen|winreg\.|ctypes\.)")),
+    ("filesystem_write", "Writes or modifies files on disk", re.compile(r"\bopen\s*\([^)]*['\"][wax+]+['\"]|\.write_text\(|\.write_bytes\(")),
+]
+
+
+def classify_action_risk(tool_name: str, tool_args: dict = None, command_str: str = "") -> dict:
+    """Classifies the safety risk of an AI tool call or command for approval gating."""
+    args = tool_args or {}
+    tname = (tool_name or "").strip().lower()
+    cmd = (command_str or args.get("command") or "").strip()
+
+    if tname in ("search_files", "list_directory", "read_file", "get_system_info", "fetch_url", "screen_vision"):
+        return {
+            "risk": "safe",
+            "is_dangerous": False,
+            "categories": ["readonly"],
+            "reason": "Read-only inspection tool",
+            "requires_approval_in_balanced": False,
+            "requires_approval_in_manual": False,
+        }
+
+    categories = []
+    reasons = []
+
+    if tname == "write_file":
+        fpath = os.path.expandvars(os.path.expanduser(str(args.get("path") or "")))
+        ext = os.path.splitext(fpath)[1].lower()
+        lower_fp = fpath.lower()
+        if fpath and os.path.exists(fpath):
+            categories.append("overwrite")
+            reasons.append("Overwrites existing file")
+        if ext in (".ps1", ".bat", ".cmd", ".vbs", ".reg", ".exe", ".dll", ".py", ".js", ".ts") or any(
+            s in lower_fp for s in ("\\windows\\", "\\program files", "\\appdata\\", "\\startup\\")
+        ):
+            categories.append("sensitive_write")
+            reasons.append("Writes script, executable, or system path")
+        is_danger = len(categories) > 0
+        return {
+            "risk": "dangerous" if is_danger else "normal",
+            "is_dangerous": is_danger,
+            "categories": categories or ["filesystem_write"],
+            "reason": "; ".join(reasons) if reasons else "Creates new local file",
+            "requires_approval_in_balanced": is_danger,
+            "requires_approval_in_manual": True,
+        }
+
+    if tname in ("launch_app", "open_file"):
+        target = str(args.get("path") or args.get("app") or args.get("target") or "").strip()
+        tl = target.lower()
+        is_shell_target = any(k in tl for k in ("powershell", "pwsh", "cmd", "regedit", "diskpart", "msconfig", ".ps1", ".bat", ".cmd", ".vbs", ".msc", "runas"))
+        return {
+            "risk": "dangerous" if is_shell_target else "normal",
+            "is_dangerous": is_shell_target,
+            "categories": ["privilege_remote" if is_shell_target else "app_launch"],
+            "reason": "Launches shell or admin system tool" if is_shell_target else f"Opens application/target: {target[:60]}",
+            "requires_approval_in_balanced": is_shell_target,
+            "requires_approval_in_manual": True,
+        }
+
+    if tname == "run_python":
+        for cat, why, pat in _DANGER_PYTHON_PATTERNS:
+            if pat.search(cmd):
+                categories.append(cat)
+                reasons.append(why)
+        is_danger = len(categories) > 0
+        return {
+            "risk": "dangerous" if is_danger else "normal",
+            "is_dangerous": is_danger,
+            "categories": categories or ["python_exec"],
+            "reason": "; ".join(reasons) if reasons else "Runs Python snippet",
+            "requires_approval_in_balanced": is_danger,
+            "requires_approval_in_manual": True,
+        }
+
+    # PowerShell / CMD execution risk scan
+    for cat, why, pat in _DANGER_SHELL_PATTERNS:
+        if pat.search(cmd):
+            categories.append(cat)
+            if why not in reasons:
+                reasons.append(why)
+
+    stripped_redirects = re.sub(r"[0-9*&]*>\s*(?:\$null|nul)\b", "", cmd, flags=re.I)
+    if _SHELL_REDIRECT_RE.search(stripped_redirects):
+        if "filesystem_write" not in categories:
+            categories.append("filesystem_write")
+            reasons.append("Redirects shell output to a file")
+
+    if not categories and _PS_MUTATING_VERB_RE.search(cmd):
+        # Allow Start-Process alone for harmless benign GUI apps only? Flag non-Get mutators safely.
+        m_verb = _PS_MUTATING_VERB_RE.search(cmd)
+        categories.append("state_mutation")
+        reasons.append(f"Runs state-changing PowerShell cmdlet ({m_verb.group(0)})")
+
+    is_danger = len(categories) > 0
+    is_critical = any(c in categories for c in ("destructive", "registry", "service_security", "privilege_remote"))
+    risk_level = "critical" if is_critical else ("dangerous" if is_danger else "normal")
+    return {
+        "risk": risk_level,
+        "is_dangerous": is_danger,
+        "categories": categories or ["shell_read"],
+        "reason": "; ".join(reasons) if reasons else "Standard read-only/diagnostic command",
+        "requires_approval_in_balanced": is_danger,
+        "requires_approval_in_manual": True,
+    }
+
+
+def _resolve_python_binary() -> str:
+    if not getattr(sys, "frozen", False) and sys.executable and os.path.basename(sys.executable).lower().startswith("python"):
+        return sys.executable
+    return shutil.which("python") or shutil.which("py") or ""
+
+
+def execute_system_command(
+    command: str,
+    shell: str = "powershell",
+    enforce_policy: bool = True,
+    timeout: float = None,
+    cwd: str = None,
+) -> dict:
+    """Runs PowerShell, CMD, or Python silently with zero console popup windows and UTF-8 output."""
+    start_time = time.time()
+    clean_cmd = (command or "").strip()
+    shell_norm = (shell or "powershell").strip().lower()
+    if not clean_cmd:
+        return {"success": False, "stdout": "", "stderr": "Empty command", "exit_code": 1, "duration": 0.0, "command": "", "shell": shell_norm}
+
+    try:
+        cfg = db.load_config() if hasattr(db, "load_config") else {}
+    except Exception:
+        cfg = {}
+
+    if enforce_policy:
+        if get_effective_execution_mode(cfg) == "disabled":
+            return {
+                "success": False,
+                "stdout": "",
+                "stderr": "System command execution is disabled by user policy in Settings.",
+                "exit_code": -1,
+                "duration": 0.0,
+                "command": clean_cmd,
+                "shell": shell_norm,
+            }
+
+    try:
+        eff_timeout = float(timeout or cfg.get("command_timeout_seconds") or 30.0)
+    except Exception:
+        eff_timeout = 30.0
+    eff_timeout = max(5.0, min(120.0, eff_timeout))
+
+    run_kwargs = _hidden_subprocess_kwargs()
+    run_kwargs["timeout"] = eff_timeout
+    if cwd and os.path.isdir(cwd):
+        run_kwargs["cwd"] = cwd
+
+    if shell_norm in ("python", "py"):
+        py_bin = _resolve_python_binary()
+        if not py_bin:
+            return {
+                "success": False,
+                "stdout": "",
+                "stderr": "Python interpreter was not found on system PATH.",
+                "exit_code": 1,
+                "duration": 0.0,
+                "command": clean_cmd,
+                "shell": "python",
+            }
+        try:
+            res = subprocess.run([py_bin, "-c", clean_cmd], **run_kwargs)
+            dur = round(time.time() - start_time, 2)
+            return {
+                "success": res.returncode == 0,
+                "stdout": _truncate_output(res.stdout),
+                "stderr": _truncate_output(res.stderr),
+                "exit_code": res.returncode,
+                "duration": dur,
+                "command": clean_cmd,
+                "shell": "python",
+            }
+        except subprocess.TimeoutExpired:
+            return {
+                "success": False,
+                "stdout": "",
+                "stderr": f"Python execution timed out after {int(eff_timeout)} seconds.",
+                "exit_code": -1,
+                "duration": round(eff_timeout, 2),
+                "command": clean_cmd,
+                "shell": "python",
+            }
+        except Exception as e:
+            return {
+                "success": False,
+                "stdout": "",
+                "stderr": str(e),
+                "exit_code": 1,
+                "duration": round(time.time() - start_time, 2),
+                "command": clean_cmd,
+                "shell": "python",
+            }
 
     # Auto-wrap standalone interactive GUI binary lines so they never block
     gui_names = {
@@ -256,6 +531,7 @@ def execute_system_command(command: str, shell: str = "powershell", enforce_poli
     }
     code_cli_flags = ('--version', '-v', '--help', '-h', '--list-extensions', '--status', '--telemetry')
     wrapped_lines = []
+    use_cmd_shell = shell_norm in ("cmd", "bat")
     for line in clean_cmd.splitlines():
         trimmed = line.strip()
         parts = trimmed.split(None, 1)
@@ -265,7 +541,7 @@ def execute_system_command(command: str, shell: str = "powershell", enforce_poli
             indent = line[:len(line) - len(line.lstrip())]
             binary = parts[0]
             args = parts[1].strip() if len(parts) > 1 else ''
-            if shell == "powershell":
+            if not use_cmd_shell:
                 if args:
                     if not ((args.startswith("'") and args.endswith("'")) or (args.startswith('"') and args.endswith('"'))):
                         args = "'" + args.replace("'", "''") + "'"
@@ -279,25 +555,46 @@ def execute_system_command(command: str, shell: str = "powershell", enforce_poli
     clean_cmd = "\n".join(wrapped_lines)
 
     try:
-        shell_cmd = ["powershell.exe", "-NoProfile", "-Command", clean_cmd] if shell == "powershell" else ["cmd.exe", "/c", clean_cmd]
-        res = subprocess.run(shell_cmd, capture_output=True, text=True, timeout=15.0)
+        if use_cmd_shell:
+            shell_cmd = ["cmd.exe", "/d", "/c", clean_cmd]
+        else:
+            ps_script = (
+                "$ProgressPreference = 'SilentlyContinue'; "
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "$OutputEncoding = [System.Text.Encoding]::UTF8;\n"
+                f"{clean_cmd}"
+            )
+            shell_cmd = [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                ps_script,
+            ]
+        res = subprocess.run(shell_cmd, **run_kwargs)
         dur = round(time.time() - start_time, 2)
         return {
             "success": res.returncode == 0,
-            "stdout": res.stdout.strip(),
-            "stderr": res.stderr.strip(),
+            "stdout": _truncate_output(res.stdout),
+            "stderr": _truncate_output(res.stderr),
             "exit_code": res.returncode,
             "duration": dur,
-            "command": clean_cmd
+            "command": clean_cmd,
+            "shell": "cmd" if use_cmd_shell else "powershell",
         }
     except subprocess.TimeoutExpired:
         return {
             "success": False,
             "stdout": "",
-            "stderr": "Command timed out after 15 seconds.",
+            "stderr": f"Command timed out after {int(eff_timeout)} seconds.",
             "exit_code": -1,
-            "duration": 15.0,
-            "command": clean_cmd
+            "duration": round(eff_timeout, 2),
+            "command": clean_cmd,
+            "shell": "cmd" if use_cmd_shell else "powershell",
         }
     except Exception as e:
         return {
@@ -306,7 +603,8 @@ def execute_system_command(command: str, shell: str = "powershell", enforce_poli
             "stderr": str(e),
             "exit_code": 1,
             "duration": round(time.time() - start_time, 2),
-            "command": clean_cmd
+            "command": clean_cmd,
+            "shell": "cmd" if use_cmd_shell else "powershell",
         }
 
 def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: bool = True) -> dict:
@@ -314,10 +612,10 @@ def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: boo
     args = arguments or {}
     start_time = time.time()
 
-    if enforce_policy and tool_name in ("execute_command", "launch_app", "open_file", "write_file"):
+    if enforce_policy and tool_name in ("execute_command", "execute_powershell", "run_python", "launch_app", "open_file", "write_file"):
         try:
             cfg = db.load_config() if hasattr(db, "load_config") else {}
-            if not cfg.get("enable_system_commands", True):
+            if get_effective_execution_mode(cfg) == "disabled":
                 return {
                     "success": False,
                     "tool": tool_name,
@@ -524,14 +822,26 @@ def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: boo
                 "duration": round(time.time() - start_time, 2)
             }
 
-        elif tool_name == "execute_command":
+        elif tool_name in ("execute_command", "execute_powershell"):
             cmd = args.get("command", "")
             shell = args.get("shell", "powershell")
-            cmd_res = execute_system_command(cmd, shell=shell)
+            cmd_res = execute_system_command(cmd, shell=shell, enforce_policy=enforce_policy)
             return {
                 "success": cmd_res["success"],
                 "tool": tool_name,
                 "command": cmd,
+                "stdout": cmd_res["stdout"],
+                "stderr": cmd_res["stderr"],
+                "exit_code": cmd_res["exit_code"],
+                "duration": cmd_res["duration"]
+            }
+        elif tool_name == "run_python":
+            code = args.get("code") or args.get("command") or ""
+            cmd_res = execute_system_command(code, shell="python", enforce_policy=enforce_policy)
+            return {
+                "success": cmd_res["success"],
+                "tool": tool_name,
+                "command": code,
                 "stdout": cmd_res["stdout"],
                 "stderr": cmd_res["stderr"],
                 "exit_code": cmd_res["exit_code"],
@@ -627,190 +937,41 @@ def search_web_unified(query: str, max_results: int = 4) -> dict:
         "results": results[:max_results]
     }
 
-def get_available_models_catalog() -> dict:
-    """Returns normalized catalog of all 22 detected models with primary recommendations and thinking budgets."""
-    catalog_path = os.path.join(db.DATA_DIR, "models_cache.json")
-    raw_models = {}
-    try:
-        port, csrf_token = llm_refiner.discover_server()
-        headers = {
-            "content-type": "application/grpc-web+json",
-            "x-codeium-csrf-token": csrf_token,
-            "x-grpc-web": "1"
-        }
-        conn = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=2.5)
-        frame = llm_refiner.make_grpc_web_frame(b"{}")
-        conn.request("POST", "/exa.language_server_pb.LanguageServerService/GetAvailableModels", body=frame, headers=headers)
-        res = conn.getresponse()
-        raw = res.read()
-        conn.close()
-        if res.status == 200 and len(raw) >= 5:
-            l = int.from_bytes(raw[1:5], "big")
-            d = json.loads(raw[5:5+l].decode("utf-8"))
-            raw_models = d.get("response", {}).get("models", {})
-    except Exception:
-        pass
-
-    if not raw_models:
-        local_avail = os.path.join(BASE_DIR, "avail_models.json")
-        if os.path.exists(local_avail):
-            try:
-                with open(local_avail, "r", encoding="utf-8") as f:
-                    raw_models = json.load(f).get("response", {}).get("models", {})
-            except Exception:
-                pass
-
-    def clean_name(key, info):
-        overrides = {
-            "gemini-2.5-flash": "Gemini 2.5 Flash",
-            "gemini-2.5-flash-lite": "Gemini 2.5 Flash Lite",
-            "gemini-2.5-flash-thinking": "Gemini 2.5 Flash (Thinking)",
-            "gemini-3.1-flash-lite": "Gemini 3.1 Flash",
-            "gemini-3.8-flash-high": "Gemini 3.8 Flash (High)",
-            "gemini-3.8-flash-medium": "Gemini 3.8 Flash (Medium)",
-            "gemini-3.8-flash-low": "Gemini 3.8 Flash (Low)",
-            "gemini-3.8-flash-tiered": "Gemini 3.8 Flash Tiered",
-            "gemini-4-carbon-disabled": "Gemini 4 Carbon",
-            "gemini-4-hydrogen-sonar": "Gemini 4 Hydrogen Sonar",
-            "gemini-4-argon-disabled": "Gemini 4 Argon",
-            "gemini-4-hydrogen-disabled": "Gemini 4 Hydrogen",
-            "gemini-4-neon-disabled": "Gemini 4 Neon",
-            "tab_flash_lite_preview": "Tab Flash Lite Preview",
-            "tab_jump_flash_lite_preview": "Tab Jump Flash Lite Preview"
-        }
-        if key in overrides:
-            return overrides[key]
-        disp = info.get("displayName")
-        if disp and disp != key:
-            return disp
-        parts = key.replace("-", " ").replace("_", " ").split()
-        return " ".join(p.capitalize() for p in parts)
-
-    primary_models = [
-        {
-            "key": "gemini-2.5-flash",
-            "label": "Gemini 2.5 Flash",
-            "modelId": "MODEL_GOOGLE_GEMINI_2_5_FLASH",
-            "badge": "⚡ Ultra Fast (~600ms)",
-            "recommended": True
-        },
-        {
-            "key": "gemini-3.1-flash",
-            "label": "Gemini 3.1 Flash",
-            "modelId": "MODEL_PLACEHOLDER_M50",
-            "badge": "🧠 Subagent Reasoning",
-            "recommended": True
-        },
-        {
-            "key": "gemini-3.8-flash",
-            "label": "Gemini 3.8 Flash",
-            "modelId": "MODEL_PLACEHOLDER_M318",
-            "hasThinkingLevels": True,
-            "thinkingLevels": {
-                "high": "MODEL_PLACEHOLDER_M318",
-                "medium": "MODEL_PLACEHOLDER_M319",
-                "low": "MODEL_PLACEHOLDER_M320"
-            },
-            "badge": "🔬 Deep Intelligence",
-            "recommended": True
-        }
-    ]
-
-    all_models = []
-    for k, v in raw_models.items():
-        if "disabled" in k.lower() or k.startswith("tab_"):
+def _format_model_key_title(key: str) -> str:
+    """Formats a model key slug (e.g. 'gemini-helium-high') into a clean display label."""
+    parts = [p for p in str(key or "").replace("-", " ").replace("_", " ").split() if p]
+    out = []
+    for p in parts:
+        pl = p.lower()
+        if pl in ("xhigh", "gpt", "oss", "lite", "pro"):
+            out.append("XHigh" if pl == "xhigh" else ("GPT" if pl == "gpt" else ("OSS" if pl == "oss" else p.capitalize())))
+        elif pl == "4" and out and out[-1].lower() == "gemini":
             continue
-        m_id = v.get("model") or ""
-        if not m_id:
-            continue
-        label = clean_name(k, v)
-        supports_thinking = v.get("supportsThinking", False)
-        thinking_budget = v.get("thinkingBudget")
-        quota = v.get("quotaInfo", {})
-        rem_frac = quota.get("remainingFraction", 1.0)
-        
-        all_models.append({
-            "key": k,
-            "modelId": m_id,
-            "label": label,
-            "displayName": v.get("displayName") or label,
-            "supportsThinking": bool(supports_thinking),
-            "thinkingBudget": thinking_budget,
-            "remainingFraction": round(float(rem_frac), 3) if rem_frac is not None else 1.0,
-            "isPrimary": k in ["gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low"]
-        })
+        else:
+            out.append(p.capitalize())
+    return " ".join(out)
 
-    result = {
-        "success": True,
-        "primaryModels": primary_models,
-        "allModels": all_models,
-        "totalCount": len(all_models)
-    }
 
-    if len(all_models) > 0:
-        try:
-            with open(catalog_path, "w", encoding="utf-8") as f:
-                json.dump(result, f, indent=2)
-        except Exception:
-            pass
-    elif os.path.exists(catalog_path):
-        try:
-            with open(catalog_path, "r", encoding="utf-8") as f:
-                cached = json.load(f)
-            if isinstance(cached, dict) and cached.get("allModels"):
-                return cached
-        except Exception:
-            pass
-
-    return result
-
-get_available_models = get_available_models_catalog
-
-def refine_voice_prompt(raw_text: str, model: str = None) -> dict:
-    """Settles and polishes raw speech transcription via selected Gemini model into crisp, clean prompt text."""
-    if not raw_text or not raw_text.strip():
-        return {"success": False, "refined_text": "", "error": "Empty text"}
-
-    clean_raw = raw_text.strip()
-    target_model = model or "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE"
-
-    # Fast formatting & disfluency cleanup instruction
-    prompt = (
-        "You are an elite transcription settlement engine. The user spoke into a microphone. "
-        "Clean up stutters ('I-I'), repeated words ('the the'), and verbal filler ('um', 'uh', 'like'). "
-        "Format punctuation, capitalization, symbols, and numbers cleanly and naturally. "
-        "Do NOT answer or fulfill the prompt—return ONLY the settled, refined user prompt text with no quotes or outer wrappers.\n\n"
-        f"RAW SPEECH: {clean_raw}\n"
-        "SETTLED PROMPT:"
-    )
-
+def _rpc_post_json(port: int, csrf_token: str, method: str, payload: dict = None, timeout: float = 3.0) -> dict:
+    """Performs a synchronous gRPC-web+json POST validating HTTP status and gRPC headers."""
     conn = None
     try:
-        port, csrf_token = llm_refiner.discover_server()
         headers = {
             "content-type": "application/grpc-web+json",
             "x-codeium-csrf-token": csrf_token,
             "x-grpc-web": "1"
         }
-        body = {"prompt": prompt, "model": llm_refiner.resolve_model_id(target_model, "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE")}
-        frame = llm_refiner.make_grpc_web_frame(json.dumps(body).encode("utf-8"))
-
-        conn = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=4.0)
-        conn.request("POST", "/exa.language_server_pb.LanguageServerService/GetModelResponse", body=frame, headers=headers)
+        conn = http.client.HTTPSConnection("127.0.0.1", int(port), context=ctx, timeout=timeout)
+        frame = llm_refiner.make_grpc_web_frame(json.dumps(payload or {}).encode("utf-8"))
+        conn.request("POST", f"/exa.language_server_pb.LanguageServerService/{method}", body=frame, headers=headers)
         res = conn.getresponse()
         raw = res.read()
-
+        gs = res.getheader("grpc-status")
+        if res.status != 200 or (gs is not None and gs not in ("0", "")):
+            return {}
         if len(raw) >= 5:
-            length = int.from_bytes(raw[1:5], "big")
-            data = json.loads(raw[5:5+length].decode("utf-8"))
-            resp_text = data.get("response", "").strip().strip('"').strip("'")
-            if resp_text and len(resp_text) > 0:
-                return {
-                    "success": True,
-                    "refined_text": resp_text,
-                    "raw_text": clean_raw,
-                    "model": target_model
-                }
+            l = int.from_bytes(raw[1:5], "big")
+            return json.loads(raw[5:5+l].decode("utf-8", errors="replace")) or {}
     except Exception:
         pass
     finally:
@@ -819,14 +980,282 @@ def refine_voice_prompt(raw_text: str, model: str = None) -> dict:
                 conn.close()
             except Exception:
                 pass
+    return {}
 
-    # Graceful fallback: return raw cleaned text
+
+def get_available_models_catalog() -> dict:
+    """Fetches live, non-disabled AI models directly from the installed Antigravity app."""
+    catalog_path = os.path.join(db.DATA_DIR, "models_cache.json")
+    raw_models = {}
+    user_status = {}
+    fetched_live = False
+
+    auth_state = llm_refiner.get_antigravity_auth_status(allow_start=True)
+    if not auth_state.get("installed"):
+        db.clear_user_profile()
+        return {
+            "success": False,
+            "catalogVersion": 2,
+            "authenticated": False,
+            "loggedOut": False,
+            "primaryModels": [],
+            "allModels": [],
+            "totalCount": 0,
+            "error": "Google Antigravity is not installed."
+        }
+    if auth_state.get("logged_out") or not auth_state.get("authenticated"):
+        db.clear_user_profile()
+        return {
+            "success": False,
+            "catalogVersion": 2,
+            "authenticated": False,
+            "loggedOut": True,
+            "primaryModels": [],
+            "allModels": [],
+            "totalCount": 0,
+            "error": "You are signed out of Google Antigravity. Sign in to load AI models."
+        }
+
+    try:
+        port, csrf_token = llm_refiner.discover_server()
+        us_data = _rpc_post_json(port, csrf_token, "GetUserStatus", {}, timeout=3.0)
+        if isinstance(us_data, dict) and us_data.get("userStatus"):
+            user_status = us_data.get("userStatus") or {}
+            if (
+                user_status.get("email")
+                or user_status.get("name")
+                or (user_status.get("cascadeModelConfigData") or {}).get("clientModelConfigs")
+            ):
+                fetched_live = True
+        av_data = _rpc_post_json(port, csrf_token, "GetAvailableModels", {}, timeout=3.0)
+        if isinstance(av_data, dict):
+            raw_models = (av_data.get("response") or {}).get("models") or {}
+            if raw_models and (fetched_live or auth_state.get("authenticated")):
+                fetched_live = True
+    except Exception:
+        pass
+
+    expected_email = (auth_state.get("email") or "").strip().lower()
+    if not fetched_live:
+        if os.path.exists(catalog_path):
+            try:
+                with open(catalog_path, "r", encoding="utf-8") as f:
+                    cached = json.load(f) or {}
+                cached_email = str(cached.get("accountEmail") or "").strip().lower()
+                email_matches = (not expected_email) or (not cached_email) or (cached_email == expected_email)
+                if email_matches and isinstance(cached, dict) and cached.get("catalogVersion", 1) >= 2 and cached.get("allModels"):
+                    return {**cached, "cached": True, "authenticated": True, "loggedOut": False}
+            except Exception:
+                pass
+        return {
+            "success": False,
+            "catalogVersion": 2,
+            "authenticated": True,
+            "loggedOut": False,
+            "primaryModels": [],
+            "allModels": [],
+            "totalCount": 0,
+            "offline": True,
+            "error": "Antigravity backend unavailable to fetch live models."
+        }
+
+    # Index GetAvailableModels by model enum ID for metadata enrichment (quota, thinking, recommended)
+    meta_by_id = {}
+    display_name_counts = {}
+    for k, v in (raw_models or {}).items():
+        if not isinstance(v, dict):
+            continue
+        disp = (v.get("displayName") or "").strip()
+        if disp:
+            display_name_counts[disp] = display_name_counts.get(disp, 0) + 1
+        mid = v.get("model") or ""
+        if mid and mid not in meta_by_id:
+            meta_by_id[mid] = (k, v)
+
+    all_models = []
+    seen_ids = set()
+
+    # 1. Primary models directly from Antigravity's live clientModelConfigs (exact UI order & plan eligibility)
+    cc_data = (user_status.get("cascadeModelConfigData") or {})
+    default_asst_id = ((cc_data.get("defaultOverrideModelConfig") or {}).get("modelOrAlias") or {}).get("model") or ""
+
+    for entry in (cc_data.get("clientModelConfigs") or []):
+        if not isinstance(entry, dict) or entry.get("disabled"):
+            continue
+        moa = entry.get("modelOrAlias") or {}
+        mid = moa.get("model") or moa.get("alias") or ""
+        if not mid or mid in seen_ids:
+            continue
+        label = (entry.get("label") or "").strip()
+        if not label:
+            continue
+        key, av_info = meta_by_id.get(mid, ("", {}))
+        quota = (av_info.get("quotaInfo") or {}) if isinstance(av_info, dict) else {}
+        rem_frac = quota.get("remainingFraction", 1.0)
+        supports_thinking = bool(av_info.get("supportsThinking", True)) if av_info else ("(" in label or "thinking" in label.lower())
+        has_explicit_tier_label = bool(re.search(r'\((low|medium|high|xhigh|minimal)\)$', label, re.I))
+        seen_ids.add(mid)
+        all_models.append({
+            "key": key or mid,
+            "modelId": mid,
+            "label": label,
+            "displayName": label,
+            "tagTitle": entry.get("tagTitle") or (av_info.get("tagTitle") if isinstance(av_info, dict) else None),
+            "supportsImages": bool(entry.get("supportsImages", True)),
+            "supportsThinking": supports_thinking,
+            "hasThinkingLevels": bool(supports_thinking and not has_explicit_tier_label),
+            "thinkingBudget": av_info.get("thinkingBudget") if isinstance(av_info, dict) else None,
+            "remainingFraction": round(float(rem_frac), 3) if rem_frac is not None else 1.0,
+            "isPrimary": True,
+            "isDefault": (mid == default_asst_id),
+            "recommended": True,
+            "section": "primary"
+        })
+
+    # 2. Additional active text/refiner models exposed by GetAvailableModels (skip disabled, tab_*, image-gen)
+    for k, v in (raw_models or {}).items():
+        if not isinstance(v, dict):
+            continue
+        kl = str(k).lower()
+        if v.get("disabled") or "disabled" in kl or kl.startswith("tab_"):
+            continue
+        if "image" in kl or "nano-banana" in kl or kl.endswith("-tts"):
+            continue
+        mid = v.get("model") or ""
+        if not mid or mid in seen_ids:
+            continue
+
+        raw_disp = (v.get("displayName") or "").strip()
+        if not raw_disp or raw_disp == k or display_name_counts.get(raw_disp, 0) > 1:
+            label = _format_model_key_title(k)
+        else:
+            label = raw_disp
+
+        quota = v.get("quotaInfo") or {}
+        rem_frac = quota.get("remainingFraction", 1.0)
+        supports_thinking = bool(v.get("supportsThinking", False))
+        has_explicit_tier_label = bool(re.search(r'(?:^|[\s\-_(])(low|medium|high|xhigh|minimal)(?:$|[\s\-_)])', f"{k} {label}", re.I))
+        seen_ids.add(mid)
+        all_models.append({
+            "key": k,
+            "modelId": mid,
+            "label": label,
+            "displayName": raw_disp or label,
+            "tagTitle": v.get("tagTitle"),
+            "supportsImages": bool(v.get("supportsImages", False)),
+            "supportsThinking": supports_thinking,
+            "hasThinkingLevels": bool(supports_thinking and not has_explicit_tier_label),
+            "thinkingBudget": v.get("thinkingBudget"),
+            "remainingFraction": round(float(rem_frac), 3) if rem_frac is not None else 1.0,
+            "isPrimary": False,
+            "isDefault": (mid == default_asst_id),
+            "recommended": bool(v.get("recommended", False)),
+            "section": "other"
+        })
+
+    # Determine optimal live defaults (avoid deleted/unentitled models automatically)
+    active_ids = {m["modelId"] for m in all_models}
+    if default_asst_id not in active_ids:
+        default_asst_id = next((m["modelId"] for m in all_models if m["isPrimary"]), "") or (all_models[0]["modelId"] if all_models else "")
+
+    default_refiner_id = ""
+    for pref_id in (
+        "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE",
+        "MODEL_PLACEHOLDER_M198",
+        "MODEL_PLACEHOLDER_M50",
+        "MODEL_GOOGLE_GEMINI_2_5_FLASH",
+    ):
+        if pref_id in active_ids:
+            default_refiner_id = pref_id
+            break
+    if not default_refiner_id:
+        for m in all_models:
+            combined_low = f"{m.get('label', '')} {m.get('key', '')}".lower()
+            if "lite" in combined_low or "(low)" in combined_low:
+                default_refiner_id = m["modelId"]
+                break
+    if not default_refiner_id:
+        default_refiner_id = default_asst_id
+
+    primary_models = [m for m in all_models if m.get("isPrimary")]
+    if not primary_models:
+        primary_models = all_models[:6]
+
+    account_email = (user_status.get("email") or auth_state.get("email") or "").strip()
+    result = {
+        "success": True,
+        "catalogVersion": 2,
+        "authenticated": True,
+        "loggedOut": False,
+        "accountEmail": account_email,
+        "fetchedAt": int(time.time()),
+        "defaultAssistantModel": default_asst_id,
+        "defaultRefinerModel": default_refiner_id,
+        "primaryModels": primary_models,
+        "allModels": all_models,
+        "totalCount": len(all_models)
+    }
+
+    if len(all_models) > 0:
+        try:
+            os.makedirs(os.path.dirname(catalog_path), exist_ok=True)
+            tmp_cat = f"{catalog_path}.{os.getpid()}.tmp"
+            with open(tmp_cat, "w", encoding="utf-8") as f:
+                json.dump(result, f, indent=2)
+            os.replace(tmp_cat, catalog_path)
+        except Exception:
+            pass
+
+    return result
+
+get_available_models = get_available_models_catalog
+
+def refine_voice_prompt(raw_text: str, model: str = None) -> dict:
+    """Settles and polishes raw speech transcription via selected live Antigravity model,
+    falling back seamlessly to alternate live models and deterministic cleanup on failure."""
+    if not raw_text or not raw_text.strip():
+        return {"success": False, "refined_text": "", "error": "Empty text"}
+
+    clean_raw = raw_text.strip()
+    cache = llm_refiner._read_live_models_cache()
+    default_fast = cache.get("defaultRefinerModel") or llm_refiner.PRIMARY_MODEL
+    requested = model or default_fast
+    target_model = llm_refiner.resolve_model_id(requested, default_fast)
+
+    sys_inst = (
+        "You are an elite transcription settlement engine. The user spoke into a microphone. "
+        "Clean up stutters ('I-I'), repeated words ('the the'), and verbal filler ('um', 'uh', 'like'). "
+        "Format punctuation, capitalization, symbols, and numbers cleanly and naturally. "
+        "Do NOT answer or fulfill the prompt—return ONLY the settled, refined user prompt text with no quotes or outer wrappers."
+    )
+    user_text = f"RAW SPEECH: {clean_raw}\nSETTLED PROMPT:"
+
+    try:
+        port, csrf_token = llm_refiner.discover_server()
+        candidates = [target_model] + llm_refiner.get_live_fallback_models(exclude=target_model, prefer_fast=True)[:2]
+        for cand in candidates:
+            resp_text = llm_refiner._invoke_get_model_response(
+                port, csrf_token, user_text, cand, timeout=4.5, system_prompt=sys_inst
+            )
+            if resp_text and resp_text.strip():
+                return {
+                    "success": True,
+                    "refined_text": resp_text.strip(),
+                    "raw_text": clean_raw,
+                    "model": cand
+                }
+    except Exception:
+        pass
+
+    # Deterministic cleanup fallback when AI refinement fails
+    cleaned_fallback = formatter.cleanup_transcript(clean_raw)
     return {
         "success": True,
-        "refined_text": clean_raw,
+        "refined_text": cleaned_fallback,
         "raw_text": clean_raw,
         "model": target_model,
-        "fallback": True
+        "fallback": True,
+        "cleanup_fallback": True
     }
 
 def is_screen_query(prompt: str) -> bool:
@@ -879,17 +1308,6 @@ def extract_screen_intelligence(screenshot_path: str = None) -> dict:
         "screenshot_path": target_img if os.path.exists(target_img) else None
     }
 
-MODEL_KEY_TO_ID = {
-    "gemini-2.5-flash": "MODEL_GOOGLE_GEMINI_2_5_FLASH",
-    "gemini-2.5-flash-lite": "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE",
-    "gemini-3.1-flash": "MODEL_PLACEHOLDER_M50",
-    "gemini-3.1-flash-lite": "MODEL_PLACEHOLDER_M50",
-    "gemini-3.8-flash": "MODEL_PLACEHOLDER_M318",
-    "gemini-3.8-flash-high": "MODEL_PLACEHOLDER_M318",
-    "gemini-3.8-flash-medium": "MODEL_PLACEHOLDER_M319",
-    "gemini-3.8-flash-low": "MODEL_PLACEHOLDER_M320",
-}
-
 def call_language_server_rpc(method: str, payload: dict, timeout: float = 35.0) -> dict:
     """Unified Connect-RPC / gRPC-web client for Codeium / Antigravity Language Server."""
     conn = None
@@ -906,6 +1324,11 @@ def call_language_server_rpc(method: str, payload: dict, timeout: float = 35.0) 
         conn.request("POST", f"/exa.language_server_pb.LanguageServerService/{method}", body=frame, headers=headers)
         res = conn.getresponse()
         raw = res.read()
+        gs = res.getheader("grpc-status")
+        if res.status != 200 or (gs is not None and gs not in ("0", "")):
+            gm = res.getheader("grpc-message") or ""
+            print(f"[LanguageServer] RPC {method} gRPC error status={gs}: {gm[:140]}")
+            return {}
         if len(raw) >= 5:
             length = int.from_bytes(raw[1:5], "big")
             return json.loads(raw[5:5+length].decode("utf-8"))
@@ -934,122 +1357,1328 @@ def stage_media_artifact(b64_data: str, mime_type: str = "image/jpeg", display_n
         print(f"[Assistant] Error staging media artifact: {e}")
         return ""
 
-def call_model_with_cascade(prompt_text: str, current_model: str, media_items: list = None, timeout_seconds: float = 35.0) -> tuple:
-    """Invokes LanguageServer via StartCascade + SendUserCascadeMessage,
-    capturing both the response content and the thinking process (for reasoning models).
-    Gracefully falls back to unary GetModelResponse and base Flash model if needed."""
-    resolved_model = llm_refiner.resolve_model_id(
-        MODEL_KEY_TO_ID.get(current_model, current_model),
-        "MODEL_GOOGLE_GEMINI_2_5_FLASH"
-    )
-    cid = str(uuid.uuid4())
-    cascade_failed = False
+_ASSISTANT_SESSION_LOCK = threading.Lock()
+_ASSISTANT_SESSIONS = collections.OrderedDict()
+_MAX_SESSION_COUNT = 24
+_MAX_SESSION_MESSAGES = 40
 
-    try:
-        start_res = call_language_server_rpc("StartCascade", {
-            "source": "CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT",
-            "cascadeId": cid,
-            "requestedModel": resolved_model,
-            "projectEnvConfig": {"projectId": "outside-of-project", "defaultProjectEnvironment": {}}
-        }, timeout=8.0)
+_READONLY_TOOLS = [
+    {
+        "name": "search_files",
+        "description": "Search files matching a glob pattern inside a folder.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Root directory path to search"},
+                "pattern": {"type": "string", "description": "Glob filename pattern (e.g. '*.py')"},
+                "max_results": {"type": "integer", "description": "Maximum matches to return"},
+            },
+            "required": ["path"],
+        }),
+    },
+    {
+        "name": "list_directory",
+        "description": "List files and subdirectories in a local folder.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Directory path"},
+                "recursive": {"type": "boolean", "description": "Whether to walk recursively"},
+            },
+            "required": ["path"],
+        }),
+    },
+    {
+        "name": "read_file",
+        "description": "Read text contents of a local file.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "File path"},
+                "max_bytes": {"type": "integer", "description": "Max bytes to read"},
+            },
+            "required": ["path"],
+        }),
+    },
+    {
+        "name": "get_system_info",
+        "description": "Get Windows hardware, CPU, RAM, and disk space metrics.",
+        "jsonSchemaString": json.dumps({"type": "object", "properties": {}, "required": []}),
+    },
+    {
+        "name": "fetch_url",
+        "description": "Fetch readable text content from an HTTP/HTTPS web URL.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "Target HTTP/HTTPS URL"},
+                "max_chars": {"type": "integer", "description": "Maximum characters to extract"},
+            },
+            "required": ["url"],
+        }),
+    },
+]
 
-        if start_res and "cascadeId" in start_res:
-            msg_payload = {
-                "cascadeId": cid,
-                "items": [{"text": prompt_text}],
-                "customAgentSpec": {
-                    "builtinAgent": {
-                        "defaultAgent": {
-                            "isGoogle": False,
-                            "isInteractive": True
-                        }
-                    }
-                },
-                "cascadeConfig": {
-                    "plannerConfig": {
-                        "planModel": resolved_model,
-                        "useAiCredits": False
-                    }
-                },
-                "deliveryStrategy": "MESSAGE_DELIVERY_STRATEGY_IMMEDIATE"
+_MUTATING_TOOLS = [
+    {
+        "name": "write_file",
+        "description": "Create or overwrite a local file with the provided UTF-8 content.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Destination file path"},
+                "content": {"type": "string", "description": "Full text content to write"},
+            },
+            "required": ["path", "content"],
+        }),
+    },
+    {
+        "name": "launch_app",
+        "description": "Open a Windows application, file, or folder via Start-Process.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Executable name, file path, or URI"},
+            },
+            "required": ["path"],
+        }),
+    },
+    {
+        "name": "execute_powershell",
+        "description": "Run a hidden Windows PowerShell command and return stdout, stderr, and exit code.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "PowerShell script or command line"},
+            },
+            "required": ["command"],
+        }),
+    },
+    {
+        "name": "run_python",
+        "description": "Execute a silent Python snippet for calculations, data processing, or automation and return stdout/stderr.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "code": {"type": "string", "description": "Python source code to execute"},
+            },
+            "required": ["code"],
+        }),
+    },
+]
+
+
+def _get_assistant_tools(enable_system_commands: bool) -> list:
+    return (_READONLY_TOOLS + _MUTATING_TOOLS) if enable_system_commands else list(_READONLY_TOOLS)
+
+
+def _prune_session_messages(messages: list) -> list:
+    """Bounds session length and retains at most the 2 most recent inline media attachments."""
+    trimmed = [dict(m) for m in (messages or [])[-_MAX_SESSION_MESSAGES:]]
+    media_seen = 0
+    for idx in range(len(trimmed) - 1, -1, -1):
+        msg = trimmed[idx]
+        if msg.get("media"):
+            media_seen += 1
+            if media_seen > 2:
+                msg = {k: v for k, v in msg.items() if k != "media"}
+                trimmed[idx] = msg
+    return trimmed
+
+
+def _load_session_messages(conversation_id: str) -> list:
+    if not conversation_id:
+        return []
+    with _ASSISTANT_SESSION_LOCK:
+        msgs = _ASSISTANT_SESSIONS.get(conversation_id)
+        if msgs is None:
+            return []
+        _ASSISTANT_SESSIONS.move_to_end(conversation_id)
+        return [dict(m) for m in msgs]
+
+
+def _save_session_messages(conversation_id: str, messages: list):
+    if not conversation_id:
+        return
+    pruned = _prune_session_messages(messages)
+    with _ASSISTANT_SESSION_LOCK:
+        _ASSISTANT_SESSIONS[conversation_id] = pruned
+        _ASSISTANT_SESSIONS.move_to_end(conversation_id)
+        while len(_ASSISTANT_SESSIONS) > _MAX_SESSION_COUNT:
+            _ASSISTANT_SESSIONS.popitem(last=False)
+
+
+def _history_to_proto_messages(history: list, current_prompt: str = "") -> list:
+    """Converts frontend structured history turns into GetModelResponseMessage items without duplicating current turn."""
+    if not isinstance(history, list) or not history:
+        return []
+    items = list(history)
+    if (
+        items
+        and isinstance(items[-1], dict)
+        and (items[-1].get("role") or "").lower() == "user"
+        and (items[-1].get("content") or items[-1].get("text") or "").strip() == current_prompt.strip()
+    ):
+        items = items[:-1]
+
+    proto_msgs = []
+    for turn in items[-16:]:
+        if not isinstance(turn, dict):
+            continue
+        role_raw = str(turn.get("role") or "user").lower()
+        text = str(turn.get("content") if turn.get("content") is not None else (turn.get("text") or ""))
+        if role_raw in ("assistant", "model"):
+            msg = {
+                "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL",
+                "text": text,
             }
-            if media_items:
-                msg_payload["media"] = media_items
+            if turn.get("thinking"):
+                msg["thinking"] = str(turn["thinking"])
+            if turn.get("thinking_signature") or turn.get("thinkingSignature"):
+                msg["thinkingSignature"] = turn.get("thinking_signature") or turn.get("thinkingSignature")
+            if isinstance(turn.get("tool_calls"), list) and turn["tool_calls"]:
+                msg["toolCalls"] = turn["tool_calls"]
+            elif isinstance(turn.get("toolCalls"), list) and turn["toolCalls"]:
+                msg["toolCalls"] = turn["toolCalls"]
+            proto_msgs.append(msg)
+        elif role_raw == "tool":
+            msg = {
+                "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_TOOL",
+                "text": text,
+                "toolResultIsError": bool(turn.get("tool_result_is_error") or turn.get("toolResultIsError")),
+            }
+            tc_id = turn.get("tool_call_id") or turn.get("toolCallId")
+            if tc_id:
+                msg["toolCallId"] = tc_id
+            proto_msgs.append(msg)
+        else:
+            if text.strip():
+                proto_msgs.append({
+                    "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER",
+                    "text": text,
+                })
+    return proto_msgs
 
-            call_language_server_rpc("SendUserCascadeMessage", msg_payload, timeout=8.0)
 
-            start_poll = time.time()
-            while time.time() - start_poll < timeout_seconds:
-                time.sleep(0.35)
-                steps_data = call_language_server_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid}, timeout=8.0)
-                for s in reversed(steps_data.get("steps", [])):
-                    stype = s.get("type")
-                    status = s.get("status")
-                    if stype in ("CORTEX_STEP_TYPE_PLANNER_RESPONSE", "CORTEX_STEP_TYPE_MODEL_RESPONSE"):
-                        if status == "CORTEX_STEP_STATUS_DONE":
-                            pr = s.get("plannerResponse") or s.get("modelResponse") or {}
-                            resp_text = (pr.get("response") or pr.get("modifiedResponse") or s.get("content") or "").strip()
-                            thinking_text = (pr.get("thinking") or "").strip()
-                            if resp_text:
-                                return resp_text, thinking_text
-                        elif status == "CORTEX_STEP_STATUS_ERROR":
-                            print(f"[Assistant] Cascade step status error: {status}")
-                            cascade_failed = True
-                            break
-                if cascade_failed:
-                    break
-    except Exception as e:
-        print(f"[Assistant] Cascade execution notice: {e}")
+def _compact_turn_messages(turn_msgs: list) -> list:
+    """Produces compact JSON-safe structured turns (preserving thinking, thinking_signature, and tool calls) for UI state."""
+    out = []
+    for m in turn_msgs or []:
+        role = m.get("role")
+        if role == "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL":
+            item = {"role": "assistant", "content": m.get("text") or ""}
+            if m.get("thinking"):
+                item["thinking"] = m["thinking"]
+            if m.get("thinkingSignature"):
+                item["thinking_signature"] = m["thinkingSignature"]
+            if m.get("toolCalls"):
+                item["tool_calls"] = m["toolCalls"]
+            out.append(item)
+        elif role == "GET_MODEL_RESPONSE_MESSAGE_ROLE_TOOL":
+            out.append({
+                "role": "tool",
+                "content": m.get("text") or "",
+                "tool_call_id": m.get("toolCallId") or "",
+                "tool_result_is_error": bool(m.get("toolResultIsError")),
+            })
+    return out
 
-    # Fallback 1: Unary GetModelResponse with resolved_model
-    try:
-        body = {"prompt": prompt_text, "model": resolved_model}
-        res_data = call_language_server_rpc("GetModelResponse", body, timeout=15.0)
-        resp = (res_data.get("response") or "").strip()
-        if resp:
-            return resp, ""
-    except Exception as e:
-        print(f"[Assistant] Fallback unary execution notice: {e}")
 
-    # Fallback 2: Unary GetModelResponse with base Gemini 2.5 Flash
-    if resolved_model != "MODEL_GOOGLE_GEMINI_2_5_FLASH":
+def _build_mcp_step_record(step_num: int, tool_name: str, tool_args: dict, mcp_res: dict) -> dict:
+    """Formats an executed MCP/system tool result into the UI step trace card format."""
+    if tool_name == "read_file":
+        return {
+            "step": step_num,
+            "type": "file_read",
+            "action": "read_file",
+            "tool": "read_file",
+            "target": mcp_res.get("path", tool_args.get("path", "")),
+            "command": f"read_file('{mcp_res.get('path', tool_args.get('path', ''))}')",
+            "stdout": f"Read {mcp_res.get('size_bytes', 0)} bytes from {os.path.basename(mcp_res.get('path', ''))}",
+            "preview": (mcp_res.get("content", "")[:350] + "...") if len(mcp_res.get("content", "")) > 350 else mcp_res.get("content", ""),
+            "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
+            "exit_code": 0 if mcp_res.get("success") else 1,
+            "duration": mcp_res.get("duration", 0.0),
+        }
+    if tool_name == "write_file":
+        return {
+            "step": step_num,
+            "type": "file_write",
+            "action": "write_file",
+            "tool": "write_file",
+            "target": mcp_res.get("path", tool_args.get("path", "")),
+            "command": f"write_file('{mcp_res.get('path', tool_args.get('path', ''))}')",
+            "stdout": f"Wrote {mcp_res.get('bytes_written', 0)} bytes to {os.path.basename(mcp_res.get('path', ''))}",
+            "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
+            "exit_code": 0 if mcp_res.get("success") else 1,
+            "duration": mcp_res.get("duration", 0.0),
+        }
+    if tool_name in ("search_files", "list_directory"):
+        return {
+            "step": step_num,
+            "type": "file_search",
+            "action": tool_name,
+            "tool": tool_name,
+            "target": mcp_res.get("path", tool_args.get("path", "")),
+            "command": f"{tool_name}('{tool_args.get('path', '')}', pattern='{tool_args.get('pattern', '*')}')" if tool_name == "search_files" else f"list_directory('{tool_args.get('path', '')}')",
+            "stdout": f"Found {mcp_res.get('total_found') or mcp_res.get('count', 0)} items",
+            "preview": json.dumps(mcp_res.get("matches") or mcp_res.get("items") or [], indent=2)[:350],
+            "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
+            "exit_code": 0 if mcp_res.get("success") else 1,
+            "duration": mcp_res.get("duration", 0.0),
+        }
+    if tool_name in ("launch_app", "open_file"):
+        return {
+            "step": step_num,
+            "type": "app_launch",
+            "action": tool_name,
+            "tool": tool_name,
+            "target": mcp_res.get("target", tool_args.get("path") or tool_args.get("app", "")),
+            "command": f"Start-Process '{mcp_res.get('target', '')}'",
+            "stdout": f"Launched application: {mcp_res.get('target', '')}",
+            "stderr": mcp_res.get("stderr", "") if not mcp_res.get("success") else "",
+            "exit_code": mcp_res.get("exit_code", 0),
+            "duration": mcp_res.get("duration", 0.0),
+        }
+    if tool_name in ("execute_powershell", "execute_command"):
+        cmd_str = tool_args.get("command") or mcp_res.get("command", "")
+        return {
+            "step": step_num,
+            "type": "powershell",
+            "action": "execute_powershell",
+            "command": cmd_str,
+            "stdout": mcp_res.get("stdout", ""),
+            "stderr": mcp_res.get("stderr", ""),
+            "exit_code": mcp_res.get("exit_code", 0),
+            "duration": mcp_res.get("duration", 0.0),
+        }
+    if tool_name == "run_python":
+        code_str = tool_args.get("code") or tool_args.get("command") or mcp_res.get("command", "")
+        return {
+            "step": step_num,
+            "type": "python",
+            "action": "run_python",
+            "tool": "run_python",
+            "command": code_str,
+            "stdout": mcp_res.get("stdout", ""),
+            "stderr": mcp_res.get("stderr", ""),
+            "exit_code": mcp_res.get("exit_code", 0),
+            "duration": mcp_res.get("duration", 0.0),
+        }
+    return {
+        "step": step_num,
+        "type": "mcp",
+        "action": tool_name,
+        "tool": tool_name,
+        "target": str(tool_args),
+        "command": f"mcp:{tool_name}({json.dumps(tool_args)})",
+        "stdout": json.dumps(mcp_res.get("matches") or mcp_res.get("items") or mcp_res.get("content") or mcp_res.get("info") or mcp_res, indent=2) if mcp_res.get("success") else "",
+        "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
+        "exit_code": 0 if mcp_res.get("success") else 1,
+        "duration": mcp_res.get("duration", 0.0),
+    }
+
+
+def _extract_fenced_tool_call(resp_text: str, allow_shell_fences: bool = False):
+    """Detects legacy fenced ```call_mcp or ```execute_powershell blocks if a model emits text blocks."""
+    mcp_match = re.search(r"```(?:call_mcp|mcp)\s*([\s\S]*?)\s*```", resp_text or "", re.IGNORECASE)
+    if mcp_match:
         try:
-            body = {"prompt": prompt_text, "model": "MODEL_GOOGLE_GEMINI_2_5_FLASH"}
-            res_data = call_language_server_rpc("GetModelResponse", body, timeout=12.0)
-            resp = (res_data.get("response") or "").strip()
-            if resp:
-                return resp, ""
+            payload = json.loads(mcp_match.group(1).strip())
+            tname = payload.get("tool", "")
+            targs = payload.get("arguments", {})
+            if tname:
+                return "mcp", tname, (targs if isinstance(targs, dict) else {}), ""
         except Exception:
             pass
 
-    return "", ""
+    exec_match = re.search(r"```(?:execute_powershell|execute_command|execute_cmd|run_command)\s*([\s\S]*?)\s*```", resp_text or "", re.IGNORECASE)
+    if exec_match:
+        candidate = exec_match.group(1).strip()
+        if candidate:
+            return "powershell", "execute_powershell", {}, candidate
+
+    if allow_shell_fences:
+        ps_match = re.search(r"```(?:powershell|pwsh|cmd|bash|bat)\s*([\s\S]*?)\s*```", resp_text or "", re.IGNORECASE)
+        if ps_match:
+            candidate = ps_match.group(1).strip()
+            action_triggers = (
+                "new-item", "set-content", "add-content", "start-process", "get-childitem", "get-content",
+                "remove-item", "get-process", "stop-process", "notepad", "explorer", "echo ", "mkdir ", "dir ",
+                "type ", "cat ", "ls ", "python ", "pip ", "curl ", "invoke-webrequest"
+            )
+            cl = candidate.lower()
+            if candidate and any(t in cl for t in action_triggers):
+                return "powershell", "execute_powershell", {}, candidate
+
+    return None, "", {}, ""
+
+
+def call_model_with_cascade(
+    prompt_text: str,
+    current_model: str,
+    media_items: list = None,
+    timeout_seconds: float = 35.0,
+    system_prompt: str = "",
+    messages: list = None,
+    tools: list = None,
+    thinking_level: str = "",
+    return_full: bool = False,
+):
+    """Calls Antigravity's direct multi-turn GetModelResponse API (no StartCascade sidebar spam).
+    Preserves thinking, encrypted thinkingSignature, native tool calls, and inline media."""
+    cache = llm_refiner._read_live_models_cache()
+    default_live = cache.get("defaultAssistantModel") or "MODEL_GOOGLE_GEMINI_2_5_FLASH"
+    resolved_model = llm_refiner.resolve_model_id(current_model, default_live)
+
+    try:
+        port, csrf_token = llm_refiner.discover_server()
+    except Exception as e:
+        print(f"[Assistant] Server discovery error: {e}")
+        return ({"ok": False, "error": str(e)} if return_full else ("", ""))
+
+    msg_payload = list(messages) if messages else None
+    if not msg_payload and prompt_text:
+        user_entry = {"role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER", "text": prompt_text}
+        if media_items:
+            user_entry["media"] = media_items
+        msg_payload = [user_entry]
+
+    candidates = [resolved_model] + llm_refiner.get_live_fallback_models(exclude=resolved_model, prefer_fast=False)[:3]
+    for cand_model in candidates:
+        tl_enum = llm_refiner.resolve_thinking_level_enum(cand_model, thinking_level or "")
+        res = llm_refiner.call_model_response(
+            port=port,
+            csrf_token=csrf_token,
+            model_id=cand_model,
+            prompt="" if msg_payload else prompt_text,
+            system_prompt=system_prompt or "",
+            messages=msg_payload,
+            tools=tools,
+            thinking_level=tl_enum,
+            timeout=timeout_seconds,
+        )
+        if res.get("ok") and (res.get("response") or res.get("toolCalls")):
+            if return_full:
+                return res
+            return res.get("response") or "", res.get("thinking") or ""
+
+    return ({"ok": False, "error": "Empty model response"} if return_full else ("", ""))
+
+
+def _invoke_assistant_model(
+    prompt_text: str,
+    model_id: str,
+    media_items: list = None,
+    system_prompt: str = "",
+    messages: list = None,
+    tools: list = None,
+    thinking_level: str = "",
+) -> dict:
+    """Invokes call_model_with_cascade handling both native structured dicts and legacy tuple mocks cleanly."""
+    raw_out = call_model_with_cascade(
+        prompt_text,
+        model_id,
+        media_items=media_items,
+        system_prompt=system_prompt,
+        messages=messages,
+        tools=tools,
+        thinking_level=thinking_level,
+        return_full=True,
+    )
+    if isinstance(raw_out, dict):
+        return raw_out
+    if isinstance(raw_out, (tuple, list)):
+        r_txt = str(raw_out[0] or "") if len(raw_out) > 0 else ""
+        t_txt = str(raw_out[1] or "") if len(raw_out) > 1 else ""
+        return {
+            "ok": bool(r_txt),
+            "response": r_txt,
+            "thinking": t_txt,
+            "thinkingSignature": "",
+            "toolCalls": [],
+            "servedModel": model_id,
+        }
+    return {"ok": False, "response": "", "thinking": "", "thinkingSignature": "", "toolCalls": []}
+
+
+_PENDING_APPROVALS_LOCK = threading.Lock()
+_PENDING_APPROVALS = {}
+_MUTATING_TOOL_NAMES = ("execute_powershell", "execute_command", "run_python", "launch_app", "open_file", "write_file")
+
+
+def _should_require_approval(exec_mode: str, tool_name: str, tool_args: dict, command_str: str = "") -> tuple:
+    risk = classify_action_risk(tool_name, tool_args, command_str)
+    if exec_mode == "always_ask":
+        return bool(risk.get("requires_approval_in_manual")), risk
+    if exec_mode == "review_dangerous":
+        return bool(risk.get("requires_approval_in_balanced")), risk
+    return False, risk
+
+
+def _format_action_command(tool_name: str, tool_args: dict, fallback_cmd: str = "") -> str:
+    args = tool_args or {}
+    if fallback_cmd:
+        return fallback_cmd
+    if tool_name in ("execute_powershell", "execute_command"):
+        return str(args.get("command") or "")
+    if tool_name == "run_python":
+        return str(args.get("code") or args.get("command") or "")
+    if tool_name in ("launch_app", "open_file"):
+        target = args.get("path") or args.get("app") or args.get("target") or ""
+        return f"Start-Process '{target}'"
+    if tool_name == "write_file":
+        return f"write_file('{args.get('path', '')}')"
+    return f"{tool_name}({json.dumps(args, ensure_ascii=False)})"
+
+
+def _build_pending_action(approval_id: str, step_num: int, tool_name: str, tool_args: dict, cmd_preview: str, risk_info: dict, exec_mode: str) -> dict:
+    args = tool_args or {}
+    shell_type = "python" if tool_name == "run_python" else ("cmd" if args.get("shell") == "cmd" else "powershell")
+    target = str(args.get("path") or args.get("app") or args.get("target") or "")
+    preview = ""
+    if tool_name == "write_file":
+        content_str = str(args.get("content") or "")
+        preview = content_str[:800] + ("\n... (truncated)" if len(content_str) > 800 else "")
+    return {
+        "approval_id": approval_id,
+        "step": step_num,
+        "tool": tool_name,
+        "arguments": args,
+        "command": _format_action_command(tool_name, args, cmd_preview),
+        "shell": shell_type,
+        "target": target,
+        "preview": preview,
+        "risk": risk_info.get("risk", "normal"),
+        "is_dangerous": bool(risk_info.get("is_dangerous")),
+        "reason": risk_info.get("reason", "Requires confirmation"),
+        "categories": risk_info.get("categories", []),
+        "execution_mode": exec_mode,
+    }
+
+
+def _save_pending_approval_state(approval_id: str, conversation_id: str, state: dict):
+    with _PENDING_APPROVALS_LOCK:
+        _PENDING_APPROVALS[approval_id] = state
+    try:
+        db.save_pending_approval(approval_id, conversation_id, state)
+    except Exception:
+        pass
+
+
+def _pop_pending_approval_state(approval_id: str) -> dict | None:
+    state = None
+    with _PENDING_APPROVALS_LOCK:
+        state = _PENDING_APPROVALS.pop(approval_id, None)
+    if state is None:
+        try:
+            state = db.load_pending_approval(approval_id)
+        except Exception:
+            state = None
+    try:
+        db.delete_pending_approval(approval_id)
+    except Exception:
+        pass
+    return state
+
+
+def _compact_screen_intel(screen_intel):
+    if not isinstance(screen_intel, dict):
+        return None
+    return {
+        "app_name": screen_intel.get("app_name", ""),
+        "window_title": screen_intel.get("window_title", ""),
+        "lines_count": screen_intel.get("lines_count", 0),
+        "words_count": screen_intel.get("words_count", 0),
+    }
+
+
+def _persist_completed_turn(state_ctx: dict, final_resp: str, thinking_parts: list, current_sig: str, working_messages: list, turn_messages: list, steps_executed: list, served_model: str):
+    conv_id = state_ctx.get("conversation_id") or str(uuid.uuid4())
+    _save_session_messages(conv_id, working_messages)
+    if not state_ctx.get("persist_history", True):
+        return
+    try:
+        thinking_text = "\n\n---\n\n".join(p for p in thinking_parts if p).strip()
+        db.save_assistant_turn(
+            conversation_id=conv_id,
+            user_text=state_ctx.get("user_prompt") or "",
+            user_attachments=state_ctx.get("user_attachments") or [],
+            assistant_text=final_resp,
+            thinking=thinking_text,
+            thinking_signature=current_sig or "",
+            turn_messages=_compact_turn_messages(turn_messages),
+            steps=steps_executed,
+            citations=state_ctx.get("web_citations") or [],
+            screen_intel=_compact_screen_intel(state_ctx.get("screen_intel")),
+            model_id=served_model or "",
+            mode=state_ctx.get("resolved_mode") or "general",
+            execution_mode=state_ctx.get("exec_mode") or "review_dangerous",
+            account_email=state_ctx.get("account_email") or "",
+        )
+    except Exception as persist_err:
+        print(f"[Assistant] History save notice: {persist_err}")
+
+
+def _execute_tool_item(tc_name: str, tc_args: dict, cmd_override: str = "") -> tuple:
+    if tc_name == "execute_powershell":
+        exec_res = execute_system_command(cmd_override or tc_args.get("command", ""), enforce_policy=False)
+        return exec_res, _build_mcp_step_record(0, tc_name, {**tc_args, "command": cmd_override or tc_args.get("command", "")}, exec_res)
+    if tc_name == "run_python":
+        code_src = cmd_override or tc_args.get("code") or tc_args.get("command") or ""
+        exec_res = execute_system_command(code_src, shell="python", enforce_policy=False)
+        return exec_res, _build_mcp_step_record(0, tc_name, {**tc_args, "code": code_src}, exec_res)
+    mcp_res = execute_mcp_tool(tc_name, tc_args, enforce_policy=False)
+    return mcp_res, _build_mcp_step_record(0, tc_name, tc_args, mcp_res)
+
+
+def _pause_for_human_approval(
+    state_ctx: dict,
+    kind: str,
+    tool_name: str,
+    tool_args: dict,
+    cmd_preview: str,
+    risk_info: dict,
+    current_tc: dict,
+    remaining_tool_calls: list,
+    fenced_info: dict,
+    working_messages: list,
+    turn_messages: list,
+    steps_executed: list,
+    thinking_parts: list,
+    current_sig: str,
+    served_model: str,
+    current_resp: str,
+    step_idx: int,
+) -> dict:
+    conv_id = state_ctx["conversation_id"]
+    approval_id = f"apr_{uuid.uuid4().hex[:14]}"
+    step_num = len(steps_executed) + 1
+    pending_action = _build_pending_action(
+        approval_id, step_num, tool_name, tool_args, cmd_preview, risk_info, state_ctx["exec_mode"]
+    )
+    snapshot = {
+        **state_ctx,
+        "kind": kind,
+        "approval_id": approval_id,
+        "pending_action": pending_action,
+        "current_tc": current_tc,
+        "remaining_tool_calls": remaining_tool_calls or [],
+        "fenced": fenced_info,
+        "working_messages": working_messages,
+        "turn_messages": turn_messages,
+        "steps_executed": steps_executed,
+        "thinking_parts": thinking_parts,
+        "current_sig": current_sig,
+        "served_model": served_model,
+        "current_resp": current_resp,
+        "step_idx": step_idx,
+    }
+    _save_pending_approval_state(approval_id, conv_id, snapshot)
+    thinking_text = "\n\n---\n\n".join(p for p in thinking_parts if p).strip()
+    return {
+        "success": True,
+        "status": "awaiting_approval",
+        "conversation_id": conv_id,
+        "approval_id": approval_id,
+        "pending_action": pending_action,
+        "response": (current_resp or "").strip(),
+        "thinking": thinking_text,
+        "thinking_signature": current_sig,
+        "model": served_model,
+        "execution_mode": state_ctx["exec_mode"],
+        "web_search_active": len(state_ctx.get("web_citations") or []) > 0,
+        "citations": state_ctx.get("web_citations") or [],
+        "steps": steps_executed,
+        "screen_analysis_active": bool(state_ctx.get("screen_analysis_active")),
+        "screen_intel": _compact_screen_intel(state_ctx.get("screen_intel")),
+    }
+
+
+def _emit_stream_event(on_event, event_type: str, **fields):
+    """Best-effort incremental progress emitter for streaming NDJSON responses."""
+    if not callable(on_event):
+        return
+    try:
+        payload = {"type": event_type}
+        payload.update(fields)
+        on_event(payload)
+    except Exception:
+        pass
+
+
+def _run_assistant_agent_loop(
+    state_ctx: dict,
+    working_messages: list,
+    turn_messages: list,
+    steps_executed: list,
+    thinking_parts: list,
+    current_sig: str,
+    served_model: str,
+    current_resp: str,
+    current_tool_calls: list,
+    res_obj: dict = None,
+    pending_tool_queue: list = None,
+    step_idx_start: int = 1,
+    on_event=None,
+) -> dict:
+    """Runs multi-step native/fenced tool execution with human-approval pause & resume."""
+    exec_mode = state_ctx["exec_mode"]
+    enable_system_commands = state_ctx["enable_system_commands"]
+    target_model = state_ctx["target_model"]
+    target_thinking_level = state_ctx["target_thinking_level"]
+    system_prompt_full = state_ctx["system_prompt_full"]
+    tools_def = state_ctx["tools_def"]
+    is_explanatory_query = state_ctx["is_explanatory_query"]
+    user_wants_action = state_ctx["user_wants_action"]
+
+    # If resuming mid-batch after human approved/denied an earlier tool in current_tool_calls
+    if pending_tool_queue is not None:
+        for idx, tc in enumerate(pending_tool_queue):
+            tc_id = tc.get("id") or tc.get("name") or f"call_resume_{idx}"
+            tc_name = tc.get("name") or ""
+            try:
+                tc_args = json.loads(tc.get("argumentsJson") or "{}")
+                if not isinstance(tc_args, dict):
+                    tc_args = {}
+            except Exception:
+                tc_args = {}
+
+            current_step_num = len(steps_executed) + 1
+            if tc_name in _MUTATING_TOOL_NAMES and not enable_system_commands:
+                tool_result_obj = {"success": False, "error": f"Tool '{tc_name}' is disabled by user policy in Settings."}
+                steps_executed.append({
+                    "step": current_step_num,
+                    "type": "blocked",
+                    "action": tc_name,
+                    "tool": tc_name,
+                    "command": _format_action_command(tc_name, tc_args),
+                    "stdout": "",
+                    "stderr": tool_result_obj["error"],
+                    "exit_code": -1,
+                    "duration": 0.0,
+                })
+            else:
+                need_apr, risk_info = _should_require_approval(exec_mode, tc_name, tc_args)
+                if need_apr:
+                    return _pause_for_human_approval(
+                        state_ctx=state_ctx,
+                        kind="agent_tool",
+                        tool_name=tc_name,
+                        tool_args=tc_args,
+                        cmd_preview="",
+                        risk_info=risk_info,
+                        current_tc=tc,
+                        remaining_tool_calls=pending_tool_queue[idx + 1:],
+                        fenced_info=None,
+                        working_messages=working_messages,
+                        turn_messages=turn_messages,
+                        steps_executed=steps_executed,
+                        thinking_parts=thinking_parts,
+                        current_sig=current_sig,
+                        served_model=served_model,
+                        current_resp=current_resp,
+                        step_idx=step_idx_start,
+                    )
+                _emit_stream_event(on_event, "status", stage="tool", label=f"Running {tc_name}...")
+                tool_result_obj, step_rec = _execute_tool_item(tc_name, tc_args)
+                step_rec["step"] = current_step_num
+                steps_executed.append(step_rec)
+                _emit_stream_event(
+                    on_event,
+                    "intel",
+                    screen_intel=_compact_screen_intel(state_ctx.get("screen_intel")),
+                    steps=list(steps_executed),
+                )
+
+            tool_msg = {
+                "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_TOOL",
+                "text": json.dumps(tool_result_obj, ensure_ascii=False),
+                "toolCallId": tc_id,
+                "toolResultIsError": not bool(tool_result_obj.get("success", False)),
+            }
+            working_messages.append(tool_msg)
+            turn_messages.append(tool_msg)
+
+        _emit_stream_event(on_event, "status", stage="model", label="Synthesizing results...")
+        res_obj = _invoke_assistant_model(
+            "",
+            target_model,
+            system_prompt=system_prompt_full,
+            messages=working_messages,
+            tools=tools_def,
+            thinking_level=target_thinking_level,
+        )
+        if res_obj.get("ok") and (res_obj.get("response") or res_obj.get("toolCalls")):
+            current_resp = res_obj.get("response") or ""
+            if res_obj.get("thinking"):
+                thinking_parts.append(res_obj["thinking"])
+                _emit_stream_event(on_event, "thinking", thinking="\n\n---\n\n".join(p for p in thinking_parts if p).strip())
+            current_sig = res_obj.get("thinkingSignature") or current_sig
+            current_tool_calls = res_obj.get("toolCalls") or []
+            served_model = res_obj.get("servedModel") or served_model
+        else:
+            current_tool_calls = []
+
+    for step_idx in range(step_idx_start, 7):
+        # Case A: Native structured toolCalls from GetModelResponse
+        if current_tool_calls:
+            model_msg = {
+                "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL",
+                "text": current_resp,
+                "toolCalls": current_tool_calls,
+            }
+            if res_obj and res_obj.get("thinking"):
+                model_msg["thinking"] = res_obj["thinking"]
+            if current_sig:
+                model_msg["thinkingSignature"] = current_sig
+            working_messages.append(model_msg)
+            turn_messages.append(model_msg)
+
+            for idx, tc in enumerate(current_tool_calls):
+                tc_id = tc.get("id") or tc.get("name") or f"call_{step_idx}"
+                tc_name = tc.get("name") or ""
+                try:
+                    tc_args = json.loads(tc.get("argumentsJson") or "{}")
+                    if not isinstance(tc_args, dict):
+                        tc_args = {}
+                except Exception:
+                    tc_args = {}
+
+                current_step_num = len(steps_executed) + 1
+                if tc_name in _MUTATING_TOOL_NAMES and not enable_system_commands:
+                    tool_result_obj = {"success": False, "error": f"Tool '{tc_name}' is disabled by user policy in Settings."}
+                    steps_executed.append({
+                        "step": current_step_num,
+                        "type": "blocked",
+                        "action": tc_name,
+                        "tool": tc_name,
+                        "command": _format_action_command(tc_name, tc_args),
+                        "stdout": "",
+                        "stderr": tool_result_obj["error"],
+                        "exit_code": -1,
+                        "duration": 0.0,
+                    })
+                else:
+                    need_apr, risk_info = _should_require_approval(exec_mode, tc_name, tc_args)
+                    if need_apr:
+                        return _pause_for_human_approval(
+                            state_ctx=state_ctx,
+                            kind="agent_tool",
+                            tool_name=tc_name,
+                            tool_args=tc_args,
+                            cmd_preview="",
+                            risk_info=risk_info,
+                            current_tc=tc,
+                            remaining_tool_calls=current_tool_calls[idx + 1:],
+                            fenced_info=None,
+                            working_messages=working_messages,
+                            turn_messages=turn_messages,
+                            steps_executed=steps_executed,
+                            thinking_parts=thinking_parts,
+                            current_sig=current_sig,
+                            served_model=served_model,
+                            current_resp=current_resp,
+                            step_idx=step_idx,
+                        )
+                    _emit_stream_event(on_event, "status", stage="tool", label=f"Running {tc_name}...")
+                    tool_result_obj, step_rec = _execute_tool_item(tc_name, tc_args)
+                    step_rec["step"] = current_step_num
+                    steps_executed.append(step_rec)
+                    _emit_stream_event(
+                        on_event,
+                        "intel",
+                        screen_intel=_compact_screen_intel(state_ctx.get("screen_intel")),
+                        steps=list(steps_executed),
+                    )
+
+                tool_msg = {
+                    "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_TOOL",
+                    "text": json.dumps(tool_result_obj, ensure_ascii=False),
+                    "toolCallId": tc_id,
+                    "toolResultIsError": not bool(tool_result_obj.get("success", False)),
+                }
+                working_messages.append(tool_msg)
+                turn_messages.append(tool_msg)
+
+            _emit_stream_event(on_event, "status", stage="model", label="Analyzing output...")
+            res_obj = _invoke_assistant_model(
+                "",
+                target_model,
+                system_prompt=system_prompt_full,
+                messages=working_messages,
+                tools=tools_def,
+                thinking_level=target_thinking_level,
+            )
+            if not res_obj.get("ok") or (not res_obj.get("response") and not res_obj.get("toolCalls")):
+                break
+            current_resp = res_obj.get("response") or ""
+            if res_obj.get("thinking"):
+                thinking_parts.append(res_obj["thinking"])
+                _emit_stream_event(on_event, "thinking", thinking="\n\n---\n\n".join(p for p in thinking_parts if p).strip())
+            current_sig = res_obj.get("thinkingSignature") or current_sig
+            current_tool_calls = res_obj.get("toolCalls") or []
+            served_model = res_obj.get("servedModel") or served_model
+            continue
+
+        # Case B: Fenced markdown tool block compatibility + explanatory/hallucination guards
+        tool_type, tool_name, tool_args, cmd = _extract_fenced_tool_call(
+            current_resp,
+            allow_shell_fences=(step_idx == 1 and not is_explanatory_query),
+        )
+        if not tool_type and step_idx == 1 and user_wants_action and not any(s.get("type") != "screen_vision" for s in steps_executed):
+            claim_patterns = (
+                r"\bi (have|already) (created|made|written|opened|launched|executed|saved|deleted|started)\b",
+                r"\bi've (created|made|written|opened|launched|executed|saved|deleted|started)\b",
+                r"\b(created|saved|written) the file\b",
+                r"\bopened (notepad|file explorer|explorer|the application)\b",
+            )
+            if any(re.search(pat, current_resp.lower()) for pat in claim_patterns):
+                nudge_msgs = list(working_messages) + [
+                    {"role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL", "text": current_resp},
+                    {
+                        "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER",
+                        "text": "[SYSTEM GUARDRAIL] You claimed an action was performed without calling a tool. Execute the tool now and return only the tool call or verified result.",
+                    },
+                ]
+                nudge_res = _invoke_assistant_model(
+                    "",
+                    target_model,
+                    system_prompt=system_prompt_full,
+                    messages=nudge_msgs,
+                    tools=tools_def,
+                    thinking_level=target_thinking_level,
+                )
+                if nudge_res.get("ok"):
+                    current_resp = nudge_res.get("response") or current_resp
+                    if nudge_res.get("thinking"):
+                        thinking_parts.append(nudge_res["thinking"])
+                    current_sig = nudge_res.get("thinkingSignature") or current_sig
+                    if nudge_res.get("toolCalls"):
+                        res_obj = nudge_res
+                        current_tool_calls = nudge_res["toolCalls"]
+                        continue
+                    tool_type, tool_name, tool_args, cmd = _extract_fenced_tool_call(
+                        current_resp, allow_shell_fences=True
+                    )
+
+        if not tool_type or (is_explanatory_query and tool_type == "powershell"):
+            break
+
+        current_step_num = len(steps_executed) + 1
+        model_msg = {"role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL", "text": current_resp}
+        if res_obj and res_obj.get("thinking"):
+            model_msg["thinking"] = res_obj["thinking"]
+        if current_sig:
+            model_msg["thinkingSignature"] = current_sig
+        working_messages.append(model_msg)
+        turn_messages.append(model_msg)
+
+        eff_tname = tool_name if tool_type == "mcp" else "execute_powershell"
+        if not enable_system_commands and eff_tname in _MUTATING_TOOL_NAMES:
+            blocked_err = (
+                f"Action blocked: Tool '{eff_tname}' execution is disabled by user policy in Settings."
+                if tool_type == "mcp"
+                else "Command execution blocked: System command execution is disabled by user policy in Settings."
+            )
+            steps_executed.append({
+                "step": current_step_num,
+                "type": "blocked",
+                "action": eff_tname,
+                "tool": eff_tname,
+                "target": str((tool_args or {}).get("path") or (tool_args or {}).get("command") or cmd),
+                "command": _format_action_command(eff_tname, tool_args, cmd),
+                "stdout": "",
+                "stderr": blocked_err,
+                "exit_code": -1,
+                "duration": 0.0,
+            })
+            result_user_msg = {
+                "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER",
+                "text": f"[SYSTEM POLICY NOTICE] {blocked_err} Inform the user and provide manual instructions.",
+            }
+            working_messages.append(result_user_msg)
+            turn_messages.append(result_user_msg)
+            res_obj = _invoke_assistant_model(
+                "",
+                target_model,
+                system_prompt=system_prompt_full,
+                messages=working_messages,
+                tools=tools_def,
+                thinking_level=target_thinking_level,
+            )
+            if res_obj.get("ok") and res_obj.get("response"):
+                current_resp = res_obj["response"]
+                current_sig = res_obj.get("thinkingSignature") or current_sig
+            break
+
+        need_apr, risk_info = _should_require_approval(exec_mode, eff_tname, tool_args, cmd)
+        if need_apr:
+            return _pause_for_human_approval(
+                state_ctx=state_ctx,
+                kind="fenced_tool",
+                tool_name=eff_tname,
+                tool_args=tool_args,
+                cmd_preview=cmd,
+                risk_info=risk_info,
+                current_tc=None,
+                remaining_tool_calls=[],
+                fenced_info={"tool_type": tool_type, "tool_name": eff_tname, "tool_args": tool_args, "cmd": cmd},
+                working_messages=working_messages,
+                turn_messages=turn_messages,
+                steps_executed=steps_executed,
+                thinking_parts=thinking_parts,
+                current_sig=current_sig,
+                served_model=served_model,
+                current_resp=current_resp,
+                step_idx=step_idx,
+            )
+
+        if tool_type == "mcp":
+            _emit_stream_event(on_event, "status", stage="tool", label=f"Running {tool_name}...")
+            mcp_res = execute_mcp_tool(tool_name, tool_args, enforce_policy=False)
+            step_rec = _build_mcp_step_record(current_step_num, tool_name, tool_args, mcp_res)
+            steps_executed.append(step_rec)
+            _emit_stream_event(
+                on_event,
+                "intel",
+                screen_intel=_compact_screen_intel(state_ctx.get("screen_intel")),
+                steps=list(steps_executed),
+            )
+            result_user_msg = {
+                "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER",
+                "text": f"[MCP TOOL RESULT - {tool_name}]\n{json.dumps(mcp_res, indent=2)}\n\nSynthesize a clean final answer or call the next tool.",
+            }
+        else:
+            _emit_stream_event(on_event, "status", stage="tool", label="Running execute_powershell...")
+            exec_res = execute_system_command(cmd, enforce_policy=False)
+            step_rec = _build_mcp_step_record(current_step_num, "execute_powershell", {"command": cmd}, exec_res)
+            steps_executed.append(step_rec)
+            _emit_stream_event(
+                on_event,
+                "intel",
+                screen_intel=_compact_screen_intel(state_ctx.get("screen_intel")),
+                steps=list(steps_executed),
+            )
+            err_msg = f"Error: {exec_res['stderr']}\n" if exec_res.get("stderr") else ""
+            result_user_msg = {
+                "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER",
+                "text": f"[SYSTEM TOOL RESULT]\nCommand: {cmd}\nOutput:\n{exec_res['stdout'] or '(no stdout)'}\n{err_msg}Exit Code: {exec_res['exit_code']} ({exec_res['duration']}s)\n\nSynthesize a clean final answer or call the next tool.",
+            }
+
+        working_messages.append(result_user_msg)
+        turn_messages.append(result_user_msg)
+        _emit_stream_event(on_event, "status", stage="model", label="Analyzing output...")
+        res_obj = _invoke_assistant_model(
+            "",
+            target_model,
+            system_prompt=system_prompt_full,
+            messages=working_messages,
+            tools=tools_def,
+            thinking_level=target_thinking_level,
+        )
+        if not res_obj.get("ok") or (not res_obj.get("response") and not res_obj.get("toolCalls")):
+            break
+        current_resp = res_obj.get("response") or ""
+        if res_obj.get("thinking"):
+            thinking_parts.append(res_obj["thinking"])
+            _emit_stream_event(on_event, "thinking", thinking="\n\n---\n\n".join(p for p in thinking_parts if p).strip())
+        current_sig = res_obj.get("thinkingSignature") or current_sig
+        current_tool_calls = res_obj.get("toolCalls") or []
+        served_model = res_obj.get("servedModel") or served_model
+
+    final_resp = (current_resp or "").strip()
+    if len(final_resp) >= 2 and final_resp[0] == final_resp[-1] and final_resp[0] in ('"', "'"):
+        final_resp = final_resp[1:-1].strip()
+    if not final_resp and steps_executed:
+        last_st = steps_executed[-1]
+        if last_st.get("type") == "denied":
+            final_resp = f"Action denied: `{last_st.get('command') or last_st.get('action')}` was not executed."
+        else:
+            out_preview = (last_st.get("stdout") or last_st.get("stderr") or "").strip()
+            final_resp = (
+                f"Executed `{last_st.get('command') or last_st.get('action')}` (Exit {last_st.get('exit_code', 0)})."
+                + (f"\n\n```\n{out_preview[:1500]}\n```" if out_preview else "")
+            )
+
+    thinking_text = "\n\n---\n\n".join(p for p in thinking_parts if p).strip()
+    final_model_msg = {
+        "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL",
+        "text": final_resp,
+    }
+    if thinking_text:
+        final_model_msg["thinking"] = thinking_text
+    if current_sig:
+        final_model_msg["thinkingSignature"] = current_sig
+    working_messages.append(final_model_msg)
+    turn_messages.append(final_model_msg)
+
+    _persist_completed_turn(
+        state_ctx=state_ctx,
+        final_resp=final_resp,
+        thinking_parts=thinking_parts,
+        current_sig=current_sig,
+        working_messages=working_messages,
+        turn_messages=turn_messages,
+        steps_executed=steps_executed,
+        served_model=served_model,
+    )
+
+    return {
+        "success": True,
+        "status": "completed",
+        "response": final_resp,
+        "thinking": thinking_text,
+        "thinking_signature": current_sig,
+        "conversation_id": state_ctx["conversation_id"],
+        "turn_messages": _compact_turn_messages(turn_messages),
+        "model": served_model,
+        "execution_mode": exec_mode,
+        "web_search_active": len(state_ctx.get("web_citations") or []) > 0,
+        "citations": state_ctx.get("web_citations") or [],
+        "steps": steps_executed,
+        "screen_analysis_active": bool(state_ctx.get("screen_analysis_active")),
+        "screen_intel": _compact_screen_intel(state_ctx.get("screen_intel")),
+    }
+
+
+def resolve_assistant_approval(approval_id: str, decision: str = "allow", edited_command: str = None, on_event=None) -> dict:
+    """Resumes a paused assistant action after the user clicks Allow Run or Deny."""
+    state = _pop_pending_approval_state(approval_id)
+    if not state:
+        return {"success": False, "error": "Approval request expired or already processed."}
+
+    dec = str(decision or "").strip().lower()
+    allowed = dec in ("allow", "approve", "approved", "run", "yes", "true", "1")
+    kind = state.get("kind") or "agent_tool"
+    pending_action = state.get("pending_action") or {}
+    tname = pending_action.get("tool") or "execute_powershell"
+    targs = dict(pending_action.get("arguments") or {})
+    steps_executed = list(state.get("steps_executed") or [])
+    step_num = len(steps_executed) + 1
+    cmd_str = (edited_command.strip() if isinstance(edited_command, str) and edited_command.strip() else "") or pending_action.get("command") or ""
+
+    if kind == "direct_command":
+        direct_cmd = cmd_str or state.get("direct_cmd") or ""
+        if allowed:
+            cmd_result = execute_system_command(direct_cmd, enforce_policy=False)
+            steps_executed.append({
+                "step": step_num,
+                "type": "powershell",
+                "action": "execute_command",
+                "command": direct_cmd,
+                "stdout": cmd_result["stdout"],
+                "stderr": cmd_result["stderr"],
+                "exit_code": cmd_result["exit_code"],
+                "duration": cmd_result["duration"],
+                "approved_by_user": True,
+            })
+            output_body = (
+                f"```powershell\n$ {direct_cmd}\n"
+                f"{cmd_result['stdout'] if cmd_result['stdout'] else (cmd_result['stderr'] or '(Command finished with no output)')}\n"
+                f"```\n"
+                f"*(Execution time: {cmd_result['duration']}s • Exit Code: {cmd_result['exit_code']})*"
+            )
+        else:
+            steps_executed.append({
+                "step": step_num,
+                "type": "denied",
+                "action": "execute_command",
+                "command": direct_cmd,
+                "stdout": "",
+                "stderr": "Command execution denied by user.",
+                "exit_code": -1,
+                "duration": 0.0,
+            })
+            output_body = f"Command execution cancelled: `$ {direct_cmd}`"
+
+        turn_msgs = [{"role": "assistant", "content": output_body}]
+        _persist_completed_turn(
+            state_ctx=state,
+            final_resp=output_body,
+            thinking_parts=[],
+            current_sig="",
+            working_messages=list(state.get("working_messages") or []) + [{"role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL", "text": output_body}],
+            turn_messages=turn_msgs,
+            steps_executed=steps_executed,
+            served_model=state.get("served_model") or "",
+        )
+        return {
+            "success": True,
+            "status": "completed",
+            "response": output_body,
+            "conversation_id": state["conversation_id"],
+            "is_system_command": True,
+            "execution_mode": state.get("exec_mode", "review_dangerous"),
+            "steps": steps_executed,
+            "turn_messages": turn_msgs,
+        }
+
+    working_messages = list(state.get("working_messages") or [])
+    turn_messages = list(state.get("turn_messages") or [])
+    thinking_parts = list(state.get("thinking_parts") or [])
+    current_sig = state.get("current_sig") or ""
+    served_model = state.get("served_model") or state.get("target_model") or ""
+
+    if allowed:
+        if edited_command and edited_command.strip() and tname in ("execute_powershell", "execute_command", "run_python"):
+            if tname == "run_python":
+                targs["code"] = edited_command.strip()
+            else:
+                targs["command"] = edited_command.strip()
+        _emit_stream_event(on_event, "status", stage="tool", label=f"Executing approved {tname}...")
+        tool_result_obj, step_rec = _execute_tool_item(tname, targs, cmd_override=(edited_command.strip() if edited_command else ""))
+        step_rec["step"] = step_num
+        step_rec["approved_by_user"] = True
+        steps_executed.append(step_rec)
+        _emit_stream_event(
+            on_event,
+            "intel",
+            screen_intel=_compact_screen_intel(state.get("screen_intel")),
+            steps=list(steps_executed),
+        )
+    else:
+        tool_result_obj = {
+            "success": False,
+            "denied_by_user": True,
+            "error": "User denied execution of this action. Do not attempt to run it; acknowledge gracefully and suggest an alternative or summarize without running it.",
+        }
+        steps_executed.append({
+            "step": step_num,
+            "type": "denied",
+            "action": tname,
+            "tool": tname,
+            "target": pending_action.get("target") or "",
+            "command": cmd_str,
+            "stdout": "",
+            "stderr": "Action denied by user.",
+            "exit_code": -1,
+            "duration": 0.0,
+        })
+
+    if kind == "agent_tool":
+        tc = state.get("current_tc") or {}
+        tc_id = tc.get("id") or tc.get("name") or f"call_{step_num}"
+        tool_msg = {
+            "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_TOOL",
+            "text": json.dumps(tool_result_obj, ensure_ascii=False),
+            "toolCallId": tc_id,
+            "toolResultIsError": not bool(tool_result_obj.get("success", False)),
+        }
+        working_messages.append(tool_msg)
+        turn_messages.append(tool_msg)
+        return _run_assistant_agent_loop(
+            state_ctx=state,
+            working_messages=working_messages,
+            turn_messages=turn_messages,
+            steps_executed=steps_executed,
+            thinking_parts=thinking_parts,
+            current_sig=current_sig,
+            served_model=served_model,
+            current_resp=state.get("current_resp") or "",
+            current_tool_calls=[],
+            res_obj=None,
+            pending_tool_queue=list(state.get("remaining_tool_calls") or []),
+            step_idx_start=int(state.get("step_idx") or 1) + 1,
+            on_event=on_event,
+        )
+
+    # Fenced tool resume
+    if allowed:
+        if tname in ("execute_powershell", "execute_command"):
+            err_msg = f"Error: {tool_result_obj.get('stderr')}\n" if tool_result_obj.get("stderr") else ""
+            res_text = f"[SYSTEM TOOL RESULT]\nCommand: {cmd_str}\nOutput:\n{tool_result_obj.get('stdout') or '(no stdout)'}\n{err_msg}Exit Code: {tool_result_obj.get('exit_code')} ({tool_result_obj.get('duration')}s)\n\nSynthesize a clean final answer or call the next tool."
+        else:
+            res_text = f"[MCP TOOL RESULT - {tname}]\n{json.dumps(tool_result_obj, indent=2)}\n\nSynthesize a clean final answer or call the next tool."
+    else:
+        res_text = f"[USER DENIED ACTION - {tname}]\nCommand: {cmd_str}\nThe user clicked Deny and refused execution. Inform the user clearly and do not run this command."
+
+    result_user_msg = {"role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER", "text": res_text}
+    working_messages.append(result_user_msg)
+    turn_messages.append(result_user_msg)
+
+    res_obj = _invoke_assistant_model(
+        "",
+        state["target_model"],
+        system_prompt=state["system_prompt_full"],
+        messages=working_messages,
+        tools=state["tools_def"],
+        thinking_level=state["target_thinking_level"],
+    )
+    next_resp = res_obj.get("response") or (f"Action `{tname}` was denied." if not allowed else "")
+    if res_obj.get("ok") and res_obj.get("thinking"):
+        thinking_parts.append(res_obj["thinking"])
+    if res_obj.get("thinkingSignature"):
+        current_sig = res_obj["thinkingSignature"]
+    served_model = res_obj.get("servedModel") or served_model
+
+    return _run_assistant_agent_loop(
+        state_ctx=state,
+        working_messages=working_messages,
+        turn_messages=turn_messages,
+        steps_executed=steps_executed,
+        thinking_parts=thinking_parts,
+        current_sig=current_sig,
+        served_model=served_model,
+        current_resp=next_resp,
+        current_tool_calls=res_obj.get("toolCalls") or [],
+        res_obj=res_obj,
+        pending_tool_queue=None,
+        step_idx_start=int(state.get("step_idx") or 1) + 1,
+        on_event=on_event,
+    )
+
 
 def query_gemini_assistant(
     prompt: str,
     history: list = None,
     model: str = None,
+    thinking_level: str = None,
+    conversation_id: str = None,
     system_instruction: str = None,
     screenshot_info: dict = None,
     enable_web_search: bool = False,
-    mode: str = None
+    mode: str = None,
+    persist_history: bool = True,
+    on_event=None,
 ) -> dict:
-    """Queries Gemini via local Language Server with multi-turn memory, system prompt, vision, web citations,
-    and autonomous multi-step execution loop for system/file inspections."""
+    """Queries Gemini directly via GetModelResponse with multi-turn encrypted thinking memory
+    (thinkingSignature), persistent conversation history, inline vision, and approval-gated tool execution."""
     if not prompt or not prompt.strip():
         return {"success": False, "error": "Empty prompt"}
 
-    clean_prompt = prompt.strip()
+    auth_state = llm_refiner.get_antigravity_auth_status(allow_start=True)
+    if not auth_state.get("installed"):
+        db.clear_user_profile()
+        return {
+            "success": False,
+            "error": f"Google Antigravity is required for AI models to work, but it is not installed. Install it from {llm_refiner.ANTIGRAVITY_DOWNLOAD_URL}"
+        }
+    if auth_state.get("logged_out") or not auth_state.get("authenticated"):
+        db.clear_user_profile()
+        return {
+            "success": False,
+            "logged_out": True,
+            "error": "You are signed out of Google Antigravity. Open Antigravity and sign in with your Google account so AI models can work."
+        }
 
-    # Load persistent AI assistant configuration defaults from SQLite / config.json
+    clean_prompt = prompt.strip()
+    conv_id = str(conversation_id or uuid.uuid4())
+    account_email = str(auth_state.get("email") or "")
+
     cfg = db.load_config() if hasattr(db, "load_config") else {}
-    target_model = model or cfg.get("ai_assistant_model") or "MODEL_GOOGLE_GEMINI_2_5_FLASH"
-    enable_system_commands = cfg.get("enable_system_commands", True)
+    live_cache = llm_refiner._read_live_models_cache()
+    default_live_asst = live_cache.get("defaultAssistantModel") or "MODEL_GOOGLE_GEMINI_2_5_FLASH"
+    target_model = model or cfg.get("ai_assistant_model") or default_live_asst
+    target_thinking_level = thinking_level or cfg.get("ai_assistant_thinking_level") or "high"
+    exec_mode = get_effective_execution_mode(cfg)
+    enable_system_commands = (exec_mode != "disabled")
     enable_screen_vision = cfg.get("enable_screen_vision", True)
 
+    resolved_mode = mode or cfg.get("ai_assistant_mode", "general")
     if system_instruction and system_instruction.strip():
         instruction = system_instruction.strip()
     else:
-        resolved_mode = mode or cfg.get("ai_assistant_mode", "general")
         saved_presets = cfg.get("ai_assistant_presets", {}) if isinstance(cfg.get("ai_assistant_presets"), dict) else {}
         if resolved_mode == "custom":
             custom_prompt = cfg.get("ai_assistant_custom_prompt") or cfg.get("ai_assistant_system_prompt") or ""
@@ -1078,8 +2707,11 @@ def query_gemini_assistant(
             )
             return {
                 "success": True,
+                "status": "completed",
                 "response": output_body,
+                "conversation_id": conv_id,
                 "is_system_command": True,
+                "execution_mode": exec_mode,
                 "command_result": {"success": False, "stderr": "Execution disabled in Settings", "exit_code": -1, "duration": 0.0, "command": cmd_to_run},
                 "steps": [{
                     "step": 1,
@@ -1093,6 +2725,48 @@ def query_gemini_assistant(
                 }]
             }
 
+        need_apr, risk_info = _should_require_approval(exec_mode, "execute_powershell", {"command": cmd_to_run}, cmd_to_run)
+        if need_apr:
+            state_ctx = {
+                "conversation_id": conv_id,
+                "user_prompt": clean_prompt,
+                "user_attachments": [],
+                "exec_mode": exec_mode,
+                "resolved_mode": resolved_mode,
+                "enable_system_commands": enable_system_commands,
+                "target_model": target_model,
+                "target_thinking_level": target_thinking_level,
+                "system_prompt_full": "",
+                "tools_def": [],
+                "web_citations": [],
+                "screen_intel": None,
+                "screen_analysis_active": False,
+                "is_explanatory_query": False,
+                "user_wants_action": True,
+                "account_email": account_email,
+                "persist_history": persist_history,
+                "direct_cmd": cmd_to_run,
+            }
+            return _pause_for_human_approval(
+                state_ctx=state_ctx,
+                kind="direct_command",
+                tool_name="execute_powershell",
+                tool_args={"command": cmd_to_run},
+                cmd_preview=cmd_to_run,
+                risk_info=risk_info,
+                current_tc=None,
+                remaining_tool_calls=[],
+                fenced_info=None,
+                working_messages=[],
+                turn_messages=[],
+                steps_executed=[],
+                thinking_parts=[],
+                current_sig="",
+                served_model="",
+                current_resp="",
+                step_idx=1,
+            )
+
         cmd_result = execute_system_command(cmd_to_run, enforce_policy=False)
         output_body = (
             f"```powershell\n$ {cmd_to_run}\n"
@@ -1100,21 +2774,45 @@ def query_gemini_assistant(
             f"```\n"
             f"*(Execution time: {cmd_result['duration']}s • Exit Code: {cmd_result['exit_code']})*"
         )
+        direct_steps = [{
+            "step": 1,
+            "type": "powershell",
+            "action": "execute_command",
+            "command": cmd_to_run,
+            "stdout": cmd_result["stdout"],
+            "stderr": cmd_result["stderr"],
+            "exit_code": cmd_result["exit_code"],
+            "duration": cmd_result["duration"]
+        }]
+        _persist_completed_turn(
+            state_ctx={
+                "conversation_id": conv_id,
+                "user_prompt": clean_prompt,
+                "user_attachments": [],
+                "web_citations": [],
+                "screen_intel": None,
+                "resolved_mode": resolved_mode,
+                "exec_mode": exec_mode,
+                "account_email": account_email,
+                "persist_history": persist_history,
+            },
+            final_resp=output_body,
+            thinking_parts=[],
+            current_sig="",
+            working_messages=[{"role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER", "text": clean_prompt}, {"role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL", "text": output_body}],
+            turn_messages=[{"role": "assistant", "content": output_body}],
+            steps_executed=direct_steps,
+            served_model=target_model,
+        )
         return {
             "success": True,
+            "status": "completed",
             "response": output_body,
+            "conversation_id": conv_id,
             "is_system_command": True,
+            "execution_mode": exec_mode,
             "command_result": cmd_result,
-            "steps": [{
-                "step": 1,
-                "type": "powershell",
-                "action": "execute_command",
-                "command": cmd_to_run,
-                "stdout": cmd_result["stdout"],
-                "stderr": cmd_result["stderr"],
-                "exit_code": cmd_result["exit_code"],
-                "duration": cmd_result["duration"]
-            }]
+            "steps": direct_steps,
         }
 
     # Auto-detect screen analysis & question-solving intent
@@ -1125,12 +2823,12 @@ def query_gemini_assistant(
     elif enable_screen_vision and is_screen_query(clean_prompt):
         is_screen_req = True
 
-    # 1. Resolve raw image bytes and file path for multimodal vision & OCR
     media_items = []
     raw_b64 = None
     snap_path = None
     img_mime = "image/jpeg"
     img_ext = "jpg"
+    user_attachments = []
 
     if screenshot_info:
         data_url = screenshot_info.get("data_url") or ""
@@ -1162,6 +2860,7 @@ def query_gemini_assistant(
                 pass
 
     if not raw_b64 and is_screen_req and enable_screen_vision:
+        _emit_stream_event(on_event, "status", stage="screen", label="Capturing active screen...")
         captured = capture_screen(enforce_policy=False)
         if captured.get("success"):
             snap_path = captured.get("file_path")
@@ -1172,13 +2871,26 @@ def query_gemini_assistant(
             except Exception:
                 pass
 
-    # 2. Extract OCR text and stage multimodal artifact via Language Server
+    if raw_b64 and persist_history:
+        att_info = screenshot_info if (screenshot_info and (screenshot_info.get("data_url") or screenshot_info.get("file_path"))) else {
+            "file_path": snap_path,
+            "data_url": f"data:{img_mime};base64,{raw_b64}",
+            "label": "Screen Capture",
+        }
+        try:
+            user_attachments = db.save_assistant_media(att_info)
+        except Exception:
+            user_attachments = []
+
     ocr_extracted_text = ""
     if raw_b64:
         try:
             import io
             img_bytes = base64.b64decode(raw_b64)
             pil_img = Image.open(io.BytesIO(img_bytes))
+            if user_attachments and not user_attachments[0].get("width"):
+                user_attachments[0]["width"] = pil_img.width
+                user_attachments[0]["height"] = pil_img.height
             try:
                 import winocr
                 ocr_res = winocr.recognize_pil_sync(pil_img)
@@ -1189,16 +2901,10 @@ def query_gemini_assistant(
         except Exception as img_err:
             print(f"[Assistant] Image decoding notice: {img_err}")
 
-        art_uri = stage_media_artifact(raw_b64, mime_type=img_mime, display_name=f"user_screenshot.{img_ext}")
-        if art_uri:
-            media_items.append({"mimeType": img_mime, "uri": art_uri})
+        media_items.append({"mimeType": img_mime, "inlineData": raw_b64})
 
-    # 3. Screen intelligence (foreground application & active control)
-    screen_intel = None
-    if is_screen_req:
-        screen_intel = extract_screen_intelligence(snap_path)
+    screen_intel = extract_screen_intelligence(snap_path) if is_screen_req else None
 
-    # Auto-detect or honor web search request (strictly when needed)
     web_citations = []
     should_search = False
     lower_p = clean_prompt.lower()
@@ -1207,110 +2913,91 @@ def query_gemini_assistant(
         "google ", "latest news", "who won", "current price", "weather in", "stock price",
         "recent news", "what happened today", "live score", "news on", "breakthroughs in"
     )
-    # Only search if user explicitly requested search, and NEVER for screen analysis or code questions
     if not is_screen_req:
         if enable_web_search or any(k in lower_p for k in web_search_triggers):
             should_search = True
-
     if should_search:
+        _emit_stream_event(on_event, "status", stage="web", label="Searching live web...")
         search_res = search_web_unified(clean_prompt)
         web_citations = search_res.get("results", [])
 
-    # Build prompt envelope with history, vision intelligence, web citations & MCP instructions
+    if exec_mode == "always_ask":
+        approval_note = "Approval Policy: MANUAL APPROVAL — EVERY command or mutating action will pause for user Allow Run confirmation before executing."
+    elif exec_mode == "review_dangerous":
+        approval_note = "Approval Policy: SMART REVIEW — safe read-only inspections run automatically; dangerous, destructive, registry, or file-overwriting actions pause for user Allow Run approval."
+    else:
+        approval_note = "Approval Policy: UNRESTRICTED FULL AUTOMATION — tools and commands run autonomously."
+
     if enable_system_commands:
-        mcp_instruction = (
-            "\n--- MODEL CONTEXT PROTOCOL (MCP) & SYSTEM TOOL CAPABILITIES ---\n"
-            "You have direct access to deterministic system tools via MCP. When you need to inspect files, search directories, "
-            "read or write files, open apps, check system status, or run commands, output either a ```call_mcp block with JSON arguments, or a ```execute_powershell block:\n"
-            "1. Search Files: ```call_mcp\n{\"tool\": \"search_files\", \"arguments\": {\"path\": \"...\", \"pattern\": \"*.pdf\"}}\n```\n"
-            "2. List Directory: ```call_mcp\n{\"tool\": \"list_directory\", \"arguments\": {\"path\": \"...\"}}\n```\n"
-            "3. Read File: ```call_mcp\n{\"tool\": \"read_file\", \"arguments\": {\"path\": \"...\", \"max_bytes\": 50000}}\n```\n"
-            "4. Write File: ```call_mcp\n{\"tool\": \"write_file\", \"arguments\": {\"path\": \"...\", \"content\": \"...\"}}\n```\n"
-            "5. Launch App / Open File: ```call_mcp\n{\"tool\": \"launch_app\", \"arguments\": {\"path\": \"notepad.exe\"}}\n```\n"
-            "6. System Info: ```call_mcp\n{\"tool\": \"get_system_info\", \"arguments\": {}}\n```\n"
-            "7. Fetch URL: ```call_mcp\n{\"tool\": \"fetch_url\", \"arguments\": {\"url\": \"https://...\"}}\n```\n"
-            "8. Terminal / PowerShell: ```execute_powershell\n<command>\n```\n"
-            "Output ONLY the tool block when an action or tool is required. The system will execute it and return the verified result for your next turn.\n"
-            "--- END MCP CAPABILITIES ---\n"
+        tool_policy_note = (
+            "\n--- SYSTEM & TOOL CAPABILITIES ---\n"
+            "You have direct deterministic tools (`search_files`, `list_directory`, `read_file`, `write_file`, "
+            "`launch_app`, `get_system_info`, `fetch_url`, `execute_powershell`, `run_python`). All commands execute silently "
+            "without console popup windows. Use native tool calls whenever you need to inspect files, run Python/PowerShell, "
+            "check system status, or launch apps.\n"
+            f"{approval_note}\n"
         )
     else:
-        mcp_instruction = (
-            "\n--- MODEL CONTEXT PROTOCOL (MCP) RESTRICTED POLICY ---\n"
-            "NOTICE: Autonomous system command execution, application launching, and file modification tools are DISABLED by user policy in Settings.\n"
-            "You CANNOT execute terminal commands (```execute_powershell) or write files (write_file). "
-            "You MAY still use read-only inspection tools if necessary: ```call_mcp with 'read_file', 'list_directory', 'search_files', 'get_system_info', or 'fetch_url'.\n"
-            "If the user asks you to execute a command, launch an app, or modify a file, politely inform them that command execution is disabled in Settings, and provide the command or code for them to review or run manually.\n"
-            "--- END SYSTEM POLICY ---\n"
+        tool_policy_note = (
+            "\n--- SYSTEM TOOL RESTRICTED POLICY ---\n"
+            "NOTICE: System command execution (`execute_powershell`, `run_python`), application launching (`launch_app`), and file writes "
+            "(`write_file`) are DISABLED by user policy in Settings. Only read-only tools (`search_files`, `list_directory`, "
+            "`read_file`, `get_system_info`, `fetch_url`) are permitted.\n"
         )
-    envelope_parts = [instruction.strip(), mcp_instruction, "\n"]
+    system_prompt_full = f"{instruction.strip()}\n{tool_policy_note}"
+    tools_def = _get_assistant_tools(bool(enable_system_commands))
 
-    if history and len(history) > 0:
-        envelope_parts.append("\n--- CONVERSATION HISTORY ---")
-        for turn in history[-8:]:  # Keep past 8 turns for instant recall
-            role = turn.get("role", "user").upper()
-            content = turn.get("content", "")
-            envelope_parts.append(f"{role}: {content}")
-        envelope_parts.append("--- END CONVERSATION HISTORY ---\n")
-
-    if web_citations and len(web_citations) > 0:
-        envelope_parts.append("\n--- REAL-TIME WEB SEARCH INTELLIGENCE ---")
+    turn_parts = []
+    if web_citations:
+        turn_parts.append("--- REAL-TIME WEB SEARCH INTELLIGENCE ---")
         for i, c in enumerate(web_citations, 1):
-            envelope_parts.append(f"[{i}] {c['title']} ({c.get('source', 'Web')})\nSummary: {c['snippet']}\nURL: {c['url']}")
-        envelope_parts.append("--- END WEB SEARCH INTELLIGENCE ---")
-        envelope_parts.append("INSTRUCTION: Use the verified real-time web intelligence above to provide an accurate, up-to-date answer with citations [1], [2] where relevant.\n")
+            turn_parts.append(f"[{i}] {c['title']} ({c.get('source', 'Web')})\nSummary: {c['snippet']}\nURL: {c['url']}")
+        turn_parts.append("Use the verified web intelligence above with citations [1], [2] where relevant.\n--- END WEB SEARCH ---")
 
     if screen_intel:
-        envelope_parts.append("\n--- LIVE SCREEN VISION & CONTEXT INTELLIGENCE ---")
-        envelope_parts.append(f"Active Foreground Application: {screen_intel['app_name']}")
-        envelope_parts.append(f"Active Window Title: {screen_intel['window_title'] or 'Main Workspace'}")
+        turn_parts.append("--- LIVE SCREEN CONTEXT ---")
+        turn_parts.append(f"Active Foreground App: {screen_intel['app_name']} | Window: {screen_intel['window_title'] or 'Main Workspace'}")
         if screen_intel.get("focused_element"):
-            envelope_parts.append(f"Focused UI Control: {screen_intel['focused_element']}")
-
+            turn_parts.append(f"Focused Control: {screen_intel['focused_element']}")
         if screen_intel.get("field_content"):
-            envelope_parts.append(f"\nACTIVE EDITOR / TEXT FIELD CONTENT:\n\"\"\"\n{screen_intel['field_content']}\n\"\"\"")
-        envelope_parts.append("\n[NATIVE SCREENSHOT ATTACHED: High-resolution pixel-perfect screen capture is available. Read all text, code, questions, and UI elements directly from the image.]")
-        envelope_parts.append("--- END LIVE SCREEN INTELLIGENCE ---\n")
+            turn_parts.append(f"ACTIVE TEXT FIELD:\n\"\"\"\n{screen_intel['field_content']}\n\"\"\"")
+        turn_parts.append("[NATIVE SCREENSHOT ATTACHED]")
 
     if ocr_extracted_text:
-        envelope_parts.append(
-            "\n--- LIVE SCREEN / DOCUMENT / PDF OCR EXTRACTED TEXT ---\n"
-            f"{ocr_extracted_text}\n"
-            "--- END EXTRACTED OCR TEXT ---\n"
-            "NOTE: The exact raw text, questions, code, and symbols above were extracted directly from the attached screen/document using Windows OCR engine. "
-            "Use both this extracted text and the high-resolution visual image to answer with 100% accuracy.\n"
-        )
+        turn_parts.append(f"--- WINDOWS OCR EXTRACTED TEXT ---\n{ocr_extracted_text}\n--- END OCR TEXT ---")
 
     if screen_intel or ocr_extracted_text or media_items:
-        envelope_parts.append(
-            "MANDATORY INSTRUCTIONS FOR SCREEN QUESTION SOLVING & ANALYSIS:\n"
-            "1. **Analyze What is Happening**: Summarize what is currently displayed on the user's screen (the application, open question/test, document, or code environment).\n"
-            "2. **Identify Questions or Issues**: Identify and transcribe the exact question(s), problem statements, multiple-choice options (A, B, C, D), test cases, or errors shown on screen.\n"
-            "3. **Autonomous Tool Execution (If Needed)**: If solving the problem, testing code, calculating results, or investigating files requires executing PowerShell commands or MCP tools, output the tool block.\n"
-            "   The system will automatically execute it and return the output before you finalize your answer.\n"
-            "4. **Deliver Step-by-Step Solution & Definitive Answer**:\n"
-            "   - Walk through the mathematical/logical/programming reasoning step-by-step.\n"
-            "   - State the definitive answer clearly (e.g. **Correct Answer: (Option ...)** or provide the fixed code block).\n"
-            "   - Conclude with an analysis of what actions were taken and why.\n"
+        turn_parts.append(
+            "Analyze the displayed screen/question carefully using both the attached image and context, run tools if verification is needed, and deliver a clear step-by-step solution."
         )
     elif screenshot_info and screenshot_info.get("file_path"):
-        envelope_parts.append(
-            f"[SCREENSHOT ATTACHED: User took a screenshot of their active screen ({screenshot_info.get('width')}x{screenshot_info.get('height')}). "
-            f"Screen context indicates active desktop workflow.]"
-        )
+        turn_parts.append(f"[SCREENSHOT ATTACHED ({screenshot_info.get('width')}x{screenshot_info.get('height')})]")
 
-    envelope_parts.append(f"USER: {clean_prompt}")
-    envelope_parts.append("ASSISTANT:")
-    full_prompt = "\n".join(envelope_parts)
+    user_turn_text = (("\n".join(turn_parts) + f"\n\n{clean_prompt}") if turn_parts else clean_prompt)
+    current_user_msg = {"role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER", "text": user_turn_text}
+    if media_items:
+        current_user_msg["media"] = media_items
+
+    # Rehydrate prior structured turns (RAM cache -> SQLite persistent history -> frontend history)
+    session_msgs = _load_session_messages(conv_id) if (conversation_id or (history and len(history) > 0)) else []
+    if not session_msgs and persist_history and conversation_id:
+        try:
+            saved_conv = db.get_assistant_conversation(conv_id, include_media_data_urls=False)
+            if saved_conv and isinstance(saved_conv.get("messages"), list):
+                session_msgs = _history_to_proto_messages(saved_conv["messages"], current_prompt=clean_prompt)
+        except Exception:
+            pass
+    history_msgs = _history_to_proto_messages(history or [], current_prompt=clean_prompt)
+    if session_msgs and len(session_msgs) >= len(history_msgs):
+        prior_messages = session_msgs
+    else:
+        prior_messages = history_msgs
+
+    working_messages = list(prior_messages) + [current_user_msg]
+    turn_messages = []
 
     try:
-        resp_text, thinking_text = call_model_with_cascade(full_prompt, target_model, media_items=media_items)
-        if not resp_text:
-            return {"success": False, "error": "Empty model response"}
-
-        # Autonomous Multi-Step Execution Loop (up to 6 sequential steps)
         steps_executed = []
-
-        # Record screen analysis step if active
         if is_screen_req or screen_intel or media_items:
             app_title = screen_intel.get("app_name", "Desktop") if screen_intel else "Desktop"
             win_title = screen_intel.get("window_title", "") if screen_intel else ""
@@ -1329,306 +3016,74 @@ def query_gemini_assistant(
                 "exit_code": 0,
                 "duration": 0.12
             })
+            _emit_stream_event(
+                on_event,
+                "intel",
+                screen_intel=_compact_screen_intel(screen_intel),
+                steps=list(steps_executed),
+            )
 
-        current_resp = resp_text
-        current_ctx_prompt = full_prompt
+        _emit_stream_event(on_event, "status", stage="model", label="Thinking...")
+        res_obj = _invoke_assistant_model(
+            clean_prompt,
+            target_model,
+            media_items=media_items,
+            system_prompt=system_prompt_full,
+            messages=working_messages,
+            tools=tools_def,
+            thinking_level=target_thinking_level,
+        )
+        if not res_obj.get("ok") or (not res_obj.get("response") and not res_obj.get("toolCalls")):
+            return {"success": False, "error": res_obj.get("error") or "Empty model response"}
 
-        import re
+        current_resp = res_obj.get("response") or ""
+        thinking_parts = [res_obj["thinking"]] if res_obj.get("thinking") else []
+        if thinking_parts:
+            _emit_stream_event(on_event, "thinking", thinking=thinking_parts[0])
+        current_sig = res_obj.get("thinkingSignature") or ""
+        current_tool_calls = res_obj.get("toolCalls") or []
+        served_model = res_obj.get("servedModel") or target_model
+
         lower_clean = clean_prompt.lower()
         is_explanatory_query = bool(re.match(r"^(how to|how do i|how can i|what is|what are|what does|what command|which command|explain|show me|give me|draft|write a script|create a script|generate a script|example of|tutorial)\b", lower_clean))
         action_verbs = ("create", "make", "write", "open", "launch", "run", "execute", "delete", "remove", "save", "start", "kill", "search", "list", "check", "find", "count")
         user_wants_action = (not is_explanatory_query) and any(re.search(r'\b' + v + r'\b', lower_clean) for v in action_verbs)
 
-        for step_idx in range(1, 7):
-            is_tool_call = False
-            tool_type = ""
-            tool_name = ""
-            tool_args = {}
-            cmd = ""
-
-            # 1. Check for MCP call: ```call_mcp ... ``` or ```mcp ... ```
-            mcp_match = re.search(r"```(?:call_mcp|mcp)\s*([\s\S]*?)\s*```", current_resp, re.IGNORECASE)
-            if mcp_match:
-                raw_json = mcp_match.group(1).strip()
-                try:
-                    payload = json.loads(raw_json)
-                    tool_name = payload.get("tool", "")
-                    tool_args = payload.get("arguments", {})
-                    if tool_name:
-                        is_tool_call = True
-                        tool_type = "mcp"
-                except Exception:
-                    pass
-
-            # 2. Check for execute_powershell / execute_command / execute_cmd call
-            if not is_tool_call:
-                exec_match = re.search(r"```(?:execute_powershell|execute_command|execute_cmd|run_command)\s*([\s\S]*?)\s*```", current_resp, re.IGNORECASE)
-                if exec_match:
-                    candidate_cmd = exec_match.group(1).strip()
-                    if candidate_cmd:
-                        is_tool_call = True
-                        tool_type = "powershell"
-                        cmd = candidate_cmd
-
-            # 3. Check for actionable ```powershell, ```pwsh, ```cmd, or ```bash blocks ONLY on step 1 imperative action prompts
-            if not is_tool_call and step_idx == 1 and not is_explanatory_query:
-                ps_match = re.search(r"```(?:powershell|pwsh|cmd|bash|bat)\s*([\s\S]*?)\s*```", current_resp, re.IGNORECASE)
-                if ps_match:
-                    candidate_cmd = ps_match.group(1).strip()
-                    action_triggers = (
-                        "new-item", "set-content", "add-content", "start-process", "get-childitem", "get-content",
-                        "remove-item", "get-process", "stop-process", "notepad", "explorer", "echo ", "mkdir ", "dir ",
-                        "type ", "cat ", "ls ", "python ", "pip ", "curl ", "invoke-webrequest"
-                    )
-                    candidate_lower = candidate_cmd.lower()
-                    if user_wants_action or any(t in candidate_lower for t in action_triggers):
-                        is_tool_call = True
-                        tool_type = "powershell"
-                        cmd = candidate_cmd
-
-            # 4. Anti-Hallucination Guardrail:
-            # If no non-vision tool call detected on step 1, but user requested an action, and model claimed it did it
-            has_action_step = any(s.get("type") != "screen_vision" for s in steps_executed)
-            if not is_tool_call and step_idx == 1 and user_wants_action and not has_action_step:
-                claim_patterns = [
-                    r"\bi (have|already) (created|made|written|opened|launched|executed|saved|deleted|started)\b",
-                    r"\bi've (created|made|written|opened|launched|executed|saved|deleted|started)\b",
-                    r"\b(created|saved|written) the file\b",
-                    r"\bopened (notepad|file explorer|explorer|the application)\b"
-                ]
-                has_hallucinated_claim = any(re.search(pat, current_resp.lower()) for pat in claim_patterns)
-                if has_hallucinated_claim:
-                    nudge_prompt = (
-                        f"{current_ctx_prompt}\n\n"
-                        f"ASSISTANT: {current_resp}\n\n"
-                        f"[SYSTEM ENFORCEMENT - ANTI-HALLUCINATION GUARDRAIL]\n"
-                        f"You stated that you performed an action, but you did NOT execute any tool block. "
-                        f"In AntigravityFlow, you MUST execute the action first using ```execute_powershell or ```call_mcp. "
-                        f"Emit ONLY the required tool block now to perform the user's requested action.\n"
-                        f"ASSISTANT:"
-                    )
-                    nudge_resp, nudge_thinking = call_model_with_cascade(nudge_prompt, target_model)
-                    if nudge_resp:
-                        current_resp = nudge_resp
-                        if nudge_thinking and not thinking_text:
-                            thinking_text = nudge_thinking
-
-                        mcp_match2 = re.search(r"```(?:call_mcp|mcp)\s*([\s\S]*?)\s*```", current_resp, re.IGNORECASE)
-                        if mcp_match2:
-                            try:
-                                payload = json.loads(mcp_match2.group(1).strip())
-                                tool_name = payload.get("tool", "")
-                                tool_args = payload.get("arguments", {})
-                                if tool_name:
-                                    is_tool_call = True
-                                    tool_type = "mcp"
-                            except Exception:
-                                pass
-                        if not is_tool_call:
-                            exec_match2 = re.search(r"```(?:execute_powershell|execute_command|powershell|pwsh|cmd)\s*([\s\S]*?)\s*```", current_resp, re.IGNORECASE)
-                            if exec_match2:
-                                cmd = exec_match2.group(1).strip()
-                                if cmd:
-                                    is_tool_call = True
-                                    tool_type = "powershell"
-
-            if not is_tool_call:
-                break
-
-            current_step_num = len(steps_executed) + 1
-
-            if tool_type == "mcp":
-                # Check execution policy for mutating tools
-                if not enable_system_commands and tool_name in ("execute_command", "launch_app", "open_file", "write_file"):
-                    step_record = {
-                        "step": current_step_num,
-                        "type": "blocked",
-                        "action": tool_name,
-                        "tool": tool_name,
-                        "target": str(tool_args.get("path") or tool_args.get("command") or tool_args),
-                        "command": f"mcp:{tool_name}({json.dumps(tool_args)})",
-                        "stdout": "",
-                        "stderr": f"Action blocked: Tool '{tool_name}' execution is disabled by user policy in Settings.",
-                        "exit_code": -1,
-                        "duration": 0.0
-                    }
-                    steps_executed.append(step_record)
-                    follow_up_prompt = (
-                        f"{current_ctx_prompt}\n\n"
-                        f"ASSISTANT:\n```call_mcp\n{json.dumps({'tool': tool_name, 'arguments': tool_args}, indent=2)}\n```\n\n"
-                        f"[SYSTEM SECURITY POLICY NOTICE]\n"
-                        f"Execution of '{tool_name}' was blocked because system command execution is disabled in Settings.\n"
-                        f"Inform the user that execution is disabled and provide manual instructions or code snippets for them to run manually.\n"
-                        f"ASSISTANT:"
-                    )
-                    next_resp, next_thinking = call_model_with_cascade(follow_up_prompt, target_model, media_items=media_items)
-                    if next_resp:
-                        current_resp = next_resp
-                        if next_thinking and not thinking_text:
-                            thinking_text = next_thinking
-                    break
-
-                mcp_res = execute_mcp_tool(tool_name, tool_args, enforce_policy=False)
-                if tool_name == "read_file":
-                    step_record = {
-                        "step": current_step_num,
-                        "type": "file_read",
-                        "action": "read_file",
-                        "tool": "read_file",
-                        "target": mcp_res.get("path", tool_args.get("path", "")),
-                        "command": f"read_file('{mcp_res.get('path', tool_args.get('path', ''))}')",
-                        "stdout": f"Read {mcp_res.get('size_bytes', 0)} bytes from {os.path.basename(mcp_res.get('path', ''))}",
-                        "preview": (mcp_res.get("content", "")[:350] + "...") if len(mcp_res.get("content", "")) > 350 else mcp_res.get("content", ""),
-                        "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
-                        "exit_code": 0 if mcp_res.get("success") else 1,
-                        "duration": mcp_res.get("duration", 0.0)
-                    }
-                elif tool_name == "write_file":
-                    step_record = {
-                        "step": current_step_num,
-                        "type": "file_write",
-                        "action": "write_file",
-                        "tool": "write_file",
-                        "target": mcp_res.get("path", tool_args.get("path", "")),
-                        "command": f"write_file('{mcp_res.get('path', tool_args.get('path', ''))}')",
-                        "stdout": f"Wrote {mcp_res.get('bytes_written', 0)} bytes to {os.path.basename(mcp_res.get('path', ''))}",
-                        "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
-                        "exit_code": 0 if mcp_res.get("success") else 1,
-                        "duration": mcp_res.get("duration", 0.0)
-                    }
-                elif tool_name in ("search_files", "list_directory"):
-                    step_record = {
-                        "step": current_step_num,
-                        "type": "file_search",
-                        "action": tool_name,
-                        "tool": tool_name,
-                        "target": mcp_res.get("path", tool_args.get("path", "")),
-                        "command": f"{tool_name}('{tool_args.get('path', '')}', pattern='{tool_args.get('pattern', '*')}')" if tool_name == "search_files" else f"list_directory('{tool_args.get('path', '')}')",
-                        "stdout": f"Found {mcp_res.get('total_found') or mcp_res.get('count', 0)} items",
-                        "preview": json.dumps(mcp_res.get("matches") or mcp_res.get("items") or [], indent=2)[:350],
-                        "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
-                        "exit_code": 0 if mcp_res.get("success") else 1,
-                        "duration": mcp_res.get("duration", 0.0)
-                    }
-                elif tool_name in ("launch_app", "open_file"):
-                    step_record = {
-                        "step": current_step_num,
-                        "type": "app_launch",
-                        "action": tool_name,
-                        "tool": tool_name,
-                        "target": mcp_res.get("target", tool_args.get("path") or tool_args.get("app", "")),
-                        "command": f"Start-Process '{mcp_res.get('target', '')}'",
-                        "stdout": f"Launched application: {mcp_res.get('target', '')}",
-                        "stderr": mcp_res.get("stderr", "") if not mcp_res.get("success") else "",
-                        "exit_code": mcp_res.get("exit_code", 0),
-                        "duration": mcp_res.get("duration", 0.0)
-                    }
-                else:
-                    step_record = {
-                        "step": current_step_num,
-                        "type": "mcp",
-                        "action": tool_name,
-                        "tool": tool_name,
-                        "target": str(tool_args),
-                        "command": f"mcp:{tool_name}({json.dumps(tool_args)})",
-                        "stdout": json.dumps(mcp_res.get("matches") or mcp_res.get("items") or mcp_res.get("content") or mcp_res.get("info") or mcp_res, indent=2) if mcp_res.get("success") else "",
-                        "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
-                        "exit_code": 0 if mcp_res.get("success") else 1,
-                        "duration": mcp_res.get("duration", 0.0)
-                    }
-                steps_executed.append(step_record)
-
-                formatted_result = json.dumps(mcp_res, indent=2)
-                follow_up_prompt = (
-                    f"{current_ctx_prompt}\n\n"
-                    f"ASSISTANT:\n```call_mcp\n{json.dumps({'tool': tool_name, 'arguments': tool_args}, indent=2)}\n```\n\n"
-                    f"[MCP TOOL RESULT FOR STEP {step_idx} - {tool_name}]\n"
-                    f"{formatted_result}\n\n"
-                    f"INSTRUCTION: Synthesize the final formatted answer for the user using the tool output above. If another tool is required to complete the task, output another ```call_mcp or ```execute_powershell block.\n"
-                    f"ASSISTANT:"
-                )
-            else:
-                if not enable_system_commands:
-                    step_record = {
-                        "step": current_step_num,
-                        "type": "blocked",
-                        "action": "execute_powershell",
-                        "command": cmd,
-                        "stdout": "",
-                        "stderr": "Command execution blocked: System command execution is disabled by user policy in Settings.",
-                        "exit_code": -1,
-                        "duration": 0.0
-                    }
-                    steps_executed.append(step_record)
-                    follow_up_prompt = (
-                        f"{current_ctx_prompt}\n\n"
-                        f"ASSISTANT:\n```execute_powershell\n{cmd}\n```\n\n"
-                        f"[SYSTEM SECURITY POLICY NOTICE]\n"
-                        f"Command execution was blocked because system command execution is disabled in Settings.\n"
-                        f"Inform the user that execution is disabled and provide the PowerShell code for manual execution.\n"
-                        f"ASSISTANT:"
-                    )
-                    next_resp, next_thinking = call_model_with_cascade(follow_up_prompt, target_model, media_items=media_items)
-                    if next_resp:
-                        current_resp = next_resp
-                        if next_thinking and not thinking_text:
-                            thinking_text = next_thinking
-                    break
-
-                exec_res = execute_system_command(cmd, enforce_policy=False)
-                step_record = {
-                    "step": current_step_num,
-                    "type": "powershell",
-                    "action": "execute_powershell",
-                    "command": cmd,
-                    "stdout": exec_res["stdout"],
-                    "stderr": exec_res["stderr"],
-                    "exit_code": exec_res["exit_code"],
-                    "duration": exec_res["duration"]
-                }
-                steps_executed.append(step_record)
-
-                err_msg = f"Error: {exec_res['stderr']}\n" if exec_res.get("stderr") else ""
-                follow_up_prompt = (
-                    f"{current_ctx_prompt}\n\n"
-                    f"ASSISTANT:\n```execute_powershell\n{cmd}\n```\n\n"
-                    f"[SYSTEM TOOL EXECUTION RESULT FOR STEP {step_idx}]\n"
-                    f"Command: {cmd}\n"
-                    f"Output:\n{exec_res['stdout'] or '(Command executed with no stdout)'}\n"
-                    f"{err_msg}"
-                    f"Exit Code: {exec_res['exit_code']} (Duration: {exec_res['duration']}s)\n\n"
-                    f"INSTRUCTION: Synthesize the final formatted answer for the user using the tool output above. If another command or MCP tool is required, output the tool block.\n"
-                    f"ASSISTANT:"
-                )
-
-            next_resp, next_thinking = call_model_with_cascade(follow_up_prompt, target_model, media_items=media_items)
-            if not next_resp:
-                break
-            current_resp = next_resp
-            if next_thinking and not thinking_text:
-                thinking_text = next_thinking
-            current_ctx_prompt = follow_up_prompt
-
-        final_resp = current_resp.strip()
-        if len(final_resp) >= 2 and final_resp[0] == final_resp[-1] and final_resp[0] in ('"', "'"):
-            final_resp = final_resp[1:-1].strip()
-
-        return {
-            "success": True,
-            "response": final_resp,
-            "thinking": thinking_text,
-            "model": target_model,
-            "web_search_active": len(web_citations) > 0,
-            "citations": web_citations,
-            "steps": steps_executed,
+        state_ctx = {
+            "conversation_id": conv_id,
+            "user_prompt": clean_prompt,
+            "user_attachments": user_attachments,
+            "exec_mode": exec_mode,
+            "resolved_mode": resolved_mode,
+            "enable_system_commands": enable_system_commands,
+            "target_model": target_model,
+            "target_thinking_level": target_thinking_level,
+            "system_prompt_full": system_prompt_full,
+            "tools_def": tools_def,
+            "web_citations": web_citations,
+            "screen_intel": screen_intel,
             "screen_analysis_active": bool(screen_intel or media_items),
-            "screen_intel": {
-                "app_name": screen_intel.get("app_name", ""),
-                "window_title": screen_intel.get("window_title", ""),
-                "lines_count": screen_intel.get("lines_count", 0),
-                "words_count": screen_intel.get("words_count", 0)
-            } if screen_intel else None
+            "is_explanatory_query": is_explanatory_query,
+            "user_wants_action": user_wants_action,
+            "account_email": account_email,
+            "persist_history": persist_history,
         }
+
+        return _run_assistant_agent_loop(
+            state_ctx=state_ctx,
+            working_messages=working_messages,
+            turn_messages=turn_messages,
+            steps_executed=steps_executed,
+            thinking_parts=thinking_parts,
+            current_sig=current_sig,
+            served_model=served_model,
+            current_resp=current_resp,
+            current_tool_calls=current_tool_calls,
+            res_obj=res_obj,
+            pending_tool_queue=None,
+            step_idx_start=1,
+            on_event=on_event,
+        )
     except Exception as e:
         return {"success": False, "error": str(e)}
 
@@ -1682,12 +3137,58 @@ def main():
                     prompt=params.get("prompt") or params.get("message", ""),
                     history=params.get("history", []),
                     model=params.get("model"),
+                    thinking_level=params.get("thinking_level"),
+                    conversation_id=params.get("conversation_id"),
                     system_instruction=params.get("system_instruction") or params.get("system_prompt"),
                     screenshot_info=params.get("screenshot_info"),
                     enable_web_search=params.get("enable_web_search") or params.get("web_search", False),
                     mode=params.get("mode")
                 )
                 _safe_print_json(result)
+
+            elif cmd == "approval-resolve":
+                raw_input = _read_cli_payload(sys.argv, "{}")
+                params = json.loads(raw_input) if raw_input else {}
+                result = resolve_assistant_approval(
+                    approval_id=params.get("approval_id", ""),
+                    decision=params.get("decision", "allow"),
+                    edited_command=params.get("edited_command"),
+                )
+                _safe_print_json(result)
+
+            elif cmd == "conversations-list":
+                raw_input = _read_cli_payload(sys.argv, "{}")
+                params = json.loads(raw_input) if raw_input else {}
+                items = db.list_assistant_conversations(limit=int(params.get("limit", 100)), search=params.get("search", ""))
+                _safe_print_json({"success": True, "conversations": items})
+
+            elif cmd == "conversation-get":
+                raw_input = _read_cli_payload(sys.argv, "{}")
+                params = json.loads(raw_input) if raw_input else {}
+                conv = db.get_assistant_conversation(params.get("conversation_id", ""))
+                _safe_print_json({"success": bool(conv), "conversation": conv})
+
+            elif cmd == "conversation-rename":
+                raw_input = _read_cli_payload(sys.argv, "{}")
+                params = json.loads(raw_input) if raw_input else {}
+                ok = db.rename_assistant_conversation(params.get("conversation_id", ""), params.get("title", ""))
+                _safe_print_json({"success": ok})
+
+            elif cmd == "conversation-pin":
+                raw_input = _read_cli_payload(sys.argv, "{}")
+                params = json.loads(raw_input) if raw_input else {}
+                ok = db.toggle_pin_assistant_conversation(params.get("conversation_id", ""), bool(params.get("pinned", True)))
+                _safe_print_json({"success": ok})
+
+            elif cmd == "conversation-delete":
+                raw_input = _read_cli_payload(sys.argv, "{}")
+                params = json.loads(raw_input) if raw_input else {}
+                ok = db.delete_assistant_conversation(params.get("conversation_id", ""))
+                _safe_print_json({"success": ok})
+
+            elif cmd == "conversations-clear":
+                ok = db.clear_assistant_conversations()
+                _safe_print_json({"success": ok})
 
             elif cmd == "models":
                 result = get_available_models_catalog()

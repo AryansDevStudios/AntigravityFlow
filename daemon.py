@@ -1,18 +1,114 @@
 import base64
 import ctypes
 from ctypes import wintypes
+import hmac
+import secrets
+import tempfile
 import winreg
 import http.client
 import json
 import sys
 import os
+import threading
 
-# Windows console encoding safeguard & persistent fallback logger
-_appdata = os.environ.get("APPDATA") or os.path.expanduser("~")
-_log_dir = os.path.join(_appdata, "AntigravityFlow")
+# Windows console encoding safeguard & rotating fallback logger (2 MB x 3 files max)
+_appdata = os.environ.get("APPDATA")
+_log_dir = os.path.join(_appdata, "AntigravityFlow") if _appdata else os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 os.makedirs(_log_dir, exist_ok=True)
 DAEMON_OUT_LOG = os.path.join(_log_dir, "daemon_stdout.log")
 CRASH_LOG = os.path.join(_log_dir, "daemon_crash.log")
+_MAX_LOG_BYTES = 2 * 1024 * 1024
+_LOG_BACKUP_COUNT = 2
+_LOG_LOCK = threading.Lock()
+
+
+def _rotate_log_files_locked(log_path: str, max_bytes: int = _MAX_LOG_BYTES, backups: int = _LOG_BACKUP_COUNT):
+    try:
+        if not os.path.exists(log_path) or os.path.getsize(log_path) < max_bytes:
+            return
+        for idx in range(backups, 0, -1):
+            src = f"{log_path}.{idx}" if idx > 1 else log_path
+            dst = f"{log_path}.{idx + 1}" if idx < backups else None
+            if idx == backups and os.path.exists(f"{log_path}.{idx}"):
+                try:
+                    os.remove(f"{log_path}.{idx}")
+                except OSError:
+                    pass
+            prev = log_path if idx == 1 else f"{log_path}.{idx - 1}"
+            cur = f"{log_path}.{idx}"
+            if os.path.exists(prev):
+                try:
+                    os.replace(prev, cur)
+                except OSError:
+                    pass
+    except Exception:
+        pass
+
+
+def _append_crash_log(text: str):
+    with _LOG_LOCK:
+        try:
+            _rotate_log_files_locked(CRASH_LOG)
+            with open(CRASH_LOG, "a", encoding="utf-8", errors="replace") as f:
+                f.write(text)
+        except Exception:
+            pass
+
+
+class _RotatingLogStream:
+    """Thread-safe UTF-8 rotating log writer shared by stdout and stderr when windowless."""
+    encoding = "utf-8"
+    errors = "replace"
+
+    def __init__(self, log_path: str, max_bytes: int = _MAX_LOG_BYTES, backups: int = _LOG_BACKUP_COUNT):
+        self.log_path = log_path
+        self.max_bytes = max_bytes
+        self.backups = backups
+        self._stream = None
+        self._open_stream_locked()
+
+    def _open_stream_locked(self):
+        _rotate_log_files_locked(self.log_path, self.max_bytes, self.backups)
+        self._stream = open(self.log_path, "a", encoding="utf-8", buffering=1, errors="replace")
+
+    def write(self, msg: str):
+        if not msg:
+            return 0
+        with _LOG_LOCK:
+            try:
+                if self._stream is None:
+                    self._open_stream_locked()
+                self._stream.write(msg)
+                self._stream.flush()
+                if os.path.exists(self.log_path) and os.path.getsize(self.log_path) >= self.max_bytes:
+                    self._stream.close()
+                    self._stream = None
+                    self._open_stream_locked()
+                return len(msg)
+            except Exception:
+                return 0
+
+    def flush(self):
+        with _LOG_LOCK:
+            if self._stream is not None:
+                try:
+                    self._stream.flush()
+                except Exception:
+                    pass
+
+    def isatty(self):
+        return False
+
+
+_SHARED_OUT_STREAM = None
+
+
+def _get_shared_out_stream():
+    global _SHARED_OUT_STREAM
+    if _SHARED_OUT_STREAM is None:
+        _SHARED_OUT_STREAM = _RotatingLogStream(DAEMON_OUT_LOG)
+    return _SHARED_OUT_STREAM
+
 
 def _has_valid_win_fd(fd_num: int) -> bool:
     if os.name != 'nt':
@@ -32,7 +128,7 @@ if sys.stderr is None:
             pass
     if sys.stderr is None:
         try:
-            sys.stderr = open(DAEMON_OUT_LOG, 'a', encoding='utf-8', buffering=1, errors='replace')
+            sys.stderr = _get_shared_out_stream()
         except Exception:
             sys.stderr = open(os.devnull, 'w', encoding='utf-8')
 elif hasattr(sys.stderr, 'reconfigure'):
@@ -49,7 +145,7 @@ if sys.stdout is None:
             pass
     if sys.stdout is None:
         try:
-            sys.stdout = open(DAEMON_OUT_LOG, 'a', encoding='utf-8', buffering=1, errors='replace')
+            sys.stdout = _get_shared_out_stream()
         except Exception:
             sys.stdout = open(os.devnull, 'w', encoding='utf-8')
 elif hasattr(sys.stdout, 'reconfigure'):
@@ -59,12 +155,12 @@ elif hasattr(sys.stdout, 'reconfigure'):
         pass
 
 _CLI_SUBCOMMANDS = {
-    "quota", "retranscribe", "vocab-load", "vocab-get",
+    "quota", "retranscribe", "decrypt-audio", "vault-cleanup", "vocab-load", "vocab-get",
     "history-get", "history-delete", "history-clear",
     "macro-get", "macros-get", "macro-save", "macros-save",
     "macro-delete", "macros-delete", "macro-expand", "macros-expand",
     "query", "models", "search", "exec", "screenshot", "paste", "refine",
-    "tts-synth", "tts-demo", "tts-voices"
+    "tts-synth", "tts-demo", "tts-voices", "antigravity-status"
 }
 _IS_CLI_MODE = len(sys.argv) > 1 and sys.argv[1].lower() in _CLI_SUBCOMMANDS
 _CLI_JSON_STDOUT = sys.stdout
@@ -131,7 +227,7 @@ import crypto_audio
 from pill import FloatingPill
 from dsp_pipeline import AudioDSP
 from context_peeker import get_precursor_context, get_active_cascade_id
-from formatter import format_transcript
+from formatter import format_transcript, cleanup_transcript
 from accumulator import TranscriptAccumulator
 import batch_transcriber
 import llm_refiner
@@ -151,11 +247,7 @@ def log_uncaught_exception(exctype, value, tb):
             sys.stderr.flush()
     except Exception:
         pass
-    try:
-        with open(CRASH_LOG, "a", encoding="utf-8") as f:
-            f.write(f"\n--- {time.ctime()} ---\n{err_msg}\n")
-    except Exception:
-        pass
+    _append_crash_log(f"\n--- {time.ctime()} ---\n{err_msg}\n")
 
 sys.excepthook = log_uncaught_exception
 if hasattr(threading, 'excepthook'):
@@ -181,6 +273,24 @@ ctx.verify_mode = ssl.CERT_NONE
 # ---------------------------------------------------------------------------
 def discover_antigravity_server(raise_on_error=False, auto_start=True):
     return llm_refiner.discover_server(raise_on_error=raise_on_error, auto_start=auto_start)
+
+
+_ANTIGRAVITY_STATUS_CACHE = {"ts": 0.0, "data": None}
+_ANTIGRAVITY_STATUS_LOCK = threading.Lock()
+
+
+def get_antigravity_status(refresh: bool = False) -> dict:
+    """Returns cached or freshly scanned Antigravity installation metadata."""
+    now = time.monotonic()
+    with _ANTIGRAVITY_STATUS_LOCK:
+        cached = _ANTIGRAVITY_STATUS_CACHE.get("data")
+        if cached is not None and not refresh and (now - float(_ANTIGRAVITY_STATUS_CACHE.get("ts") or 0.0)) < 5.0:
+            return dict(cached)
+    info = llm_refiner.detect_antigravity_installation(check_running_process=True)
+    with _ANTIGRAVITY_STATUS_LOCK:
+        _ANTIGRAVITY_STATUS_CACHE["ts"] = time.monotonic()
+        _ANTIGRAVITY_STATUS_CACHE["data"] = dict(info)
+    return info
 
 
 # ---------------------------------------------------------------------------
@@ -386,15 +496,108 @@ def paste_all_at_once(text: str):
     """Puts final formatted text on Windows clipboard with Win+V exclusion flags and sends Ctrl+V."""
     system_context.paste_cleanly(text)
 
-def notify_assistant_bridge(action: str, text: str = "", state: str = "idle"):
-    """Notifies Electron Desktop Assistant window via local HTTP bridge."""
+_BRIDGE_TOKEN_LOCK = threading.Lock()
+_BRIDGE_TOKEN_CACHE = None
+
+
+def _get_bridge_token_path() -> str:
+    return os.path.join(db.DATA_DIR, "bridge.token")
+
+
+def _read_bridge_token_from_disk() -> str:
+    token_path = _get_bridge_token_path()
     try:
-        data = json.dumps({"action": action, "text": text, "state": state}).encode("utf-8")
-        req = urllib.request.Request("http://127.0.0.1:48199", data=data, headers={"content-type": "application/json"})
-        with urllib.request.urlopen(req, timeout=0.35) as res:
-            pass
+        if os.path.exists(token_path):
+            with open(token_path, "r", encoding="utf-8") as f:
+                tok = f.read().strip()
+            if len(tok) >= 32:
+                return tok
     except Exception:
         pass
+    return ""
+
+
+def _write_bridge_token_atomic(token: str):
+    token_path = _get_bridge_token_path()
+    os.makedirs(os.path.dirname(os.path.abspath(token_path)), exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".aftok_", dir=os.path.dirname(os.path.abspath(token_path)))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(token)
+            f.flush()
+        os.replace(tmp_path, token_path)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+
+
+def init_bridge_token(rotate_if_idle: bool = True) -> str:
+    """Initializes or adopts the shared localhost HTTP bridge token between Daemon and Electron."""
+    global _BRIDGE_TOKEN_CACHE
+    with _BRIDGE_TOKEN_LOCK:
+        env_tok = (os.environ.get("ANTIGRAVITYFLOW_BRIDGE_TOKEN") or "").strip()
+        if len(env_tok) >= 32:
+            _BRIDGE_TOKEN_CACHE = env_tok
+            if _read_bridge_token_from_disk() != env_tok:
+                _write_bridge_token_atomic(env_tok)
+            return env_tok
+
+        if not rotate_if_idle or _is_ui_bridge_alive(timeout=0.25):
+            disk_tok = _read_bridge_token_from_disk()
+            if disk_tok:
+                _BRIDGE_TOKEN_CACHE = disk_tok
+                return disk_tok
+
+        tok = secrets.token_hex(32)
+        _write_bridge_token_atomic(tok)
+        _BRIDGE_TOKEN_CACHE = tok
+        return tok
+
+
+def get_bridge_token(force_reload: bool = False) -> str:
+    global _BRIDGE_TOKEN_CACHE
+    with _BRIDGE_TOKEN_LOCK:
+        if not force_reload and _BRIDGE_TOKEN_CACHE:
+            return _BRIDGE_TOKEN_CACHE
+        disk_tok = _read_bridge_token_from_disk()
+        if disk_tok:
+            _BRIDGE_TOKEN_CACHE = disk_tok
+            return disk_tok
+        env_tok = (os.environ.get("ANTIGRAVITYFLOW_BRIDGE_TOKEN") or "").strip()
+        if len(env_tok) >= 32:
+            _BRIDGE_TOKEN_CACHE = env_tok
+            return env_tok
+        return _BRIDGE_TOKEN_CACHE or ""
+
+
+def _post_ui_bridge(payload: dict, timeout: float = 0.35) -> bool:
+    """Sends an authenticated local POST command to Electron UI bridge (127.0.0.1:48199)."""
+    data = json.dumps(payload).encode("utf-8")
+    for attempt in range(2):
+        tok = get_bridge_token(force_reload=(attempt > 0))
+        headers = {"content-type": "application/json"}
+        if tok:
+            headers["X-AntigravityFlow-Token"] = tok
+        req = urllib.request.Request("http://127.0.0.1:48199", data=data, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as res:
+                if res.status == 200:
+                    return True
+        except urllib.error.HTTPError as he:
+            if he.code in (401, 403) and attempt == 0:
+                continue
+            return False
+        except Exception:
+            return False
+    return False
+
+
+def notify_assistant_bridge(action: str, text: str = "", state: str = "idle"):
+    """Notifies Electron Desktop Assistant window via authenticated local HTTP bridge."""
+    _post_ui_bridge({"action": action, "text": text, "state": state}, timeout=0.35)
 
 def is_conversational_query(text: str) -> bool:
     """Detects whether spoken input is a conversational inquiry vs an active write/paste directive."""
@@ -408,99 +611,169 @@ def is_conversational_query(text: str) -> bool:
     return False
 
 def start_daemon_control_server(daemon_instance, port=48198):
-    """Starts a multi-threaded local HTTP server for Electron to trigger or toggle dictation,
-    or accelerate assistant queries in-process with zero cold start."""
+    """Starts a multi-threaded, token-authenticated local HTTP server for Electron to trigger
+    or toggle dictation and run in-process AI/audio/vault requests with zero cold start."""
+    init_bridge_token(rotate_if_idle=True)
     from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+    from urllib.parse import parse_qs, urlparse
+
+    def _is_allowed_local_host(host_val: str) -> bool:
+        if not host_val:
+            return True
+        host = host_val.strip().lower()
+        return host in ("127.0.0.1", f"127.0.0.1:{port}", "localhost", f"localhost:{port}")
+
     class DaemonControlHandler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             pass
+
+        def _authorize(self, require_token: bool = True) -> bool:
+            if not _is_allowed_local_host(self.headers.get("Host", "")):
+                self._send_json(403, {"success": False, "error": "Forbidden host"})
+                return False
+            if self.headers.get("Origin"):
+                self._send_json(403, {"success": False, "error": "Cross-origin requests are not allowed"})
+                return False
+            sec_fetch = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            if sec_fetch and sec_fetch != "none":
+                self._send_json(403, {"success": False, "error": "Browser fetch requests are not allowed"})
+                return False
+            if not require_token:
+                return True
+            provided = (self.headers.get("X-AntigravityFlow-Token") or "").strip()
+            expected = get_bridge_token()
+            if expected and provided and hmac.compare_digest(provided, expected):
+                return True
+            # Reload from disk once in case token was rotated on peer startup
+            refreshed = get_bridge_token(force_reload=True)
+            if refreshed and provided and hmac.compare_digest(provided, refreshed):
+                return True
+            self._send_json(401, {"success": False, "error": "Unauthorized local bridge request"})
+            return False
+
+        def _send_json(self, code: int, payload):
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(json.dumps(payload, ensure_ascii=False).encode('utf-8'))
+
         def do_GET(self):
-            req_path = self.path.split('?', 1)[0]
+            parsed_url = urlparse(self.path)
+            req_path = parsed_url.path
+            if req_path == "/health":
+                if not self._authorize(require_token=False):
+                    return
+                self._send_json(200, {"status": "ok", "app": "AntigravityFlow"})
+                return
+            if not self._authorize(require_token=True):
+                return
             if req_path == "/assistant/macros":
                 macros = db.get_macros()
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({"success": True, "data": macros}, ensure_ascii=False).encode('utf-8'))
+                self._send_json(200, {"success": True, "data": macros})
                 return
             elif req_path == "/assistant/history":
-                items = db.get_history(limit=500)
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({"success": True, "data": items}, ensure_ascii=False).encode('utf-8'))
+                qs = parse_qs(parsed_url.query or "")
+                q = (qs.get("q") or [""])[0]
+                items = db.search_history(q, limit=500) if q else db.get_history(limit=500)
+                self._send_json(200, {"success": True, "data": items})
                 return
             elif req_path == "/assistant/models":
                 import assistant_service
                 res = assistant_service.get_available_models_catalog()
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps(res, ensure_ascii=False).encode('utf-8'))
+                self._send_json(200, res)
                 return
             elif req_path == "/tts/voices":
                 import edge_tts_service
                 voices = edge_tts_service.get_voices_catalog()
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({"success": True, "voices": voices}, ensure_ascii=False).encode('utf-8'))
+                self._send_json(200, {"success": True, "voices": voices})
                 return
-            elif req_path in ("/status", "/health"):
+            elif req_path == "/status":
+                ag_info = get_antigravity_status()
+                local_auth = llm_refiner.get_antigravity_local_auth_state()
+                daemon_instance.reconcile_auth_state(local_auth)
+                ag_logged_out = bool(getattr(daemon_instance, "_auth_logged_out", False))
+                ag_email = (getattr(daemon_instance, "_auth_email", "") or local_auth.get("email") or "").strip()
+                ag_name = (getattr(daemon_instance, "_auth_name", "") or local_auth.get("name") or "").strip()
+                ag_authenticated = bool(
+                    not ag_logged_out
+                    and (
+                        getattr(daemon_instance, "_auth_authenticated", False)
+                        or (local_auth.get("vscdb_present") and local_auth.get("signed_in") is True)
+                    )
+                )
                 status_payload = {
                     "status": "ok",
                     "app": "AntigravityFlow",
-                    "ls_connected": bool(daemon_instance.port and daemon_instance.csrf_token),
-                    "ls_port": daemon_instance.port,
-                    "recording": bool(daemon_instance.is_recording)
+                    "ls_connected": bool(daemon_instance.port and daemon_instance.csrf_token and ag_authenticated),
+                    "ls_port": daemon_instance.port if ag_authenticated else None,
+                    "recording": bool(daemon_instance.is_recording),
+                    "antigravity_installed": bool(ag_info.get("installed")),
+                    "antigravity_running": bool(ag_info.get("running")),
+                    "antigravity_source": ag_info.get("source"),
+                    "antigravity_authenticated": ag_authenticated,
+                    "antigravity_logged_out": ag_logged_out,
+                    "antigravity_email": ag_email if ag_authenticated else "",
+                    "antigravity_name": ag_name if ag_authenticated else "",
+                    "antigravity_download_url": ag_info.get("download_url", llm_refiner.ANTIGRAVITY_DOWNLOAD_URL),
+                    "antigravity_website_url": ag_info.get("website_url", llm_refiner.ANTIGRAVITY_WEBSITE_URL),
                 }
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps(status_payload).encode('utf-8'))
+                self._send_json(200, status_payload)
                 return
-            elif req_path == "/shutdown":
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(b'{"status": "shutting_down"}')
-                threading.Thread(target=daemon_instance.shutdown, daemon=True).start()
+            elif req_path == "/antigravity-status":
+                ag_info = get_antigravity_status(refresh=True)
+                self._send_json(200, {"success": True, **ag_info})
                 return
             elif req_path == "/assistant/quota":
                 import quota_service
                 res = quota_service.get_quota_summary()
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps(res, ensure_ascii=False).encode('utf-8'))
+                self._send_json(200, res)
                 return
             elif req_path == "/assistant/vocabulary":
                 import formatter
                 res = formatter.load_vocabulary()
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({"success": True, "data": res}, ensure_ascii=False).encode('utf-8'))
+                self._send_json(200, {"success": True, "data": res})
                 return
             elif req_path == "/assistant/screenshot":
                 import assistant_service
                 res = assistant_service.capture_screen()
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps(res, ensure_ascii=False).encode('utf-8'))
+                self._send_json(200, res)
                 return
             elif req_path == "/assistant/audio-devices":
-                devices_out = daemon_instance.list_audio_input_devices()
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({"success": True, "devices": devices_out}, ensure_ascii=False).encode('utf-8'))
+                qs = parse_qs(parsed_url.query or "")
+                do_refresh = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
+                devices_out = daemon_instance.list_audio_input_devices(refresh=do_refresh)
+                self._send_json(200, {"success": True, "devices": devices_out})
                 return
-            self.send_response(404)
-            self.end_headers()
+            elif req_path == "/assistant/voice-stream":
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
+                self.send_header('Cache-Control', 'no-cache')
+                self.end_headers()
+                q = daemon_instance.register_voice_listener()
+                try:
+                    snap = daemon_instance.get_voice_snapshot()
+                    self.wfile.write((json.dumps(snap) + "\n").encode("utf-8"))
+                    self.wfile.flush()
+                    while not getattr(daemon_instance, "_shutting_down", False):
+                        try:
+                            evt = q.get(timeout=12.0)
+                        except queue.Empty:
+                            evt = {"type": "ping", "recording": bool(daemon_instance.is_recording)}
+                        self.wfile.write((json.dumps(evt) + "\n").encode("utf-8"))
+                        self.wfile.flush()
+                except Exception:
+                    pass
+                finally:
+                    daemon_instance.unregister_voice_listener(q)
+                return
+            self._send_json(404, {"success": False, "error": "Not found"})
+
         def do_POST(self):
-            req_path = self.path.split('?', 1)[0]
+            if not self._authorize(require_token=True):
+                return
+            parsed_url = urlparse(self.path)
+            req_path = parsed_url.path
             try:
                 length = int(self.headers.get('Content-Length', 0) or 0)
                 body = self.rfile.read(length) if length > 0 else b'{}'
@@ -513,24 +786,54 @@ def start_daemon_control_server(daemon_instance, port=48198):
                         "ls_port": daemon_instance.port,
                         "recording": bool(daemon_instance.is_recording)
                     }
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/json')
-                    self.end_headers()
-                    self.wfile.write(json.dumps(status_payload).encode('utf-8'))
+                    self._send_json(200, status_payload)
                     return
                 elif req_path == "/reload-config":
                     threading.Thread(target=daemon_instance.reload_config, kwargs={"connect_async": True}, daemon=True).start()
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/json')
-                    self.end_headers()
-                    self.wfile.write(b'{"success": true}')
+                    self._send_json(200, {"success": True})
+                    return
+                elif req_path == "/pill/preview":
+                    if daemon_instance.pill:
+                        daemon_instance.pill.apply_config(db.load_config())
+                        daemon_instance.pill.show_preview(float(data.get("duration", 3.5) or 3.5))
+                    self._send_json(200, {"success": True})
+                    return
+                elif req_path == "/system/suspend":
+                    threading.Thread(target=daemon_instance.handle_system_suspend, daemon=True).start()
+                    self._send_json(200, {"success": True})
+                    return
+                elif req_path == "/system/resume":
+                    threading.Thread(target=daemon_instance.handle_system_resume, daemon=True).start()
+                    self._send_json(200, {"success": True})
+                    return
+                elif req_path == "/assistant/audio/decrypt":
+                    item_id = data.get("id")
+                    if item_id is None:
+                        self._send_json(400, {"success": False, "error": "Missing recording id"})
+                        return
+                    rec_path = os.path.join(db.RECORDINGS_DIR, f"{int(item_id)}.enc")
+                    rec = db.get_dictation_by_id(int(item_id))
+                    if rec and rec.get("audio_file"):
+                        cand = os.path.join(db.DATA_DIR, rec["audio_file"])
+                        if os.path.exists(cand):
+                            rec_path = cand
+                    if not os.path.exists(rec_path):
+                        self._send_json(404, {"success": False, "error": "Recording audio file not found on disk."})
+                        return
+                    wav_bytes = crypto_audio.load_decrypted_wav(rec_path)
+                    self._send_json(200, {"success": True, "wav_base64": base64.b64encode(wav_bytes).decode("ascii")})
+                    return
+                elif req_path == "/assistant/vault/cleanup":
+                    res = db.cleanup_audio_vault(
+                        max_age_days=data.get("max_age_days"),
+                        min_orphan_age_sec=int(data.get("min_orphan_age_sec", 60)),
+                        vacuum=bool(data.get("vacuum", False)),
+                    )
+                    self._send_json(200, res)
                     return
                 elif req_path == "/shutdown":
                     initiated_by_electron = (data.get("source") == "electron")
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/json')
-                    self.end_headers()
-                    self.wfile.write(b'{"status": "shutting_down"}')
+                    self._send_json(200, {"status": "shutting_down"})
                     threading.Thread(
                         target=daemon_instance.shutdown,
                         kwargs={"initiated_by_electron": initiated_by_electron},
@@ -538,7 +841,8 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     ).start()
                     return
                 elif req_path == "/assistant/history":
-                    items = db.get_history(limit=500)
+                    q = (data.get("query") or data.get("q") or "").strip()
+                    items = db.search_history(q, limit=500) if q else db.get_history(limit=500)
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/json')
                     self.end_headers()
@@ -559,12 +863,56 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     self.end_headers()
                     self.wfile.write(json.dumps({"success": bool(ok)}).encode('utf-8'))
                     return
+                elif req_path in ("/assistant/query-stream", "/assistant/approval/resolve-stream"):
+                    import assistant_service
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
+                    self.send_header('Cache-Control', 'no-cache')
+                    self.end_headers()
+                    write_lock = threading.Lock()
+
+                    def _emit_ndjson(evt):
+                        try:
+                            chunk = (json.dumps(evt, ensure_ascii=False) + "\n").encode('utf-8')
+                            with write_lock:
+                                self.wfile.write(chunk)
+                                self.wfile.flush()
+                        except Exception:
+                            pass
+
+                    try:
+                        if req_path == "/assistant/query-stream":
+                            res = assistant_service.query_gemini_assistant(
+                                prompt=data.get("prompt") or data.get("message", ""),
+                                history=data.get("history", []),
+                                model=data.get("model"),
+                                thinking_level=data.get("thinking_level"),
+                                conversation_id=data.get("conversation_id"),
+                                system_instruction=data.get("system_instruction") or data.get("system_prompt"),
+                                screenshot_info=data.get("screenshot_info"),
+                                enable_web_search=data.get("enable_web_search") or data.get("web_search", False),
+                                mode=data.get("mode"),
+                                on_event=_emit_ndjson,
+                            )
+                        else:
+                            res = assistant_service.resolve_assistant_approval(
+                                approval_id=data.get("approval_id", ""),
+                                decision=data.get("decision", "allow"),
+                                edited_command=data.get("edited_command"),
+                                on_event=_emit_ndjson,
+                            )
+                        _emit_ndjson({"type": "final", "result": res})
+                    except Exception as stream_err:
+                        _emit_ndjson({"type": "final", "result": {"success": False, "error": str(stream_err)}})
+                    return
                 elif req_path == "/assistant/query":
                     import assistant_service
                     res = assistant_service.query_gemini_assistant(
                         prompt=data.get("prompt") or data.get("message", ""),
                         history=data.get("history", []),
                         model=data.get("model"),
+                        thinking_level=data.get("thinking_level"),
+                        conversation_id=data.get("conversation_id"),
                         system_instruction=data.get("system_instruction") or data.get("system_prompt"),
                         screenshot_info=data.get("screenshot_info"),
                         enable_web_search=data.get("enable_web_search") or data.get("web_search", False),
@@ -593,11 +941,72 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     return
                 elif req_path == "/assistant/exec":
                     import assistant_service
-                    res = assistant_service.execute_system_command(data.get("command", ""), data.get("shell", "powershell"))
+                    res = assistant_service.execute_system_command(
+                        data.get("command", ""),
+                        shell=data.get("shell", "powershell"),
+                        timeout=data.get("timeout"),
+                    )
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/json')
                     self.end_headers()
                     self.wfile.write(json.dumps(res, ensure_ascii=False).encode('utf-8'))
+                    return
+                elif req_path == "/assistant/approval/resolve":
+                    import assistant_service
+                    res = assistant_service.resolve_assistant_approval(
+                        approval_id=data.get("approval_id", ""),
+                        decision=data.get("decision", "allow"),
+                        edited_command=data.get("edited_command"),
+                    )
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(json.dumps(res, ensure_ascii=False).encode('utf-8'))
+                    return
+                elif req_path == "/assistant/conversations/list":
+                    items = db.list_assistant_conversations(
+                        limit=int(data.get("limit", 100)),
+                        search=data.get("search", ""),
+                    )
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"success": True, "conversations": items}, ensure_ascii=False).encode('utf-8'))
+                    return
+                elif req_path == "/assistant/conversations/get":
+                    conv = db.get_assistant_conversation(data.get("conversation_id", ""))
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"success": bool(conv), "conversation": conv}, ensure_ascii=False).encode('utf-8'))
+                    return
+                elif req_path == "/assistant/conversations/rename":
+                    ok = db.rename_assistant_conversation(data.get("conversation_id", ""), data.get("title", ""))
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"success": bool(ok)}).encode('utf-8'))
+                    return
+                elif req_path == "/assistant/conversations/pin":
+                    ok = db.toggle_pin_assistant_conversation(data.get("conversation_id", ""), bool(data.get("pinned", True)))
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"success": bool(ok)}).encode('utf-8'))
+                    return
+                elif req_path == "/assistant/conversations/delete":
+                    ok = db.delete_assistant_conversation(data.get("conversation_id", ""))
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"success": bool(ok)}).encode('utf-8'))
+                    return
+                elif req_path == "/assistant/conversations/clear":
+                    ok = db.clear_assistant_conversations()
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"success": bool(ok)}).encode('utf-8'))
                     return
                 elif req_path == "/assistant/macros":
                     macros = db.get_macros()
@@ -704,33 +1113,37 @@ def start_daemon_control_server(daemon_instance, port=48198):
 
                 action = data.get('action', 'toggle')
                 session_type = data.get('session_type', 'ai')
-                target_recording = bool(daemon_instance.is_recording)
+                req_mode = str(data.get('mode') or '').lower()
                 if action == 'start':
                     if not daemon_instance.is_recording:
-                        target_recording = True
-                        mode_str = "ai_toggle" if session_type == "ai" else "toggle"
-                        daemon_instance.hotkey_mgr.sync_session_state(True, mode_str, session_type)
-                        threading.Thread(target=daemon_instance.start_session, args=("toggle", session_type), daemon=True).start()
+                        hk_mode = "ai_ptt" if (session_type == "ai" and req_mode == "hold") else (
+                            "ptt" if (session_type != "ai" and req_mode == "hold") else (
+                                "ai_toggle" if session_type == "ai" else "toggle"
+                            )
+                        )
+                        sess_arg = "ptt" if req_mode == "hold" else "toggle"
+                        daemon_instance.hotkey_mgr.sync_session_state(True, hk_mode, session_type, from_hotkey=False)
+                        daemon_instance.enqueue_session_action("start", sess_arg, session_type)
+                    target_recording = True
                 elif action == 'stop':
-                    if daemon_instance.is_recording:
-                        target_recording = False
-                        threading.Thread(target=daemon_instance.stop_session, daemon=True).start()
+                    daemon_instance.hotkey_mgr.sync_session_state(False)
+                    daemon_instance.enqueue_session_action("stop", None, session_type)
+                    target_recording = False
                 elif action == 'toggle':
                     if daemon_instance.is_recording:
+                        daemon_instance.hotkey_mgr.sync_session_state(False)
+                        daemon_instance.enqueue_session_action("stop", None, session_type)
                         target_recording = False
-                        threading.Thread(target=daemon_instance.stop_session, daemon=True).start()
                     else:
                         target_recording = True
                         mode_str = "ai_toggle" if session_type == "ai" else "toggle"
-                        daemon_instance.hotkey_mgr.sync_session_state(True, mode_str, session_type)
-                        threading.Thread(target=daemon_instance.start_session, args=("toggle", session_type), daemon=True).start()
+                        daemon_instance.hotkey_mgr.sync_session_state(True, mode_str, session_type, from_hotkey=False)
+                        daemon_instance.enqueue_session_action("start", "toggle", session_type)
                 elif action == 'cancel':
+                    daemon_instance.hotkey_mgr.sync_session_state(False)
+                    daemon_instance.enqueue_session_action("cancel", None, session_type)
                     target_recording = False
-                    threading.Thread(target=daemon_instance.cancel_session, daemon=True).start()
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({"success": True, "recording": target_recording}).encode())
+                self._send_json(200, {"success": True, "recording": target_recording})
             except Exception as e:
                 self.send_response(500)
                 self.send_header('Content-Type', 'application/json')
@@ -794,15 +1207,136 @@ class HotkeyManager:
         self.current_session_mode = None  # "ptt", "toggle", "ai_ptt", "ai_toggle"
         self.current_session_type = "dictate"  # "dictate" or "ai"
         self.is_recording = False
+        self.session_from_hotkey = False
+        self.active_ptt_combo = set()
+        self._ptt_press_ts = 0.0
+        self._ptt_watchdog_active = False
         self.toggle_active_press = False
         self.ai_toggle_active_press = False
         self.is_paused = False
         self._lock = threading.RLock()
 
-    def sync_session_state(self, is_recording: bool, session_mode: str = None, session_type: str = None):
+    def _emit_action(self, cb, *args):
+        if not cb:
+            return
+        try:
+            cb(*args)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _key_name_to_vks(kname: str) -> tuple:
+        k = (kname or "").strip().lower()
+        special = {
+            "windows": (0x5B, 0x5C),
+            "alt": (0x12, 0xA4, 0xA5),
+            "ctrl": (0x11, 0xA2, 0xA3),
+            "shift": (0x10, 0xA0, 0xA1),
+            "space": (0x20,),
+            "caps lock": (0x14,),
+            "enter": (0x0D,),
+            "tab": (0x09,),
+            "esc": (0x1B,),
+            "escape": (0x1B,),
+            "backspace": (0x08,),
+        }
+        if k in special:
+            return special[k]
+        if k.startswith("f") and k[1:].isdigit():
+            fnum = int(k[1:])
+            if 1 <= fnum <= 24:
+                return (0x6F + fnum,)
+        if len(k) == 1:
+            o = ord(k.upper())
+            if (0x41 <= o <= 0x5A) or (0x30 <= o <= 0x39):
+                return (o,)
+            try:
+                vk = ctypes.windll.user32.VkKeyScanW(ord(k)) & 0xFF
+                if vk and vk != 0xFF:
+                    return (vk,)
+            except Exception:
+                pass
+        return ()
+
+    def is_combo_physically_down(self, combo_set: set) -> bool:
+        """Verifies via Win32 GetAsyncKeyState whether every key in combo_set is currently held."""
+        if not combo_set or os.name != "nt":
+            return True
+        try:
+            u32 = ctypes.windll.user32
+            for key_name in combo_set:
+                vks = self._key_name_to_vks(key_name)
+                if not vks:
+                    continue
+                if not any(u32.GetAsyncKeyState(vk) & 0x8000 for vk in vks):
+                    return False
+            return True
+        except Exception:
+            return True
+
+    def _start_ptt_watchdog(self, expected_mode: str, combo_set: set):
+        if os.name != "nt" or not combo_set:
+            return
+        self._ptt_press_ts = time.monotonic()
+        self.active_ptt_combo = set(combo_set)
+        if self._ptt_watchdog_active:
+            return
+        self._ptt_watchdog_active = True
+
+        def _watch():
+            miss_streak = 0
+            try:
+                while True:
+                    time.sleep(0.035)
+                    with self._lock:
+                        if not self.is_recording or not self.session_from_hotkey:
+                            break
+                        cur_mode = self.current_session_mode
+                        if cur_mode not in ("ptt", "ai_ptt"):
+                            break
+                        # Wait brief initial key settle (90ms) after down event
+                        if (time.monotonic() - self._ptt_press_ts) < 0.09:
+                            continue
+                        target_combo = self.active_ptt_combo or (
+                            self.ai_ptt_keys if cur_mode == "ai_ptt" else self.dictate_ptt_keys
+                        )
+                        still_held = self.is_combo_physically_down(target_combo)
+                        if not still_held and cur_mode == "ai_ptt" and self.ai_alias_keys and self.ai_alias_keys != self.ai_ptt_keys:
+                            still_held = self.is_combo_physically_down(self.ai_alias_keys)
+                        if still_held:
+                            miss_streak = 0
+                            continue
+                        miss_streak += 1
+                        if miss_streak < 2:
+                            continue
+
+                        # Physical PTT key(s) released (Windows hook dropped WM_KEYUP): stop cleanly!
+                        self.is_recording = False
+                        self.current_session_mode = None
+                        self.session_from_hotkey = False
+                        self.active_ptt_combo = set()
+                        self.currently_pressed.clear()
+                        if cur_mode == "ai_ptt":
+                            press_dur = time.time() - getattr(self, "ai_ptt_press_time", 0)
+                            if press_dur < 0.22:
+                                self._emit_action(self.on_cancel)
+                                threading.Thread(target=notify_assistant_bridge, args=("summon", ""), daemon=True).start()
+                            else:
+                                self._emit_action(self.on_stop, "ai_ptt", "ai")
+                        else:
+                            self._emit_action(self.on_stop, "ptt", "dictate")
+                        break
+            finally:
+                with self._lock:
+                    self._ptt_watchdog_active = False
+
+        threading.Thread(target=_watch, daemon=True, name="PTTWatchdog").start()
+
+    def sync_session_state(self, is_recording: bool, session_mode: str = None, session_type: str = None, from_hotkey: bool = False):
         """Synchronizes HotkeyManager recording state with daemon/pill/HTTP session transitions."""
         with self._lock:
             self.is_recording = bool(is_recording)
+            self.session_from_hotkey = bool(is_recording and from_hotkey)
             if is_recording:
                 if session_mode is not None:
                     self.current_session_mode = session_mode
@@ -810,6 +1344,7 @@ class HotkeyManager:
                     self.current_session_type = session_type
             else:
                 self.current_session_mode = None
+                self.active_ptt_combo = set()
                 self.toggle_active_press = False
                 self.ai_toggle_active_press = False
 
@@ -893,7 +1428,14 @@ class HotkeyManager:
                 blocked.update(c - active_keys)
         return blocked
 
+    def clear_pressed_keys(self):
+        """Resets any stuck virtual modifier states (e.g. after Windows Sleep/Wake)."""
+        with self._lock:
+            self.currently_pressed.clear()
+
     def handle_event(self, event):
+        if getattr(event, "extra_info", None) == getattr(system_context, "SYNTHETIC_KEY_EXTRA_INFO", None):
+            return
         name = event.name.lower() if event.name else ""
         sc = getattr(event, 'scan_code', None)
 
@@ -937,8 +1479,7 @@ class HotkeyManager:
                 if is_new_press and self.paste_last_keys and self.paste_last_keys.issubset(self.currently_pressed):
                     if name in self.paste_last_keys and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.paste_last_keys)):
                         self.currently_pressed.clear()
-                        if self.on_paste_last:
-                            threading.Thread(target=self.on_paste_last, daemon=True).start()
+                        self._emit_action(self.on_paste_last)
                         return
 
                 # A. Dynamic Promotion: User was in normal dictation and pressed AI keys -> Switch to AI Execution!
@@ -955,11 +1496,12 @@ class HotkeyManager:
                         if self.current_session_mode == "ptt":
                             self.current_session_mode = "ai_ptt" if self.ai_mode in ("both", "hold") else "ai_toggle"
                             self.ai_ptt_press_time = time.time()
+                            if self.current_session_mode == "ai_ptt":
+                                self._start_ptt_watchdog("ai_ptt", self.ai_ptt_keys)
                         else:
                             self.current_session_mode = "ai_toggle"
                         self.ai_toggle_active_press = True
-                        if self.on_mode_change:
-                            threading.Thread(target=self.on_mode_change, args=(self.current_session_mode, "ai"), daemon=True).start()
+                        self._emit_action(self.on_mode_change, self.current_session_mode, "ai")
                         return
 
                 # B. Dynamic Switch: From AI PTT to AI Hands-Free Toggle (e.g. tapping 'H' while holding Win+Ctrl)
@@ -969,8 +1511,7 @@ class HotkeyManager:
                     if is_new_press and (can_promote_distinct or can_promote_h):
                         self.current_session_mode = "ai_toggle"
                         self.ai_toggle_active_press = True
-                        if self.on_mode_change:
-                            threading.Thread(target=self.on_mode_change, args=("ai_toggle", "ai"), daemon=True).start()
+                        self._emit_action(self.on_mode_change, "ai_toggle", "ai")
                         return
 
                 # C. Dynamic Switch: From Dictate PTT to Dictate Hands-Free Toggle (e.g. tapping 'H' while holding Win+Alt)
@@ -980,8 +1521,7 @@ class HotkeyManager:
                     if is_new_press and (can_promote_distinct or can_promote_h):
                         self.current_session_mode = "toggle"
                         self.toggle_active_press = True
-                        if self.on_mode_change:
-                            threading.Thread(target=self.on_mode_change, args=("toggle", "dictate"), daemon=True).start()
+                        self._emit_action(self.on_mode_change, "toggle", "dictate")
                         return
 
                 # D. If in AI Hands-Free Toggle mode, pressing AI keys stops it!
@@ -997,9 +1537,10 @@ class HotkeyManager:
                         if hit_stop:
                             self.is_recording = False
                             self.current_session_mode = None
+                            self.session_from_hotkey = False
+                            self.active_ptt_combo = set()
                             self.ai_toggle_active_press = True
-                            if self.on_stop:
-                                threading.Thread(target=self.on_stop, args=("ai_toggle", "ai"), daemon=True).start()
+                            self._emit_action(self.on_stop, "ai_toggle", "ai")
                             return
 
                 # E. If in Dictate Hands-Free Toggle mode, pressing Dictate combos stops it!
@@ -1015,9 +1556,10 @@ class HotkeyManager:
                         if hit_stop:
                             self.is_recording = False
                             self.current_session_mode = None
+                            self.session_from_hotkey = False
+                            self.active_ptt_combo = set()
                             self.toggle_active_press = True
-                            if self.on_stop:
-                                threading.Thread(target=self.on_stop, args=("toggle", "dictate"), daemon=True).start()
+                            self._emit_action(self.on_stop, "toggle", "dictate")
                             return
 
                 # F. Idle -> Start recording
@@ -1027,23 +1569,24 @@ class HotkeyManager:
                         if self.ai_toggle_keys and (self.ai_mode == "toggle" or self.ai_toggle_keys != self.ai_ptt_keys) and self.ai_toggle_keys.issubset(self.currently_pressed):
                             if is_new_press and name in self.ai_toggle_keys and not self.ai_toggle_active_press and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.ai_toggle_keys)):
                                 self.is_recording = True
+                                self.session_from_hotkey = True
                                 self.current_session_type = "ai"
                                 self.current_session_mode = "ai_toggle"
                                 self.ai_toggle_active_press = True
-                                if self.on_start:
-                                    threading.Thread(target=self.on_start, args=("ai_toggle", "ai"), daemon=True).start()
+                                self._emit_action(self.on_start, "ai_toggle", "ai")
                                 return
 
                     # 2. AI Assistant Push-to-Talk Hold (e.g. Win + Ctrl)
                     if self.enable_ai_hotkey and self.ai_mode in ("both", "hold"):
                         if self.ai_ptt_keys and self.ai_ptt_keys.issubset(self.currently_pressed):
-                            if name in self.ai_ptt_keys and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.ai_ptt_keys)):
+                            if is_new_press and name in self.ai_ptt_keys and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.ai_ptt_keys)):
                                 self.ai_ptt_press_time = time.time()
                                 self.is_recording = True
+                                self.session_from_hotkey = True
                                 self.current_session_type = "ai"
                                 self.current_session_mode = "ai_ptt"
-                                if self.on_start:
-                                    threading.Thread(target=self.on_start, args=("ai_ptt", "ai"), daemon=True).start()
+                                self._start_ptt_watchdog("ai_ptt", self.ai_ptt_keys)
+                                self._emit_action(self.on_start, "ai_ptt", "ai")
                                 return
 
                     # 3. AI Assistant Shortcut Alias (e.g. Win + Ctrl + A) when distinct from ai_ptt/ai_toggle
@@ -1051,13 +1594,14 @@ class HotkeyManager:
                         if self.ai_alias_keys.issubset(self.currently_pressed):
                             if is_new_press and name in self.ai_alias_keys and not self.ai_toggle_active_press and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.ai_alias_keys)):
                                 self.is_recording = True
+                                self.session_from_hotkey = True
                                 self.current_session_type = "ai"
                                 self.current_session_mode = "ai_ptt" if self.ai_mode in ("both", "hold") else "ai_toggle"
                                 if self.current_session_mode == "ai_ptt":
                                     self.ai_ptt_press_time = time.time()
+                                    self._start_ptt_watchdog("ai_ptt", self.ai_alias_keys)
                                 self.ai_toggle_active_press = True
-                                if self.on_start:
-                                    threading.Thread(target=self.on_start, args=(self.current_session_mode, "ai"), daemon=True).start()
+                                self._emit_action(self.on_start, self.current_session_mode, "ai")
                                 return
 
                     # 4. Dictation Hands-Free Toggle (e.g. Win + Alt + H; skip if equal to ptt in 'both' mode so hold works)
@@ -1065,22 +1609,23 @@ class HotkeyManager:
                         if self.dictate_toggle_keys and (self.mode_setting == "toggle" or self.dictate_toggle_keys != self.dictate_ptt_keys) and self.dictate_toggle_keys.issubset(self.currently_pressed):
                             if is_new_press and name in self.dictate_toggle_keys and not self.toggle_active_press and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.dictate_toggle_keys)):
                                 self.is_recording = True
+                                self.session_from_hotkey = True
                                 self.current_session_type = "dictate"
                                 self.current_session_mode = "toggle"
                                 self.toggle_active_press = True
-                                if self.on_start:
-                                    threading.Thread(target=self.on_start, args=("toggle", "dictate"), daemon=True).start()
+                                self._emit_action(self.on_start, "toggle", "dictate")
                                 return
 
                     # 5. Dictation Push-to-Talk Hold (e.g. Win + Alt or Ctrl + Space)
                     if self.mode_setting in ("both", "push_to_talk"):
                         if self.dictate_ptt_keys and self.dictate_ptt_keys.issubset(self.currently_pressed):
-                            if name in self.dictate_ptt_keys and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.dictate_ptt_keys)):
+                            if is_new_press and name in self.dictate_ptt_keys and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.dictate_ptt_keys)):
                                 self.is_recording = True
+                                self.session_from_hotkey = True
                                 self.current_session_type = "dictate"
                                 self.current_session_mode = "ptt"
-                                if self.on_start:
-                                    threading.Thread(target=self.on_start, args=("ptt", "dictate"), daemon=True).start()
+                                self._start_ptt_watchdog("ptt", self.dictate_ptt_keys)
+                                self._emit_action(self.on_start, "ptt", "dictate")
                                 return
 
             elif event.event_type == "up":
@@ -1089,23 +1634,24 @@ class HotkeyManager:
                     if name in self.ai_ptt_keys or (self.ai_alias_keys and name in self.ai_alias_keys):
                         self.is_recording = False
                         self.current_session_mode = None
+                        self.session_from_hotkey = False
+                        self.active_ptt_combo = set()
                         press_dur = time.time() - getattr(self, "ai_ptt_press_time", 0)
-                        if press_dur < 0.32:
-                            # Quick tap (< 320ms): Summon assistant and focus prompt for typing!
-                            if self.on_cancel:
-                                threading.Thread(target=self.on_cancel, daemon=True).start()
+                        if press_dur < 0.22:
+                            # Quick tap (< 220ms): Summon assistant and focus prompt for typing!
+                            self._emit_action(self.on_cancel)
                             threading.Thread(target=notify_assistant_bridge, args=("summon", ""), daemon=True).start()
                         else:
-                            if self.on_stop:
-                                threading.Thread(target=self.on_stop, args=("ai_ptt", "ai"), daemon=True).start()
+                            self._emit_action(self.on_stop, "ai_ptt", "ai")
 
                 # If Dictation Push-to-Talk was recording and ANY of its combo keys is released, stop immediately!
                 elif self.is_recording and self.current_session_mode == "ptt":
                     if name in self.dictate_ptt_keys:
                         self.is_recording = False
                         self.current_session_mode = None
-                        if self.on_stop:
-                            threading.Thread(target=self.on_stop, args=("ptt", "dictate"), daemon=True).start()
+                        self.session_from_hotkey = False
+                        self.active_ptt_combo = set()
+                        self._emit_action(self.on_stop, "ptt", "dictate")
 
                 self.currently_pressed.discard(name)
                 if not self.dictate_toggle_keys or not self.dictate_toggle_keys.issubset(self.currently_pressed):
@@ -1133,6 +1679,12 @@ class DictationDaemon:
         self.csrf_token = None
         self.headers = {}
         self.base_url = ""
+        self._auth_fingerprint = ""
+        self._auth_email = ""
+        self._auth_name = ""
+        self._auth_authenticated = False
+        self._auth_logged_out = False
+        self._connected_is_hub = False
 
         self.pill = pill_widget
         self.is_recording = False
@@ -1194,11 +1746,26 @@ class DictationDaemon:
 
         self.tray_icon = None
         self.input_stream = None
+        self._last_hub_scan_ts = 0.0
+        self._audio_dev_lock = threading.Lock()
+        self.stop_trailing_ms = max(100, min(1000, int(self.cfg.get("stop_trailing_ms") or 250)))
+        self._voice_listeners_lock = threading.Lock()
+        self._voice_listeners = set()
+        self._last_voice_emit_ts = 0.0
+        self._voice_bands_norm = [0.0] * 7
+        self._voice_level_norm = 0.0
+
+        # Ordered FIFO session lifecycle queue (prevents quick-release stop racing ahead of start)
+        self._lifecycle_queue = queue.SimpleQueue()
+        threading.Thread(target=self._lifecycle_worker, daemon=True, name="SessionLifecycle").start()
 
         # Safe connection initialization after all attributes are loaded
         if not defer_connect:
             self.ensure_connected(auto_start=True)
         threading.Thread(target=self._connection_watcher, daemon=True, name="LSWatcher").start()
+
+        # Background orphan sweep / retention maintenance shortly after startup
+        threading.Timer(6.0, self._run_startup_vault_maintenance).start()
 
         # Context cascade cache (polled periodically in background)
         self.cached_cascade_id = ""
@@ -1208,7 +1775,7 @@ class DictationDaemon:
         self._last_config_mtime = 0
         threading.Thread(target=self._config_file_watcher, daemon=True).start()
 
-        # Initialize Dual-Mode Hotkey Manager
+        # Initialize Dual-Mode Hotkey Manager wired through ordered FIFO lifecycle queue
         self.hotkey_mgr = HotkeyManager(
             toggle_hotkey=self.toggle_hotkey,
             ptt_hotkey=self.ptt_hotkey,
@@ -1219,12 +1786,115 @@ class DictationDaemon:
             ai_hotkey=self.ai_hotkey,
             ai_mode=self.ai_hotkey_mode,
             enable_ai_hotkey=self.enable_ai_hotkey,
-            on_start=self.start_session,
-            on_stop=self.stop_session,
-            on_mode_change=self.switch_to_hands_free_mode,
-            on_paste_last=self.trigger_paste_last,
-            on_cancel=self.cancel_session
+            on_start=lambda m, st="dictate": self.enqueue_session_action("start", m, st),
+            on_stop=lambda m, st="dictate": self.enqueue_session_action("stop", m, st),
+            on_mode_change=lambda m, st="dictate": self.enqueue_session_action("mode_change", m, st),
+            on_paste_last=lambda: threading.Thread(target=self.trigger_paste_last, daemon=True).start(),
+            on_cancel=lambda: self.enqueue_session_action("cancel", None, None),
         )
+
+    def _lifecycle_worker(self):
+        while not self._shutting_down:
+            try:
+                action, mode, session_type = self._lifecycle_queue.get()
+            except Exception:
+                break
+            try:
+                if action == "start":
+                    self.start_session(mode or "toggle", session_type or "dictate")
+                elif action == "stop":
+                    self.stop_session(mode, session_type)
+                elif action == "cancel":
+                    self.cancel_session()
+                elif action == "mode_change":
+                    self.switch_to_hands_free_mode(mode or "toggle", session_type)
+            except Exception as lc_err:
+                print(f"[Daemon] Session lifecycle '{action}' error: {lc_err}")
+
+    def enqueue_session_action(self, action: str, mode: str = None, session_type: str = None):
+        self._lifecycle_queue.put((action, mode, session_type))
+
+    def register_voice_listener(self) -> queue.Queue:
+        q = queue.Queue(maxsize=48)
+        with self._voice_listeners_lock:
+            self._voice_listeners.add(q)
+        return q
+
+    def unregister_voice_listener(self, q: queue.Queue):
+        with self._voice_listeners_lock:
+            self._voice_listeners.discard(q)
+
+    def get_voice_snapshot(self) -> dict:
+        return {
+            "type": "voice",
+            "recording": bool(self.is_recording),
+            "session_type": self.active_session_type if self.is_recording else "idle",
+            "level": round(float(self._voice_level_norm if self.is_recording else 0.0), 4),
+            "bands": [round(float(x), 4) for x in (self._voice_bands_norm if self.is_recording else [0.0] * 7)],
+        }
+
+    def _broadcast_voice_event(self, payload: dict):
+        with self._voice_listeners_lock:
+            listeners = list(self._voice_listeners)
+        for q in listeners:
+            try:
+                if q.full():
+                    try:
+                        q.get_nowait()
+                    except queue.Empty:
+                        pass
+                q.put_nowait(payload)
+            except Exception:
+                pass
+
+    @staticmethod
+    def _compute_voice_bands(mono: np.ndarray, sample_rate: int):
+        """Computes noise-gated linear speech intensity (0..1) and 7 vocal FFT frequency bands."""
+        if mono is None or len(mono) == 0:
+            return 0.0, [0.0] * 7
+        rms = float(np.sqrt(np.mean(np.square(mono))))
+        noise_floor = 0.0065
+        if rms <= noise_floor:
+            return 0.0, [0.0] * 7
+
+        # Smooth proportional level (silence = 0.0, speech = 0.05..1.0)
+        adj_rms = rms - noise_floor
+        level = min(1.0, (adj_rms / 0.11) ** 0.72)
+        if level < 0.02:
+            return 0.0, [0.0] * 7
+
+        n = len(mono)
+        if n < 32 or sample_rate <= 0:
+            return level, [level] * 7
+
+        windowed = (mono - float(np.mean(mono))) * np.hanning(n).astype(np.float32)
+        spec = np.abs(np.fft.rfft(windowed))
+        freqs = np.fft.rfftfreq(n, d=1.0 / float(sample_rate))
+        band_edges = (
+            (85.0, 210.0),
+            (210.0, 400.0),
+            (400.0, 720.0),
+            (720.0, 1200.0),
+            (1200.0, 1900.0),
+            (1900.0, 2850.0),
+            (2850.0, 4200.0),
+        )
+        raw_vals = []
+        norm_denom = max(1.0, float(n) * 0.12)
+        for lo, hi in band_edges:
+            mask = (freqs >= lo) & (freqs < hi)
+            if np.any(mask):
+                mag = float(np.sqrt(np.mean(np.square(spec[mask])))) / norm_denom
+            else:
+                mag = adj_rms
+            raw_vals.append(min(1.0, (mag ** 0.65) * 1.15))
+
+        max_band = max(raw_vals) if raw_vals else 0.0
+        if max_band > 1e-6:
+            bands = [min(1.0, (0.30 * level + 0.70 * (v / max(max_band, 0.35))) * min(1.0, level * 1.45)) for v in raw_vals]
+        else:
+            bands = [level] * 7
+        return level, bands
 
     def trigger_paste_last(self):
         """Immediately pastes the most recent dictation into the currently focused window."""
@@ -1244,83 +1914,194 @@ class DictationDaemon:
         if not text:
             print("[Daemon] No prior dictation to paste.")
             if self.pill:
-                self.pill.safe_after(0, lambda: [
-                    self.pill.set_text("No history to paste"),
-                    self.pill.set_state("toast"),
-                    self.pill.show(),
-                    self.pill.safe_after(1200, self.pill.hide)
-                ])
+                self.pill.show_toast("No history", variant="warning", duration_ms=1400)
             return
 
         print(f"[Daemon] Quick-Pasting last dictation ({len(text.split())} words)...")
         paste_all_at_once(text)
         play_sound("done", self.enable_sound)
         if self.pill:
-            self.pill.safe_after(0, lambda: [
-                self.pill.set_text("Re-Pasted!"),
-                self.pill.set_state("toast"),
-                self.pill.show(),
-                self.pill.safe_after(1000, self.pill.hide)
-            ])
+            self.pill.show_toast("Re-Pasted!", variant="success", duration_ms=1100)
 
     def switch_to_hands_free_mode(self, mode="toggle", session_type=None):
         if session_type:
             self.active_session_type = session_type
         play_sound("switch", self.enable_sound)
         if self.active_session_type == "ai":
-            self.update_tray_tooltip("AntigravityFlow: AI Execution (HANDS-FREE)... ⚡🎙️")
+            self.update_tray_tooltip("AntigravityFlow: AI Execution (HANDS-FREE)...")
         else:
-            self.update_tray_tooltip("AntigravityFlow: Recording (HANDS-FREE)... 🎙️")
+            self.update_tray_tooltip("AntigravityFlow: Recording (HANDS-FREE)...")
         if self.pill:
-            self.pill.safe_after(0, lambda st=self.active_session_type: [
-                self.pill.set_session_type(st),
-                self.pill.set_mode("toggle")
-            ])
+            self.pill.set_session_type(self.active_session_type)
+            self.pill.set_mode("toggle")
+
+    def _reset_ls_connection(self):
+        old_port = getattr(self, "port", None)
+        self.port = None
+        self.csrf_token = None
+        self.headers = {}
+        self.base_url = ""
+        self._connected_is_hub = False
+        try:
+            if hasattr(llm_refiner, "reset_tls_connections"):
+                llm_refiner.reset_tls_connections(old_port)
+        except Exception:
+            pass
+
+    def reconcile_auth_state(self, local_auth: dict = None):
+        """Detects Antigravity logouts or account switches and clears stale caches immediately."""
+        local_auth = local_auth if local_auth is not None else llm_refiner.get_antigravity_local_auth_state()
+        local_fp = local_auth.get("fingerprint") or ""
+        local_email = (local_auth.get("email") or "").strip()
+        local_name = (local_auth.get("name") or "").strip()
+        signed_out_local = bool(local_auth.get("vscdb_present") and local_auth.get("signed_in") is False)
+
+        # If signed out locally and no live authenticated host-bridge Hub is active, lock cleanly
+        if signed_out_local:
+            hub_authenticated = False
+            for hub in llm_refiner._find_running_hub_servers():
+                if hub.get("is_host_bridge") and llm_refiner._probe_https_port(hub["port"], hub["csrf_token"], timeout=0.4):
+                    live_h = llm_refiner._probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=0.8)
+                    if live_h.get("authenticated") and live_h.get("email"):
+                        hub_authenticated = True
+                        local_email = live_h["email"]
+                        local_name = live_h["name"]
+                    break
+            if not hub_authenticated:
+                was_logged_in = self._auth_authenticated or not self._auth_logged_out
+                self._auth_logged_out = True
+                self._auth_authenticated = False
+                self._auth_email = ""
+                self._auth_name = ""
+                self._auth_fingerprint = "signed_out"
+                if self.port is not None:
+                    self._reset_ls_connection()
+                    llm_refiner.terminate_spawned_language_server()
+                    llm_refiner._clear_server_caches()
+                if was_logged_in:
+                    db.clear_user_profile()
+                    self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
+                return False
+
+        # Detect account switch (fingerprint or email mismatch)
+        if local_fp and self._auth_fingerprint and local_fp != self._auth_fingerprint:
+            self._reset_ls_connection()
+            llm_refiner.terminate_spawned_language_server()
+            llm_refiner._clear_server_caches()
+            if self._auth_email and local_email and self._auth_email.lower() != local_email.lower():
+                db.clear_user_profile()
+        elif local_email and self._auth_email and local_email.lower() != self._auth_email.lower():
+            self._reset_ls_connection()
+            llm_refiner.terminate_spawned_language_server()
+            llm_refiner._clear_server_caches()
+            db.clear_user_profile()
+
+        if local_email:
+            self._auth_email = local_email
+            self._auth_name = local_name
+            self._auth_logged_out = False
+        if local_fp:
+            self._auth_fingerprint = local_fp
+        return True
 
     def is_server_alive(self):
-        """Checks if current port and token are alive and accepting connections."""
+        """Checks if current connection matches current Antigravity account/auth and prefers live Hub."""
+        local_auth = llm_refiner.get_antigravity_local_auth_state()
+        if not self.reconcile_auth_state(local_auth):
+            return False
         if not self.port or not self.csrf_token:
             return False
-        try:
-            req = urllib.request.Request(
-                f"https://127.0.0.1:{self.port}/",
-                headers={"x-codeium-csrf-token": self.csrf_token}
-            )
-            with urllib.request.urlopen(req, context=ctx, timeout=0.25) as res:
-                return res.status == 200
-        except Exception:
+        # Upgrade detached standalone connection to active Desktop/IDE Hub periodically (throttled)
+        if not self._connected_is_hub:
+            now_mono = time.monotonic()
+            if (now_mono - getattr(self, "_last_hub_scan_ts", 0.0)) >= 12.0:
+                self._last_hub_scan_ts = now_mono
+                for hub in llm_refiner._find_running_hub_servers():
+                    if hub.get("is_host_bridge") and hub["port"] != self.port:
+                        return False
+        ok_us, _gs_us, us_data = llm_refiner._post_grpc_json(self.port, self.csrf_token, "GetUserStatus", {}, timeout=0.45)
+        if not ok_us:
             return False
+        user_status = (us_data.get("userStatus") or {}) if isinstance(us_data, dict) else {}
+        live_email = str(user_status.get("email") or "").strip()
+        live_name = str(user_status.get("name") or "").strip()
+        if not (live_email or live_name):
+            return False
+        if self._auth_email and live_email and live_email.lower() != self._auth_email.lower():
+            return False
+        return True
 
     def ensure_connected(self, auto_start=True):
-        """Ensures active connection to language_server.exe, discovering or launching it dynamically."""
-        if self.is_server_alive():
+        """Ensures active authenticated connection to language_server.exe for the current Antigravity user."""
+        if self.is_server_alive() and self._auth_authenticated:
             return True
+
+        local_auth = llm_refiner.get_antigravity_local_auth_state()
+        if not self.reconcile_auth_state(local_auth):
+            return False
 
         port, token = discover_antigravity_server(raise_on_error=False, auto_start=auto_start)
         if port and token:
+            live_auth = llm_refiner._probe_live_auth_on_server(port, token, timeout=1.2)
+            if live_auth.get("reachable") and not live_auth.get("authenticated"):
+                self._reset_ls_connection()
+                self._auth_logged_out = True
+                self._auth_authenticated = False
+                self._auth_email = ""
+                self._auth_name = ""
+                db.clear_user_profile()
+                self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
+                return False
+
+            prev_email = self._auth_email
+            new_email = (live_auth.get("email") or local_auth.get("email") or "").strip()
+            new_name = (live_auth.get("name") or local_auth.get("name") or "").strip()
+            is_hub = any(h["port"] == port and h.get("is_host_bridge") for h in llm_refiner._find_running_hub_servers())
+
             self.port = port
             self.csrf_token = token
+            self._connected_is_hub = is_hub
+            self._auth_authenticated = True
+            self._auth_logged_out = False
+            self._auth_email = new_email
+            self._auth_name = new_name
+            self._auth_fingerprint = local_auth.get("fingerprint") or self._auth_fingerprint
+
             self.headers = {
                 "content-type": "application/grpc-web+json",
                 "x-codeium-csrf-token": self.csrf_token,
                 "x-grpc-web": "1"
             }
             self.base_url = f"https://127.0.0.1:{self.port}/exa.language_server_pb.LanguageServerService"
-            print(f"[Daemon] [+] Connected to Antigravity Language Server on port {self.port}")
+            print(f"[Daemon] [+] Connected to Antigravity Language Server on port {self.port} (account={new_email or 'active'})")
             self.update_tray_tooltip(f"AntigravityFlow (Ready • Dictate: {self.ptt_hotkey.upper()}, AI: {self.ai_ptt_hotkey.upper()})")
+
+            if new_email and prev_email and new_email.lower() != prev_email.lower():
+                def _refresh_new_account():
+                    try:
+                        import quota_service, assistant_service
+                        quota_service.get_quota_summary()
+                        assistant_service.get_available_models_catalog()
+                    except Exception:
+                        pass
+                threading.Thread(target=_refresh_new_account, daemon=True).start()
             return True
         else:
-            self.port = None
-            self.csrf_token = None
-            self.headers = {}
-            self.base_url = ""
-            self.update_tray_tooltip("AntigravityFlow (Waiting for Antigravity IDE...)")
+            self._reset_ls_connection()
+            self._auth_authenticated = False
+            ag_info = get_antigravity_status()
+            if self._auth_logged_out:
+                self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
+            elif ag_info.get("installed"):
+                self.update_tray_tooltip("AntigravityFlow (Waiting for Antigravity IDE...)")
+            else:
+                self.update_tray_tooltip("AntigravityFlow (Antigravity Required — antigravity.google/download)")
             return False
 
     def _connection_watcher(self):
-        """Background daemon thread that monitors and auto-connects to language_server when Antigravity starts."""
+        """Background daemon thread that monitors logouts, account switches, and reconnects when Antigravity starts."""
         while True:
-            time.sleep(3.5)
+            time.sleep(2.5)
             if not self.port or not self.is_server_alive():
                 self.ensure_connected(auto_start=False)
 
@@ -1340,14 +2121,15 @@ class DictationDaemon:
         while True:
             try:
                 if os.path.exists(config_path):
-                    mtime = os.path.getmtime(config_path)
-                    if self._last_config_mtime and mtime != self._last_config_mtime:
+                    st = os.stat(config_path)
+                    sig = (st.st_mtime_ns, st.st_size)
+                    if self._last_config_mtime and sig != self._last_config_mtime:
                         print("[Daemon] Configuration updated in background; reloading settings...")
                         self.reload_config()
-                    self._last_config_mtime = mtime
+                    self._last_config_mtime = sig
             except Exception:
                 pass
-            time.sleep(1.0)
+            time.sleep(4.0)
 
     def start_session(self, mode="toggle", session_type="dictate"):
         with self.session_lock:
@@ -1355,23 +2137,53 @@ class DictationDaemon:
                 return
 
             if not self.ensure_connected(auto_start=True):
-                print("[Daemon] Cannot start dictation: Language server is not running.")
+                ag_info = get_antigravity_status(refresh=True)
+                is_installed = bool(ag_info.get("installed"))
+                is_logged_out = bool(self._auth_logged_out)
+                if not is_installed:
+                    print(f"[Daemon] Cannot start dictation: Google Antigravity is not installed ({llm_refiner.ANTIGRAVITY_DOWNLOAD_URL}).")
+                elif is_logged_out:
+                    print("[Daemon] Cannot start dictation: User is signed out of Google Antigravity.")
+                else:
+                    print("[Daemon] Cannot start dictation: Language server is not running.")
                 self.hotkey_mgr.sync_session_state(False)
                 play_sound("error", self.enable_sound)
-                if self.pill:
-                    self.pill.safe_after(0, lambda: [
-                        self.pill.set_state("idle"),
-                        self.pill.hide()
-                    ])
+                if not is_installed:
+                    now_ts = time.monotonic()
+                    if (now_ts - float(getattr(self, "_last_antigravity_notify_ts", 0.0))) > 20.0:
+                        self._last_antigravity_notify_ts = now_ts
+                        if self.tray_icon and getattr(self.tray_icon, "HAS_NOTIFICATION", False):
+                            try:
+                                self.tray_icon.notify(
+                                    f"Google Antigravity is required for AntigravityFlow to work.\nDownload at: {llm_refiner.ANTIGRAVITY_DOWNLOAD_URL}",
+                                    "Antigravity Required"
+                                )
+                            except Exception:
+                                pass
+                    if self.pill:
+                        self.pill.show_toast("Antigravity Required", variant="warning", duration_ms=2600)
+                elif is_logged_out:
+                    now_ts = time.monotonic()
+                    if (now_ts - float(getattr(self, "_last_antigravity_notify_ts", 0.0))) > 20.0:
+                        self._last_antigravity_notify_ts = now_ts
+                        if self.tray_icon and getattr(self.tray_icon, "HAS_NOTIFICATION", False):
+                            try:
+                                self.tray_icon.notify(
+                                    "You are signed out of Google Antigravity. Open Antigravity and sign in to use dictation and AI models.",
+                                    "Antigravity Sign-In Required"
+                                )
+                            except Exception:
+                                pass
+                    if self.pill:
+                        self.pill.show_toast("Sign in to Antigravity", variant="warning", duration_ms=2600)
+                elif self.pill:
+                    self.pill.hide()
                 return
 
             # Guard against race where user released PTT shortcut before server connection finished
             if mode in ("ptt", "ai_ptt") and not self.hotkey_mgr.is_recording:
                 if self.pill:
-                    self.pill.safe_after(0, lambda: [
-                        self.pill.set_state("idle"),
-                        self.pill.hide()
-                    ])
+                    self.pill.hide()
                 return
 
             self.active_session_type = session_type
@@ -1385,6 +2197,8 @@ class DictationDaemon:
             self.accumulator.reset()
             self.session_pcm_bytes = bytearray()
             self.dsp.reset()
+            self._voice_level_norm = 0.0
+            self._voice_bands_norm = [0.0] * 7
             if self.enable_deep_context:
                 self.active_system_ctx = system_context.get_active_system_context(
                     include_window=self.ctx_include_window,
@@ -1401,6 +2215,12 @@ class DictationDaemon:
                     include_field=False,
                     max_field_words=0
                 )
+            # Second guard: if PTT key was released while UIA context extraction was running, abort cleanly!
+            if mode in ("ptt", "ai_ptt") and not self.hotkey_mgr.is_recording:
+                if self.pill:
+                    self.pill.hide()
+                return
+
             self.active_app_at_start = self.active_system_ctx.get("app_name", "Desktop")
             self.active_window_title = self.active_system_ctx.get("window_title", "")
             self.is_recording = True
@@ -1415,66 +2235,83 @@ class DictationDaemon:
             # 1. Open Microphone on-demand immediately (< 30ms) with mono/rate fallback
             def audio_callback(indata, frames, time_info, status):
                 if self.is_recording:
-                    peak = float(np.max(np.abs(indata)))
-                    if self.pill:
-                        self.pill.set_volume(peak * 3.0)
                     if indata.ndim > 1 and indata.shape[1] >= 2:
                         mono = (indata[:, 0] + indata[:, 1]) / 2.0
                     elif indata.ndim > 1:
                         mono = indata[:, 0]
                     else:
                         mono = indata
+                    level, bands = self._compute_voice_bands(mono, self.active_input_rate)
+                    self._voice_level_norm = level
+                    self._voice_bands_norm = bands
+                    if self.pill:
+                        self.pill.set_audio_levels(level, bands)
+                    now_m = time.monotonic()
+                    if (now_m - self._last_voice_emit_ts) >= 0.04:
+                        self._last_voice_emit_ts = now_m
+                        self._broadcast_voice_event({
+                            "type": "voice",
+                            "recording": True,
+                            "session_type": self.active_session_type,
+                            "level": round(level, 4),
+                            "bands": [round(x, 4) for x in bands],
+                        })
                     pcm_bytes = self.dsp.process(mono, input_rate=self.active_input_rate)
                     if pcm_bytes:
                         self.session_pcm_bytes.extend(pcm_bytes)
                         self.audio_queue.put(pcm_bytes)
 
             self.input_stream = None
-            preferred_dev_idx = self._resolve_mic_device_index()
-            device_attempts = []
-            if preferred_dev_idx is not None:
-                device_attempts.append(preferred_dev_idx)
-            device_attempts.append(None)
-
-            seen_cfg = set()
             last_mic_err = None
-            for target_dev in device_attempts:
+            for hw_retry in range(2):
+                if hw_retry > 0:
+                    self.refresh_audio_devices()
+                preferred_dev_idx = self._resolve_mic_device_index()
+                device_attempts = []
+                if preferred_dev_idx is not None:
+                    device_attempts.append(preferred_dev_idx)
+                device_attempts.append(None)
+
+                seen_cfg = set()
+                for target_dev in device_attempts:
+                    if self.input_stream is not None:
+                        break
+                    mic_candidates = [(self.input_rate, self.channels), (self.input_rate, 1)]
+                    try:
+                        dev_info = sd.query_devices(device=target_dev) if target_dev is not None else sd.query_devices(kind='input')
+                        def_sr = int(round(float(dev_info.get('default_samplerate') or 0)))
+                        max_ch = max(1, int(dev_info.get('max_input_channels') or 1))
+                        if def_sr > 0:
+                            mic_candidates.append((def_sr, min(2, max_ch)))
+                            mic_candidates.append((def_sr, 1))
+                    except Exception:
+                        pass
+                    mic_candidates.append((16000, 1))
+
+                    for sr, ch in mic_candidates:
+                        if (target_dev, sr, ch) in seen_cfg:
+                            continue
+                        seen_cfg.add((target_dev, sr, ch))
+                        try:
+                            blk = max(320, int(round(sr * 0.04)))
+                            stream = sd.InputStream(
+                                samplerate=sr,
+                                channels=ch,
+                                device=target_dev,
+                                dtype='float32',
+                                blocksize=blk,
+                                callback=audio_callback
+                            )
+                            stream.start()
+                            self.input_stream = stream
+                            self.active_input_rate = sr
+                            self.active_channels = ch
+                            break
+                        except Exception as e:
+                            last_mic_err = e
+                            self.input_stream = None
                 if self.input_stream is not None:
                     break
-                mic_candidates = [(self.input_rate, self.channels), (self.input_rate, 1)]
-                try:
-                    dev_info = sd.query_devices(device=target_dev) if target_dev is not None else sd.query_devices(kind='input')
-                    def_sr = int(round(float(dev_info.get('default_samplerate') or 0)))
-                    max_ch = max(1, int(dev_info.get('max_input_channels') or 1))
-                    if def_sr > 0:
-                        mic_candidates.append((def_sr, min(2, max_ch)))
-                        mic_candidates.append((def_sr, 1))
-                except Exception:
-                    pass
-                mic_candidates.append((16000, 1))
-
-                for sr, ch in mic_candidates:
-                    if (target_dev, sr, ch) in seen_cfg:
-                        continue
-                    seen_cfg.add((target_dev, sr, ch))
-                    try:
-                        blk = max(320, int(round(sr * 0.04)))
-                        stream = sd.InputStream(
-                            samplerate=sr,
-                            channels=ch,
-                            device=target_dev,
-                            dtype='float32',
-                            blocksize=blk,
-                            callback=audio_callback
-                        )
-                        stream.start()
-                        self.input_stream = stream
-                        self.active_input_rate = sr
-                        self.active_channels = ch
-                        break
-                    except Exception as e:
-                        last_mic_err = e
-                        self.input_stream = None
 
             if self.input_stream is None:
                 print(f"[Daemon] Failed to open microphone: {last_mic_err}")
@@ -1494,20 +2331,19 @@ class DictationDaemon:
 
             play_sound("start", self.enable_sound)
             if session_type == "ai":
-                self.update_tray_tooltip(f"AntigravityFlow: AI Assistant ({mode.upper()})... ⚡🎙️")
+                self.update_tray_tooltip(f"AntigravityFlow: AI Assistant ({mode.upper()})...")
+                self._broadcast_voice_event({"type": "voice", "recording": True, "session_type": "ai", "mode": mode, "level": 0.0, "bands": [0.0] * 7})
                 threading.Thread(target=notify_assistant_bridge, args=("voice-state", "", "recording"), daemon=True).start()
                 if self.pill:
-                    self.pill.safe_after(0, lambda: [self.pill.set_state("idle"), self.pill.hide()])
+                    self.pill.hide()
             else:
-                self.update_tray_tooltip(f"AntigravityFlow: Recording ({mode.upper()})... 🎙️")
-                # Show Floating Pill Widget only in dictation mode
+                self.update_tray_tooltip(f"AntigravityFlow: Recording ({mode.upper()})...")
+                self._broadcast_voice_event({"type": "voice", "recording": True, "session_type": "dictate", "mode": mode, "level": 0.0, "bands": [0.0] * 7})
                 if self.pill:
-                    self.pill.safe_after(0, lambda m=mode: [
-                        self.pill.set_session_type("dictate"),
-                        self.pill.set_mode(m),
-                        self.pill.set_state("recording"),
-                        self.pill.show()
-                    ])
+                    self.pill.set_session_type("dictate")
+                    self.pill.set_mode(mode)
+                    self.pill.set_state("recording")
+                    self.pill.show()
 
             # Context discovery
             cascade_id = self.cached_cascade_id if self.enable_context_cascade else ""
@@ -1641,17 +2477,18 @@ class DictationDaemon:
                 self.active_session_type = session_type
 
             # 1. Immediately switch pill visual cue to rotating processing animation!
-            if self.pill:
-                self.pill.safe_after(0, lambda: self.pill.set_state("processing"))
+            if self.pill and self.active_session_type != "ai":
+                self.pill.set_state("processing")
+            self._broadcast_voice_event({"type": "voice", "recording": False, "session_type": self.active_session_type, "level": 0.0, "bands": [0.0] * 7})
 
             play_sound("stop", self.enable_sound)
             if self.active_session_type == "ai":
                 threading.Thread(target=notify_assistant_bridge, args=("voice-state", "", "idle"), daemon=True).start()
 
             try:
-                # 2. 500ms background listening window to capture trailing words/syllables
-                # Visual cue happened immediately at t=0ms, while mic continues capturing for 500ms
-                time.sleep(0.50)
+                # 2. Configurable trailing capture window (default 250ms) so final syllables aren't clipped
+                trailing_sec = max(0.10, min(1.0, float(getattr(self, "stop_trailing_ms", 250)) / 1000.0))
+                time.sleep(trailing_sec)
 
                 # 3. Stop microphone immediately (100% Privacy - Mic is OFF)
                 self.stop_requested.set()
@@ -1681,24 +2518,18 @@ class DictationDaemon:
                 # 6. Wait for sender_worker to flush chunks (< 200ms)
                 self.sender_done_event.wait(timeout=1.2)
 
-                # 7. Dispatch /EndAudioSession
-                if self.session_id and self.port:
-                    end_path = "/exa.language_server_pb.LanguageServerService/EndAudioSession"
-                    end_bytes = make_grpc_web_frame(json.dumps({"sessionId": self.session_id}).encode("utf-8"))
-                    end_conn = None
+                # 7. Dispatch /EndAudioSession over pooled TLS keep-alive
+                if self.session_id and self.port and self.csrf_token:
                     try:
-                        end_conn = http.client.HTTPSConnection('127.0.0.1', self.port, context=ctx, timeout=2.0)
-                        end_conn.request("POST", end_path, body=end_bytes, headers=self.headers)
-                        res = end_conn.getresponse()
-                        res.read()
+                        llm_refiner._post_grpc_json(
+                            self.port,
+                            self.csrf_token,
+                            "EndAudioSession",
+                            {"sessionId": self.session_id},
+                            timeout=2.0,
+                        )
                     except Exception as e:
                         print(f"[Daemon] EndAudioSession error: {e}")
-                    finally:
-                        if end_conn:
-                            try:
-                                end_conn.close()
-                            except Exception:
-                                pass
 
                 # 8. Wait for Google stream to complete (~150-200ms)
                 if not self.stream_done_event.wait(timeout=2.0):
@@ -1708,7 +2539,7 @@ class DictationDaemon:
                         except Exception:
                             pass
 
-                self.update_tray_tooltip("AntigravityFlow: Transcribing... ⏳")
+                self.update_tray_tooltip("AntigravityFlow: Transcribing...")
 
                 duration = max(0.3, time.time() - self.start_time)
                 recorded_pcm = bytes(self.session_pcm_bytes)
@@ -1758,18 +2589,23 @@ class DictationDaemon:
                     is_ai_lane = (self.active_session_type == "ai")
 
                     # DUAL-LANE INTELLIGENCE:
-                    # If session_type is 'ai', ALWAYS route to Floating Gemini Assistant!
+                    # If session_type is 'ai', ALWAYS route to Floating Gemini Assistant FIRST!
                     if is_ai_lane:
                         print(f"[Daemon] Instantaneous routing to AntigravityFlow AI Assistant: '{final_text}'")
                         threading.Thread(target=notify_assistant_bridge, args=("query", final_text), daemon=True).start()
-                        db.save_dictation(
-                            text=final_text,
-                            duration=duration,
-                            app_name=self.active_app_at_start,
-                            pcm_bytes=recorded_pcm,
-                            window_title=getattr(self, "active_window_title", ""),
-                            session_type="ai"
-                        )
+                        threading.Thread(
+                            target=db.save_dictation,
+                            kwargs={
+                                "text": final_text,
+                                "duration": duration,
+                                "app_name": self.active_app_at_start,
+                                "pcm_bytes": recorded_pcm,
+                                "window_title": getattr(self, "active_window_title", ""),
+                                "session_type": "ai",
+                                "async_json_sync": True,
+                            },
+                            daemon=True,
+                        ).start()
                     else:
                         # Direct writing / coding / dictation lane: execute and paste to foreground window
                         if self.enable_ai_polish:
@@ -1778,7 +2614,7 @@ class DictationDaemon:
                                 saved_flow_presets = self.cfg.get("ai_flow_presets") if isinstance(self.cfg.get("ai_flow_presets"), dict) else {}
                                 prompt = saved_flow_presets.get(preset) or (self.ai_system_prompt if preset == "custom" else "")
 
-                                tooltip_text = "AntigravityFlow: AI Polishing... 🤖"
+                                tooltip_text = "AntigravityFlow: AI Polishing..."
                                 self.update_tray_tooltip(tooltip_text)
 
                                 polished = llm_refiner.polish_with_gemini(
@@ -1793,22 +2629,16 @@ class DictationDaemon:
                                 )
                                 if polished and polished.strip():
                                     final_text = polished.strip()
+                                else:
+                                    final_text = cleanup_transcript(final_text, category)
                             except Exception as err:
-                                print(f"[Daemon] AI Polish/Execution fallback: {err}")
+                                print(f"[Daemon] AI Polish/Execution fallback to cleanup version: {err}")
+                                final_text = cleanup_transcript(final_text, category)
 
                         # Save as last dictated text for instant Alt+V replay
                         self.last_dictated_text = final_text
 
-                        # Save dictation & encrypted audio recording with window title for categorization
-                        db.save_dictation(
-                            text=final_text,
-                            duration=duration,
-                            app_name=self.active_app_at_start,
-                            pcm_bytes=recorded_pcm,
-                            window_title=getattr(self, "active_window_title", ""),
-                            session_type=self.active_session_type
-                        )
-                        # Paste cleanly with Win+V exclusion flags when Auto-Paste is enabled
+                        # Paste cleanly FIRST so text appears immediately, then persist & encrypt audio in background
                         if getattr(self, "auto_paste", True):
                             paste_all_at_once(final_text)
                         else:
@@ -1817,11 +2647,28 @@ class DictationDaemon:
                                 pyperclip.copy(final_text)
                             except Exception:
                                 pass
+
+                        threading.Thread(
+                            target=db.save_dictation,
+                            kwargs={
+                                "text": final_text,
+                                "duration": duration,
+                                "app_name": self.active_app_at_start,
+                                "pcm_bytes": recorded_pcm,
+                                "window_title": getattr(self, "active_window_title", ""),
+                                "session_type": self.active_session_type,
+                                "async_json_sync": True,
+                            },
+                            daemon=True,
+                        ).start()
             except Exception as e:
                 print(f"[Daemon] Error during stop_session processing: {e}")
             finally:
                 self.stop_requested.set()
                 self.is_recording = False
+                self._voice_level_norm = 0.0
+                self._voice_bands_norm = [0.0] * 7
+                self._broadcast_voice_event({"type": "voice", "recording": False, "session_type": "idle", "level": 0.0, "bands": [0.0] * 7})
                 self.hotkey_mgr.sync_session_state(False)
                 if self.input_stream:
                     try:
@@ -1836,13 +2683,18 @@ class DictationDaemon:
                     except Exception:
                         pass
                 if self.pill:
-                    self.pill.safe_after(0, lambda: [self.pill.set_state("idle"), self.pill.hide()])
+                    self.pill.hide()
                 self.update_tray_tooltip(f"AntigravityFlow: Idle ({self.toggle_hotkey.upper()} / {self.ptt_hotkey.upper()})")
 
     def cancel_session(self):
         with self.session_lock:
             self.hotkey_mgr.sync_session_state(False)
+            self._voice_level_norm = 0.0
+            self._voice_bands_norm = [0.0] * 7
+            self._broadcast_voice_event({"type": "voice", "recording": False, "session_type": "idle", "level": 0.0, "bands": [0.0] * 7})
             if not self.is_recording:
+                if self.pill:
+                    self.pill.hide()
                 return
             self.stop_requested.set()
             if self.active_session_type == "ai":
@@ -1853,7 +2705,7 @@ class DictationDaemon:
                 except Exception:
                     pass
             if self.pill:
-                self.pill.safe_after(0, lambda: [self.pill.set_state("idle"), self.pill.hide()])
+                self.pill.hide()
             self.is_recording = False
             if self.input_stream:
                 try:
@@ -1873,22 +2725,17 @@ class DictationDaemon:
             except Exception:
                 pass
 
-            if self.session_id and self.port:
-                end_conn = None
+            if self.session_id and self.port and self.csrf_token:
                 try:
-                    end_path = "/exa.language_server_pb.LanguageServerService/EndAudioSession"
-                    end_bytes = make_grpc_web_frame(json.dumps({"sessionId": self.session_id}).encode("utf-8"))
-                    end_conn = http.client.HTTPSConnection('127.0.0.1', self.port, context=ctx, timeout=1.0)
-                    end_conn.request("POST", end_path, body=end_bytes, headers=self.headers)
-                    end_conn.getresponse().read()
+                    llm_refiner._post_grpc_json(
+                        self.port,
+                        self.csrf_token,
+                        "EndAudioSession",
+                        {"sessionId": self.session_id},
+                        timeout=1.0,
+                    )
                 except Exception:
                     pass
-                finally:
-                    if end_conn:
-                        try:
-                            end_conn.close()
-                        except Exception:
-                            pass
 
             self.session_pcm_bytes.clear()
             self.accumulator.reset()
@@ -1936,25 +2783,18 @@ class DictationDaemon:
                 pass
 
             if not initiated_by_electron:
-                # Ask Electron UI on bridge 48199 to quit gracefully first (cleans renderers & GPU process cleanly)
+                # Ask Electron UI on authenticated bridge 48199 to quit gracefully first
                 try:
-                    req = urllib.request.Request(
-                        "http://127.0.0.1:48199",
-                        data=b'{"action": "quit"}',
-                        headers={"content-type": "application/json"},
-                        method="POST",
-                    )
-                    with urllib.request.urlopen(req, timeout=0.6) as res:
-                        res.read()
-                    deadline = time.time() + 0.8
-                    while time.time() < deadline:
-                        alive = any(
-                            (p.info.get("name") or "").lower() == "antigravityflow.exe"
-                            for p in psutil.process_iter(["name"])
-                        )
-                        if not alive:
-                            break
-                        time.sleep(0.05)
+                    if _post_ui_bridge({"action": "quit"}, timeout=0.6):
+                        deadline = time.time() + 0.8
+                        while time.time() < deadline:
+                            alive = any(
+                                (p.info.get("name") or "").lower() == "antigravityflow.exe"
+                                for p in psutil.process_iter(["name"])
+                            )
+                            if not alive:
+                                break
+                            time.sleep(0.05)
                 except Exception:
                     pass
 
@@ -1988,6 +2828,14 @@ class DictationDaemon:
                     time.sleep(0.05)
             except Exception:
                 pass
+            try:
+                llm_refiner.reset_tls_connections()
+            except Exception:
+                pass
+            try:
+                db.checkpoint_and_close_db()
+            except Exception:
+                pass
         finally:
             self._shutdown_done.set()
 
@@ -2014,6 +2862,7 @@ class DictationDaemon:
             self.enable_context_cascade = self.cfg.get("enable_context_cascade", True)
             self.auto_paste = self.cfg.get("auto_paste", True)
             self.mic_device = (self.cfg.get("mic_device") or "").strip()
+            self.stop_trailing_ms = max(100, min(1000, int(self.cfg.get("stop_trailing_ms") or 250)))
             self.enable_ai_polish = self.cfg.get("enable_ai_polish", False)
             self.ai_model = self.cfg.get("ai_model", "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE")
             self.ai_assistant_model = self.cfg.get("ai_assistant_model", "MODEL_GOOGLE_GEMINI_2_5_FLASH")
@@ -2059,10 +2908,55 @@ class DictationDaemon:
                 enable_ai_hotkey=self.enable_ai_hotkey
             )
             self.update_tray_tooltip(f"AntigravityFlow: Idle (Dictate: {self.ptt_hotkey.upper()}, AI: {self.ai_ptt_hotkey.upper()})")
+            if self.pill:
+                self.pill.apply_config(self.cfg)
             print(f"[Daemon] Configuration reloaded in real time (Dictate PTT: {self.ptt_hotkey.upper()}, Dictate Toggle: {self.toggle_hotkey.upper()}, AI PTT: {self.ai_ptt_hotkey.upper()}, AI Toggle: {self.ai_toggle_hotkey.upper()}, Quick-Paste: {self.paste_last_hotkey.upper()})")
 
-    def list_audio_input_devices(self) -> list:
+    def _run_startup_vault_maintenance(self):
+        try:
+            db.cleanup_audio_vault()
+        except Exception:
+            pass
+
+    def refresh_audio_devices(self):
+        """Re-initializes PortAudio device table safely when idle so hot-plugged USB/BT mics appear."""
+        if self.is_recording:
+            return False
+        with self._audio_dev_lock:
+            if self.is_recording:
+                return False
+            try:
+                if hasattr(sd, "_terminate") and hasattr(sd, "_initialize"):
+                    sd._terminate()
+                    sd._initialize()
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def handle_system_suspend(self):
+        """Cancels any open mic session cleanly before Windows enters Sleep/Hibernate."""
+        try:
+            if self.is_recording:
+                self.cancel_session()
+            self.hotkey_mgr.clear_pressed_keys()
+        except Exception:
+            pass
+
+    def handle_system_resume(self):
+        """Recovers audio devices, TLS keep-alive pools, and hotkey state after Windows wake."""
+        try:
+            self.hotkey_mgr.clear_pressed_keys()
+            llm_refiner.reset_tls_connections()
+            self.refresh_audio_devices()
+            threading.Thread(target=lambda: self.ensure_connected(auto_start=False), daemon=True).start()
+        except Exception:
+            pass
+
+    def list_audio_input_devices(self, refresh: bool = False) -> list:
         """Lists unique active Windows microphone input devices cleanly."""
+        if refresh:
+            self.refresh_audio_devices()
         try:
             devices = sd.query_devices()
             hostapis = sd.query_hostapis()
@@ -2144,6 +3038,14 @@ def _is_ui_bridge_alive(timeout=0.3) -> bool:
     except Exception:
         return False
 
+def _build_ui_spawn_env() -> dict:
+    env = os.environ.copy()
+    tok = get_bridge_token() or init_bridge_token(rotate_if_idle=False)
+    if tok:
+        env["ANTIGRAVITYFLOW_BRIDGE_TOKEN"] = tok
+    return env
+
+
 def prewarm_ui():
     """Launches UI pre-warmed in background (--hidden) if daemon started standalone."""
     if os.environ.get("ANTIGRAVITYFLOW_LAUNCHED_BY_UI") == "1":
@@ -2151,49 +3053,44 @@ def prewarm_ui():
     if _is_ui_bridge_alive():
         return
     try:
+        spawn_env = _build_ui_spawn_env()
         app_exe = _find_packaged_ui_exe()
         if getattr(sys, "frozen", False) and app_exe:
-            subprocess.Popen([app_exe, "--hidden"], cwd=os.path.dirname(app_exe))
+            subprocess.Popen([app_exe, "--hidden"], cwd=os.path.dirname(app_exe), env=spawn_env)
             return
         if os.path.exists(ELECTRON_EXE) and os.path.isdir(UI_DIR):
-            subprocess.Popen([ELECTRON_EXE, UI_DIR, "--hidden"], cwd=UI_DIR)
+            subprocess.Popen([ELECTRON_EXE, UI_DIR, "--hidden"], cwd=UI_DIR, env=spawn_env)
             return
         if app_exe:
-            subprocess.Popen([app_exe, "--hidden"], cwd=os.path.dirname(app_exe))
+            subprocess.Popen([app_exe, "--hidden"], cwd=os.path.dirname(app_exe), env=spawn_env)
     except Exception as e:
         print(f"[Daemon] prewarm_ui notice: {e}")
 
 def open_ui():
     """Triggers instant reveal of pre-warmed dashboard window or launches UI cleanly."""
-    try:
-        data = json.dumps({"action": "show-dashboard"}).encode("utf-8")
-        req = urllib.request.Request("http://127.0.0.1:48199", data=data, headers={"content-type": "application/json"})
-        with urllib.request.urlopen(req, timeout=0.35) as res:
-            if res.status == 200:
-                return
-    except Exception:
-        pass
+    if _post_ui_bridge({"action": "show-dashboard"}, timeout=0.35):
+        return
 
+    spawn_env = _build_ui_spawn_env()
     app_exe = _find_packaged_ui_exe()
     if getattr(sys, "frozen", False) and app_exe:
-        subprocess.Popen([app_exe], cwd=os.path.dirname(app_exe))
+        subprocess.Popen([app_exe], cwd=os.path.dirname(app_exe), env=spawn_env)
         return
     if os.path.exists(ELECTRON_EXE) and os.path.isdir(UI_DIR):
-        subprocess.Popen([ELECTRON_EXE, UI_DIR], cwd=UI_DIR)
+        subprocess.Popen([ELECTRON_EXE, UI_DIR], cwd=UI_DIR, env=spawn_env)
         return
     if app_exe:
-        subprocess.Popen([app_exe], cwd=os.path.dirname(app_exe))
+        subprocess.Popen([app_exe], cwd=os.path.dirname(app_exe), env=spawn_env)
 
 def check_existing_instance():
     """Checks if an existing AntigravityFlow daemon is already running and serving on port 48198."""
-    for endpoint in ("http://127.0.0.1:48198/status", "http://127.0.0.1:48198/health"):
-        try:
-            req = urllib.request.Request(endpoint)
-            with urllib.request.urlopen(req, timeout=0.4) as res:
-                if res.status == 200:
-                    return True
-        except Exception:
-            pass
+    try:
+        req = urllib.request.Request("http://127.0.0.1:48198/health")
+        with urllib.request.urlopen(req, timeout=0.4) as res:
+            if res.status == 200:
+                return True
+    except Exception:
+        pass
     return False
 
 def safe_write_json(obj):
@@ -2230,8 +3127,10 @@ def main():
         pill = None
         for attempt in range(3):
             try:
-                pill = FloatingPill()
-                pill.hide()
+                pill = FloatingPill(is_recording_fn=lambda: daemon.is_recording)
+                pill.apply_config(daemon.cfg)
+                if str(daemon.cfg.get("pill_visibility") or "active_only").lower() != "always":
+                    pill.hide()
                 break
             except Exception as pill_err:
                 print(f"[Daemon] FloatingPill init retry ({attempt + 1}/3): {pill_err}")
@@ -2240,9 +3139,14 @@ def main():
 
         daemon.pill = pill
         if pill:
-            # Wire pill buttons cleanly off the Tkinter UI thread so UI never blocks
-            pill.on_cancel = lambda: threading.Thread(target=daemon.cancel_session, daemon=True).start()
-            pill.on_confirm = lambda: threading.Thread(target=daemon.stop_session, daemon=True).start()
+            # Wire pill actions cleanly through ordered FIFO lifecycle queue so UI never blocks
+            pill.on_cancel = lambda: daemon.enqueue_session_action("cancel", None, None)
+            pill.on_confirm = lambda: daemon.enqueue_session_action("stop", None, None)
+            pill.on_idle_click = lambda: (
+                daemon.enqueue_session_action("start", "toggle", "dictate")
+                if not daemon.is_recording else daemon.enqueue_session_action("stop", None, None)
+            )
+            pill.apply_config(daemon.cfg)
 
         # Hook dual-mode keyboard listener
         try:
@@ -2254,14 +3158,8 @@ def main():
             open_ui()
 
         def on_check_updates(icon, item):
-            try:
-                data = json.dumps({"action": "check-updates"}).encode("utf-8")
-                req = urllib.request.Request("http://127.0.0.1:48199", data=data, headers={"content-type": "application/json"})
-                with urllib.request.urlopen(req, timeout=0.5) as res:
-                    if res.status == 200:
-                        return
-            except Exception:
-                pass
+            if _post_ui_bridge({"action": "check-updates"}, timeout=0.5):
+                return
             open_ui()
 
         def on_reload(icon, item):
@@ -2272,16 +3170,16 @@ def main():
 
         def _build_tray_menu():
             return pystray.Menu(
-                pystray.MenuItem("🎙️ AntigravityFlow", lambda: None, enabled=False),
+                pystray.MenuItem("AntigravityFlow", lambda: None, enabled=False),
                 pystray.MenuItem(f"Dictate: Hold {daemon.ptt_hotkey.upper()} / Tap {daemon.toggle_hotkey.upper()}", lambda: None, enabled=False),
-                pystray.MenuItem(f"AntigravityFlow AI: Hold {daemon.ai_ptt_hotkey.upper()} / Tap {daemon.ai_toggle_hotkey.upper()}", lambda: None, enabled=False),
+                pystray.MenuItem(f"AI Assistant: Hold {daemon.ai_ptt_hotkey.upper()} / Tap {daemon.ai_toggle_hotkey.upper()}", lambda: None, enabled=False),
                 pystray.MenuItem(f"Quick Paste: Tap {daemon.paste_last_hotkey.upper()}", lambda: None, enabled=False),
                 pystray.Menu.SEPARATOR,
-                pystray.MenuItem("✨ AntigravityFlow Dashboard", on_open_ui, default=True),
-                pystray.MenuItem("🚀 Check for Updates", on_check_updates),
-                pystray.MenuItem("🔄 Reload Config", on_reload),
+                pystray.MenuItem("Open Dashboard", on_open_ui, default=True),
+                pystray.MenuItem("Check for Updates", on_check_updates),
+                pystray.MenuItem("Reload Configuration", on_reload),
                 pystray.Menu.SEPARATOR,
-                pystray.MenuItem("❌ Exit", on_quit)
+                pystray.MenuItem("Exit AntigravityFlow", on_quit)
             )
 
         def _start_tray_with_retry():
@@ -2327,9 +3225,9 @@ def main():
     except Exception as e:
         import traceback
         err_msg = traceback.format_exc()
+        _append_crash_log(f"\n[FATAL DAEMON CRASH]:\n{err_msg}\n")
         try:
-            with open(DAEMON_OUT_LOG, "a", encoding="utf-8") as f:
-                f.write(f"\n[FATAL DAEMON CRASH]:\n{err_msg}\n")
+            _get_shared_out_stream().write(f"\n[FATAL DAEMON CRASH]:\n{err_msg}\n")
         except Exception:
             pass
         sys.exit(1)
@@ -2343,11 +3241,37 @@ if __name__ == "__main__":
                 res = quota_service.get_quota_summary()
                 safe_write_json(res)
                 sys.exit(0)
+            elif cmd == "antigravity-status":
+                res = get_antigravity_status(refresh=True)
+                safe_write_json({"success": True, **res})
+                sys.exit(0)
             elif cmd == "retranscribe":
                 import retranscribe
                 rec_id = int(sys.argv[2])
                 res = retranscribe.retranscribe(rec_id)
                 safe_write_json({"success": bool(res), "data": res} if res else {"success": False, "error": "Retranscription failed or recording not found."})
+                sys.exit(0)
+            elif cmd == "decrypt-audio":
+                rec_id = int(sys.argv[2])
+                rec_path = os.path.join(db.RECORDINGS_DIR, f"{rec_id}.enc")
+                rec = db.get_dictation_by_id(rec_id)
+                if rec and rec.get("audio_file"):
+                    cand = os.path.join(db.DATA_DIR, rec["audio_file"])
+                    if os.path.exists(cand):
+                        rec_path = cand
+                if not os.path.exists(rec_path):
+                    safe_write_json({"success": False, "error": "Recording audio file not found on disk."})
+                    sys.exit(1)
+                wav_bytes = crypto_audio.load_decrypted_wav(rec_path)
+                safe_write_json({"success": True, "wav_base64": base64.b64encode(wav_bytes).decode("ascii")})
+                sys.exit(0)
+            elif cmd == "vault-cleanup":
+                raw_args = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+                res = db.cleanup_audio_vault(
+                    max_age_days=raw_args.get("max_age_days"),
+                    vacuum=bool(raw_args.get("vacuum", False)),
+                )
+                safe_write_json(res)
                 sys.exit(0)
             elif cmd in ("history-get", "history-load"):
                 safe_write_json({"success": True, "data": db.get_history()})
@@ -2394,7 +3318,12 @@ if __name__ == "__main__":
                 exp = db.expand_macro_text(t)
                 safe_write_json({"success": True, "expanded": exp})
                 sys.exit(0)
-            elif cmd in ("query", "models", "search", "exec", "screenshot", "paste", "refine", "tts-synth", "tts-demo", "tts-voices"):
+            elif cmd in (
+                "query", "models", "search", "exec", "screenshot", "paste", "refine",
+                "tts-synth", "tts-demo", "tts-voices",
+                "approval-resolve", "conversations-list", "conversation-get",
+                "conversation-rename", "conversation-pin", "conversation-delete", "conversations-clear",
+            ):
                 import assistant_service
                 sys.argv.pop(0)  # shift so assistant_service receives subcommand as sys.argv[1]
                 sys.argv.insert(0, "assistant_service")
@@ -2402,11 +3331,7 @@ if __name__ == "__main__":
                 sys.exit(0)
         except Exception as e:
             err_msg = traceback.format_exc()
-            try:
-                with open(CRASH_LOG, "a", encoding="utf-8") as f:
-                    f.write(f"\n--- {time.ctime()} CLI '{cmd}' error ---\n{err_msg}\n")
-            except Exception:
-                pass
+            _append_crash_log(f"\n--- {time.ctime()} CLI '{cmd}' error ---\n{err_msg}\n")
             safe_write_json({"success": False, "error": str(e)})
             sys.exit(1)
     main()

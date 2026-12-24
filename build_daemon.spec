@@ -132,6 +132,52 @@ a.datas = [
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
+version_info_obj = None
+try:
+    import json
+    from PyInstaller.utils.win32.versioninfo import (
+        VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable,
+        StringStruct, VarFileInfo, VarStruct
+    )
+    pkg_json_path = os.path.join(base_dir, 'ui', 'package.json')
+    ver_str = '1.5.0'
+    if os.path.exists(pkg_json_path):
+        with open(pkg_json_path, 'r', encoding='utf-8') as _f:
+            ver_str = str(json.load(_f).get('version') or '1.5.0').split('-')[0]
+    parts = [int(p) for p in ver_str.split('.') if p.isdigit()]
+    while len(parts) < 4:
+        parts.append(0)
+    ver_tuple = tuple(parts[:4])
+    ver_dotted = '.'.join(str(x) for x in ver_tuple)
+    version_info_obj = VSVersionInfo(
+        ffi=FixedFileInfo(
+            filevers=ver_tuple,
+            prodvers=ver_tuple,
+            mask=0x3f,
+            flags=0x0,
+            OS=0x40004,
+            fileType=0x1,
+            subtype=0x0,
+            date=(0, 0)
+        ),
+        kids=[
+            StringFileInfo([
+                StringTable('040904B0', [
+                    StringStruct('CompanyName', 'AryansDevStudios'),
+                    StringStruct('FileDescription', 'AntigravityFlow Background Voice & AI Daemon'),
+                    StringStruct('FileVersion', ver_dotted),
+                    StringStruct('InternalName', 'AntigravityFlowDaemon'),
+                    StringStruct('OriginalFilename', 'AntigravityFlowDaemon.exe'),
+                    StringStruct('ProductName', 'AntigravityFlow'),
+                    StringStruct('ProductVersion', ver_str),
+                ])
+            ]),
+            VarFileInfo([VarStruct('Translation', [1033, 1200])])
+        ]
+    )
+except Exception:
+    version_info_obj = None
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -150,6 +196,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    version=version_info_obj,
     icon=os.path.join(base_dir, 'ui', 'icon.ico') if os.path.exists(os.path.join(base_dir, 'ui', 'icon.ico')) else None
 )
 

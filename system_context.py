@@ -247,10 +247,97 @@ IS_PASTING = False
 _PASTE_LOCK = threading.Lock()
 _PASTE_GEN = 0
 
+INPUT_KEYBOARD = 1
+KEYEVENTF_EXTENDEDKEY = 0x0001
+KEYEVENTF_KEYUP = 0x0002
+SYNTHETIC_KEY_EXTRA_INFO = 0xAF005041
+
+
+class _MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [
+        ("uMsg", wintypes.DWORD),
+        ("wParamL", wintypes.WORD),
+        ("wParamH", wintypes.WORD),
+    ]
+
+
+class _INPUT_UNION(ctypes.Union):
+    _fields_ = [
+        ("mi", _MOUSEINPUT),
+        ("ki", _KEYBDINPUT),
+        ("hi", _HARDWAREINPUT),
+    ]
+
+
+class _INPUT(ctypes.Structure):
+    _fields_ = [
+        ("type", wintypes.DWORD),
+        ("union", _INPUT_UNION),
+    ]
+
+
+def build_sendinput_batch(events) -> tuple:
+    """Builds an atomic Win32 SendInput _INPUT array from (vk, is_up) tuples."""
+    ext_vks = {0x5B, 0x5C, 0xA3, 0xA5}
+    arr = (_INPUT * len(events))()
+    for idx, (vk, is_up) in enumerate(events):
+        flags = KEYEVENTF_KEYUP if is_up else 0
+        if vk in ext_vks:
+            flags |= KEYEVENTF_EXTENDEDKEY
+        try:
+            scan = int(user32.MapVirtualKeyW(vk, 0))
+        except Exception:
+            scan = 0
+        arr[idx].type = INPUT_KEYBOARD
+        arr[idx].union.ki = _KEYBDINPUT(
+            wVk=vk,
+            wScan=scan,
+            dwFlags=flags,
+            time=0,
+            dwExtraInfo=SYNTHETIC_KEY_EXTRA_INFO,
+        )
+    return arr, ctypes.sizeof(_INPUT)
+
+
+def _dispatch_key_events(events):
+    """Dispatches synthetic keystrokes atomically via Win32 SendInput (with keybd_event fallback)."""
+    if not events:
+        return
+    try:
+        arr, sz = build_sendinput_batch(events)
+        sent = user32.SendInput(len(events), arr, sz)
+        if sent == len(events):
+            return
+    except Exception:
+        pass
+    for vk, is_up in events:
+        user32.keybd_event(vk, 0, KEYEVENTF_KEYUP if is_up else 0, 0)
+
+
 def paste_cleanly(text: str):
-    """Puts text on clipboard tagged with Win+V exclusion flags, sends Ctrl+V to paste into
-    the active focused field, and immediately restores user's prior clipboard.
-    Ensures zero clipboard pollution and prevents synthetic key feedback.
+    """Puts text on clipboard tagged with Win+V exclusion flags, sends atomic Ctrl+V via SendInput,
+    and restores user's prior clipboard without polluting Win+V history or triggering hotkey hooks.
     """
     global IS_PASTING, _PASTE_GEN
     if not text:
@@ -271,16 +358,17 @@ def paste_cleanly(text: str):
 
         IS_PASTING = True
         try:
-            # 0. Release any physically held modifier keys (Alt, Win, Shift) so shortcut doesn't modify Ctrl+V
+            # 0. Atomically release any physically held modifier keys (Alt, Win, Shift)
             VK_SHIFT = 0x10
             VK_MENU = 0x12
             VK_LWIN = 0x5B
             VK_RWIN = 0x5C
-            KEYEVENTF_KEYUP = 0x0002
-            user32.keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0)
-            user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
-            user32.keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0)
-            user32.keybd_event(VK_RWIN, 0, KEYEVENTF_KEYUP, 0)
+            _dispatch_key_events([
+                (VK_SHIFT, True),
+                (VK_MENU, True),
+                (VK_LWIN, True),
+                (VK_RWIN, True),
+            ])
             time.sleep(0.02)
 
             # 1. Set private clipboard (excluded from Win+V)
@@ -289,19 +377,19 @@ def paste_cleanly(text: str):
 
             time.sleep(0.03)
 
-            # 2. Fire Ctrl+V
+            # 2. Fire atomic Ctrl+V batch via SendInput
             VK_CONTROL = 0x11
             VK_V = 0x56
+            _dispatch_key_events([
+                (VK_CONTROL, False),
+                (VK_V, False),
+                (VK_V, True),
+                (VK_CONTROL, True),
+            ])
 
-            user32.keybd_event(VK_CONTROL, 0, 0, 0)
-            user32.keybd_event(VK_V, 0, 0, 0)
-            time.sleep(0.04)
-            user32.keybd_event(VK_V, 0, KEYEVENTF_KEYUP, 0)
-            user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
-
-            # 3. Restore user's prior clipboard content after 200ms (only if no newer paste ran)
+            # 3. Restore user's prior clipboard content cleanly after target app reads it
             def _restore(expected_gen=my_gen, saved_clip=prior_clip):
-                time.sleep(0.20)
+                time.sleep(0.24)
                 with _PASTE_LOCK:
                     if _PASTE_GEN != expected_gen:
                         return

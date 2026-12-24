@@ -1,6 +1,15 @@
 import json
 import os
 import re
+import threading
+
+_VOCAB_CACHE_LOCK = threading.Lock()
+_VOCAB_CACHE = {
+    "key": None,
+    "vocab": None,
+    "pattern": None,
+    "lookup": None,
+}
 
 try:
     from db import VOCAB_PATH, DATA_DIR
@@ -61,6 +70,26 @@ DEFAULT_VOCABULARY = {
     "oauth": "OAuth"
 }
 
+def _compile_vocab_matcher(vocab: dict):
+    sorted_phrases = sorted(vocab.keys(), key=lambda k: len(str(k).strip()), reverse=True)
+    sub_patterns = []
+    lookup = {}
+    for phrase in sorted_phrases:
+        p_str = str(phrase).strip()
+        if not p_str:
+            continue
+        p_low = p_str.lower()
+        if p_low in lookup:
+            continue
+        lookup[p_low] = str(vocab[phrase])
+        prefix = r'(?<!\w)' if (p_str[0].isalnum() or p_str[0] == '_') else r'(?:(?<=^)|(?<=[\s(\[{"\'/]))'
+        suffix = r'(?!\w)' if (p_str[-1].isalnum() or p_str[-1] == '_') else r'(?=$|[\s.,!?;:\)\]\}"\'/])'
+        sub_patterns.append(prefix + re.escape(p_str) + suffix)
+    if not sub_patterns:
+        return None, lookup
+    return re.compile('|'.join(sub_patterns), flags=re.IGNORECASE), lookup
+
+
 def load_vocabulary() -> dict:
     os.makedirs(DATA_DIR, exist_ok=True)
     if not os.path.exists(VOCAB_PATH):
@@ -72,6 +101,17 @@ def load_vocabulary() -> dict:
         except Exception:
             pass
         return DEFAULT_VOCABULARY.copy()
+    abs_vocab = os.path.abspath(VOCAB_PATH)
+    try:
+        st = os.stat(abs_vocab)
+        stat_key = (abs_vocab, st.st_mtime_ns, st.st_size)
+    except OSError:
+        stat_key = None
+
+    with _VOCAB_CACHE_LOCK:
+        if stat_key is not None and _VOCAB_CACHE["key"] == stat_key and _VOCAB_CACHE["vocab"] is not None:
+            return dict(_VOCAB_CACHE["vocab"])
+
     try:
         with open(VOCAB_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -80,8 +120,18 @@ def load_vocabulary() -> dict:
                 with open(tmp_path, "w", encoding="utf-8") as fw:
                     json.dump(DEFAULT_VOCABULARY, fw, indent=2)
                 os.replace(tmp_path, VOCAB_PATH)
-                return DEFAULT_VOCABULARY.copy()
-            return data
+                data = DEFAULT_VOCABULARY.copy()
+            pat, lkp = _compile_vocab_matcher(data)
+            try:
+                st2 = os.stat(abs_vocab)
+                with _VOCAB_CACHE_LOCK:
+                    _VOCAB_CACHE["key"] = (abs_vocab, st2.st_mtime_ns, st2.st_size)
+                    _VOCAB_CACHE["vocab"] = dict(data)
+                    _VOCAB_CACHE["pattern"] = pat
+                    _VOCAB_CACHE["lookup"] = lkp
+            except OSError:
+                pass
+            return dict(data)
     except Exception:
         return DEFAULT_VOCABULARY.copy()
 
@@ -171,34 +221,24 @@ def clean_punctuation_and_flow(text: str) -> str:
 
     return text.strip()
 
-def apply_vocabulary(text: str) -> str:
+def apply_vocabulary(text: str, vocab: dict = None) -> str:
     """Replaces custom vocabulary phrases and technical acronyms with their designated casing in a single pass."""
     if not text or not text.strip():
         return text
-    vocab = load_vocabulary()
+    if vocab is None:
+        load_vocabulary()
+        with _VOCAB_CACHE_LOCK:
+            cached_pat = _VOCAB_CACHE.get("pattern")
+            cached_lkp = _VOCAB_CACHE.get("lookup")
+        if cached_pat is not None and cached_lkp:
+            return cached_pat.sub(lambda m: cached_lkp.get(m.group(0).lower(), m.group(0)), text)
+        vocab = load_vocabulary()
     if not vocab:
         return text
 
-    # Sort keys by length descending so longer multi-word phrases match first without chained re-replacement
-    sorted_phrases = sorted(vocab.keys(), key=lambda k: len(str(k).strip()), reverse=True)
-    sub_patterns = []
-    lookup = {}
-    for phrase in sorted_phrases:
-        p_str = str(phrase).strip()
-        if not p_str:
-            continue
-        p_low = p_str.lower()
-        if p_low in lookup:
-            continue
-        lookup[p_low] = str(vocab[phrase])
-        prefix = r'(?<!\w)' if (p_str[0].isalnum() or p_str[0] == '_') else r'(?:(?<=^)|(?<=[\s(\[{"\'/]))'
-        suffix = r'(?!\w)' if (p_str[-1].isalnum() or p_str[-1] == '_') else r'(?=$|[\s.,!?;:\)\]\}"\'/])'
-        sub_patterns.append(prefix + re.escape(p_str) + suffix)
-
-    if not sub_patterns:
+    combined, lookup = _compile_vocab_matcher(vocab)
+    if combined is None:
         return text
-
-    combined = re.compile('|'.join(sub_patterns), flags=re.IGNORECASE)
     return combined.sub(lambda m: lookup.get(m.group(0).lower(), m.group(0)), text)
 
 def format_transcript(raw_text: str, category: str = "Other Tasks") -> str:
@@ -209,4 +249,57 @@ def format_transcript(raw_text: str, category: str = "Other Tasks") -> str:
         return raw_text
     clean_text = raw_text.strip()
     return apply_vocabulary(clean_text)
+
+
+def cleanup_transcript(raw_text: str, category: str = "Other Tasks") -> str:
+    """Deterministic local cleanup fallback used whenever AI enhancement fails or is unavailable.
+
+    Removes verbal hesitation fillers, stutters, duplicated function words, ASR spacing/pause
+    glitches, normalizes spoken units/metrics, applies app formatting, and restores custom vocabulary.
+    """
+    if not raw_text or not raw_text.strip():
+        return raw_text
+
+    text = raw_text.strip()
+
+    # 1. Strip isolated verbal hesitation fillers (um, uh, er, ah, hmm) without touching real words
+    text = re.sub(
+        r'(?:^|(?<=[\s,;(]))(?:um+|uh+|hmm+|er+|ah+)(?:\s*,\s*|\s+(?=[A-Za-z0-9"\'\(\`])|(?=[.?!,;:\)\]]|$))',
+        '',
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(r'^\s*[,;:]+\s*', '', text)
+    text = re.sub(r',\s*,+', ',', text)
+
+    # 2. Collapse stutters ('I-I', 'th-the', 'w-we') and accidental repeated short words ('the the')
+    text = re.sub(r'\b(I)-I\b', 'I', text, flags=re.IGNORECASE)
+    text = re.sub(r'\b([A-Za-z]{1,2})-\1([A-Za-z]{2,})\b', r'\1\2', text, flags=re.IGNORECASE)
+    text = re.sub(
+        r'\b(the|a|an|is|are|was|were|it|we|you|they|i|to|in|on|of|and|but|or|that|for|with|this|can|will|do|did|have|has|had|so)\s+\1\b',
+        r'\1',
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    # 3. Run ASR punctuation, number/metric, app profile, and vocabulary passes
+    text = clean_punctuation_and_flow(text)
+    text = normalize_numbers_and_metrics(text)
+    if category:
+        text = apply_app_profile(text, category)
+    text = apply_vocabulary(text)
+    text = re.sub(r'[ \t]+', ' ', text).strip()
+
+    # 4. Capitalize leading word cleanly unless it looks like an identifier/path/command
+    if text:
+        first_token = text.split(None, 1)[0]
+        is_code_token = (
+            first_token.startswith(('`', '/', '\\', '.', '-', 'http'))
+            or any(c.isupper() for c in first_token[1:])
+            or '_' in first_token
+        )
+        if not is_code_token and text[0].islower():
+            text = text[0].upper() + text[1:]
+
+    return text
 

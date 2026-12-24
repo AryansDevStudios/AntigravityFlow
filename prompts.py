@@ -209,7 +209,7 @@ def build_context_envelope(
 ) -> str:
     """Builds a rich contextual prompt envelope respecting user configuration toggles:
     master switch, active app/window, mouse cursor, focused control, text field contents, and history."""
-    sections = [system_instruction.strip(), "\n"]
+    sections = [system_instruction.strip(), "\n"] if (system_instruction and system_instruction.strip()) else []
 
     cfg = config or {}
     enable_deep_context = cfg.get("enable_deep_context", True)

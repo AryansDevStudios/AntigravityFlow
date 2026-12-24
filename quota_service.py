@@ -22,9 +22,9 @@ ctx = ssl.create_default_context()
 ctx.check_hostname = False
 ctx.verify_mode = ssl.CERT_NONE
 
-def _cached_quota_response():
+def _cached_quota_response(expected_email: str = ""):
     cached = db.get_user_profile()
-    if not cached:
+    if not cached or cached.get("signed_out"):
         return None
     u_name = cached.get("user_name", "") or cached.get("name", "")
     u_email = cached.get("user_email", "") or cached.get("email", "")
@@ -32,8 +32,12 @@ def _cached_quota_response():
     p_badge = cached.get("plan_badge", "") or cached.get("planBadge", "")
     if not (u_name or u_email or p_name or p_badge):
         return None
+    if expected_email and u_email and u_email.strip().lower() != expected_email.strip().lower():
+        return None
     return {
         "success": True,
+        "authenticated": True,
+        "loggedOut": False,
         "cached": True,
         "user": {
             "name": u_name,
@@ -55,6 +59,51 @@ def _cached_quota_response():
             "weeklyResetHuman": cached.get("tp_weekly_reset", "Active"),
             "fiveHourResetHuman": cached.get("tp_five_hour_reset", "Active")
         }
+    }
+
+
+def _signed_out_quota_response(installed: bool = True, reason: str = "") -> dict:
+    """Clean logged-out payload with zero stale user identity or quota carryover."""
+    return {
+        "success": True,
+        "authenticated": False,
+        "loggedOut": True,
+        "installed": bool(installed),
+        "error": reason or "Signed out of Google Antigravity.",
+        "user": {
+            "name": "",
+            "email": "",
+            "planName": "",
+            "planBadge": "Signed Out",
+            "tierKey": "signed_out",
+            "availablePromptCredits": 0,
+            "availableFlowCredits": 0,
+        },
+        "gemini": {
+            "weeklyPercentRemaining": 0.0,
+            "weeklyPercentUsed": 0.0,
+            "weeklyResetHuman": "Sign in required",
+            "weeklyResetTime": "",
+            "weeklyDescription": "Sign in to your Google account inside Antigravity to view live quota and use AI models.",
+            "fiveHourPercentRemaining": 0.0,
+            "fiveHourPercentUsed": 0.0,
+            "fiveHourResetHuman": "Sign in required",
+            "fiveHourResetTime": "",
+            "fiveHourDescription": "No active Antigravity session detected.",
+        },
+        "thirdParty": {
+            "weeklyPercentRemaining": 0.0,
+            "weeklyPercentUsed": 0.0,
+            "weeklyResetHuman": "Unavailable",
+            "weeklyResetTime": "",
+            "weeklyDescription": "",
+            "fiveHourPercentRemaining": 0.0,
+            "fiveHourPercentUsed": 0.0,
+            "fiveHourResetHuman": "Unavailable",
+            "fiveHourResetTime": "",
+            "fiveHourDescription": "",
+        },
+        "rawGroups": {},
     }
 
 # Word allowances approximations based on model token weights and tier capacities
@@ -109,74 +158,84 @@ def format_relative_time(iso_time_str: str) -> str:
         return iso_time_str
 
 def get_quota_summary() -> dict:
-    """Queries live Antigravity Language Server and returns structured quota and word remaining metrics."""
+    """Queries live Antigravity Language Server and returns structured quota and word remaining metrics.
+    Wipes stale identity/quota caches immediately if signed out or switched to another account."""
+    auth_state = llm_refiner.get_antigravity_auth_status(allow_start=True)
+    if not auth_state.get("installed"):
+        db.clear_user_profile()
+        return _signed_out_quota_response(installed=False, reason="Google Antigravity is not installed.")
+    if auth_state.get("logged_out"):
+        db.clear_user_profile()
+        return _signed_out_quota_response(installed=True, reason="You are signed out of Google Antigravity.")
+
+    local_email = (auth_state.get("email") or "").strip()
+    local_name = (auth_state.get("name") or "").strip()
+
     try:
         port, csrf_token = llm_refiner.discover_server()
     except Exception as e:
-        cached_resp = _cached_quota_response()
+        if "signed out" in str(e).lower():
+            db.clear_user_profile()
+            return _signed_out_quota_response(installed=True, reason=str(e))
+        cached_resp = _cached_quota_response(expected_email=local_email)
         if cached_resp:
             return cached_resp
+        if local_email:
+            db.clear_user_profile()
+            return {
+                **_signed_out_quota_response(installed=True, reason="Antigravity Language Server offline; syncing account..."),
+                "authenticated": True,
+                "loggedOut": False,
+                "user": {
+                    "name": local_name or local_email,
+                    "email": local_email,
+                    "planName": "",
+                    "planBadge": "Syncing...",
+                    "tierKey": "syncing",
+                    "availablePromptCredits": 0,
+                    "availableFlowCredits": 0,
+                },
+            }
         return {"success": False, "error": f"Language server offline: {e}"}
 
-    headers = {
-        "content-type": "application/grpc-web+json",
-        "x-codeium-csrf-token": csrf_token,
-        "x-grpc-web": "1"
-    }
+    # Verify live auth directly on connected LS before trusting cached or default fields
+    live_auth = llm_refiner._probe_live_auth_on_server(port, csrf_token, timeout=2.0)
+    if live_auth.get("reachable") and not live_auth.get("authenticated"):
+        db.clear_user_profile()
+        return _signed_out_quota_response(installed=True, reason="No active Antigravity sign-in session.")
 
-    # 1. Retrieve User Quota Summary
+    # 1. Retrieve User Quota Summary (reuses keep-alive TLS pool)
     quota_raw = None
-    conn = None
     try:
-        conn = http.client.HTTPSConnection('127.0.0.1', port, context=ctx, timeout=3.0)
-        frame = llm_refiner.make_grpc_web_frame(b'{}')
-        conn.request("POST", "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary", body=frame, headers=headers)
-        res = conn.getresponse()
-        raw = res.read()
-        if res.status == 200 and len(raw) >= 5:
-            l = int.from_bytes(raw[1:5], "big")
-            quota_raw = json.loads(raw[5:5+l].decode("utf-8")).get("response", {})
+        ok_q, _gs_q, q_parsed = llm_refiner._post_grpc_json(port, csrf_token, "RetrieveUserQuotaSummary", {}, timeout=3.0)
+        if ok_q and isinstance(q_parsed, dict):
+            quota_raw = q_parsed.get("response", {})
     except Exception as e:
         print(f"[QuotaService] RetrieveUserQuotaSummary error: {e}", file=sys.stderr)
-    finally:
-        if conn:
-            try:
-                conn.close()
-            except Exception:
-                pass
 
     # 2. Retrieve User Status & Plan
-    user_status = {}
-    plan_name = "Pro"
-    user_name = "User"
-    user_email = ""
-    conn2 = None
-    try:
-        conn2 = http.client.HTTPSConnection('127.0.0.1', port, context=ctx, timeout=3.0)
-        frame = llm_refiner.make_grpc_web_frame(b'{}')
-        conn2.request("POST", "/exa.language_server_pb.LanguageServerService/GetUserStatus", body=frame, headers=headers)
-        res = conn2.getresponse()
-        raw = res.read()
-        if res.status == 200 and len(raw) >= 5:
-            l = int.from_bytes(raw[1:5], "big")
-            status_data = json.loads(raw[5:5+l].decode("utf-8")).get("userStatus", {}) or {}
-            user_status = status_data
-            user_name = status_data.get("name") or user_name
-            user_email = status_data.get("email") or ""
-            plan_info = (status_data.get("planStatus") or {}).get("planInfo") or {}
-            raw_plan = plan_info.get("planName") or "Pro"
-            plan_name = raw_plan.capitalize()
-    except Exception as e:
-        print(f"[QuotaService] GetUserStatus error: {e}", file=sys.stderr)
-    finally:
-        if conn2:
-            try:
-                conn2.close()
-            except Exception:
-                pass
+    user_status = live_auth.get("user_status") or {}
+    if not user_status:
+        try:
+            ok_u, _gs_u, u_parsed = llm_refiner._post_grpc_json(port, csrf_token, "GetUserStatus", {}, timeout=3.0)
+            if ok_u and isinstance(u_parsed, dict):
+                user_status = u_parsed.get("userStatus", {}) or {}
+        except Exception as e:
+            print(f"[QuotaService] GetUserStatus error: {e}", file=sys.stderr)
+
+    user_name = (user_status.get("name") or "").strip()
+    user_email = (user_status.get("email") or "").strip()
+    if not (user_name or user_email):
+        # Empty userStatus means session is logged out or unauthenticated
+        db.clear_user_profile()
+        return _signed_out_quota_response(installed=True, reason="No active Antigravity account session.")
+
+    plan_info = (user_status.get("planStatus") or {}).get("planInfo") or {}
+    raw_plan = plan_info.get("planName") or "Free"
+    plan_name = raw_plan.capitalize()
 
     if quota_raw is None and not user_status:
-        cached_resp = _cached_quota_response()
+        cached_resp = _cached_quota_response(expected_email=user_email or local_email)
         if cached_resp:
             return cached_resp
 
@@ -267,6 +326,8 @@ def get_quota_summary() -> dict:
 
     res_dict = {
         "success": True,
+        "authenticated": True,
+        "loggedOut": False,
         "user": {
             "name": user_name,
             "email": user_email,
