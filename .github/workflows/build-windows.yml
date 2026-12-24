@@ -46,12 +46,12 @@ jobs:
 
     steps:
       - name: Checkout Source Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Setup Python Runtime (${{ matrix.target.python_version }} - ${{ matrix.target.python_arch }})
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.target.python_version }}
           architecture: ${{ matrix.target.python_arch }}
@@ -80,7 +80,7 @@ jobs:
           Get-Item "dist/AntigravityFlowDaemon/AntigravityFlowDaemon.exe" | Select-Object Name, Length
 
       - name: Setup Node.js Runtime (20.x)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: 'npm'
@@ -116,7 +116,7 @@ jobs:
           Get-ChildItem -Path "release-artifacts" | Select-Object Name, Length
 
       - name: Upload Windows Binaries Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AntigravityFlow-win-${{ matrix.target.label }}
           path: release-artifacts/*
@@ -130,7 +130,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Extract Project Version
         id: get_version
@@ -147,7 +147,7 @@ jobs:
           echo "version=$($pkg.version)" >> $env:GITHUB_OUTPUT
 
       - name: Download All Build Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: all-artifacts
 
@@ -232,7 +232,7 @@ jobs:
           Get-Content "release-assets/update-manifest.json" | Write-Host
 
       - name: Create or Update GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.get_version.outputs.tag }}
           name: AntigravityFlow ${{ steps.get_version.outputs.tag }}
