@@ -67,8 +67,15 @@ def capture_screen(save_path: str = None, enforce_policy: bool = True) -> dict:
         captured_box = []
 
         def _worker():
+            prev_dpi_ctx = None
+            user32 = ctypes.windll.user32
             try:
-                user32 = ctypes.windll.user32
+                try:
+                    user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+                    user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+                    prev_dpi_ctx = user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+                except Exception:
+                    pass
                 gdi32 = ctypes.windll.gdi32
 
                 user32.OpenDesktopW.restype = wintypes.HANDLE
@@ -174,6 +181,11 @@ def capture_screen(save_path: str = None, enforce_policy: bool = True) -> dict:
                         user32.ReleaseDC(0, hdc_screen)
                     if desk_default:
                         user32.CloseDesktop(desk_default)
+                    if prev_dpi_ctx:
+                        try:
+                            user32.SetThreadDpiAwarenessContext(prev_dpi_ctx)
+                        except Exception:
+                            pass
             except Exception:
                 pass
 
@@ -242,12 +254,14 @@ def execute_system_command(command: str, shell: str = "powershell", enforce_poli
         'notepad', 'notepad.exe', 'explorer', 'explorer.exe', 'calc', 'calc.exe',
         'mspaint', 'mspaint.exe', 'code', 'code.cmd', 'code.exe', 'taskmgr', 'taskmgr.exe'
     }
+    code_cli_flags = ('--version', '-v', '--help', '-h', '--list-extensions', '--status', '--telemetry')
     wrapped_lines = []
     for line in clean_cmd.splitlines():
         trimmed = line.strip()
         parts = trimmed.split(None, 1)
         is_compound = any(tok in trimmed for tok in ('|', ';', '&&', '||'))
-        if parts and parts[0].lower() in gui_names and not is_compound and not trimmed.lower().startswith(('start-process', 'start ', '& ')):
+        is_code_cli = bool(parts and parts[0].lower() in ('code', 'code.cmd', 'code.exe') and len(parts) > 1 and any(f in parts[1].lower() for f in code_cli_flags))
+        if parts and parts[0].lower() in gui_names and not is_compound and not is_code_cli and not trimmed.lower().startswith(('start-process', 'start ', '& ')):
             indent = line[:len(line) - len(line.lstrip())]
             binary = parts[0]
             args = parts[1].strip() if len(parts) > 1 else ''
@@ -494,11 +508,13 @@ def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: boo
                 return {"success": False, "tool": tool_name, "error": "Invalid URL protocol"}
             req = urllib.request.Request(target_url, headers={"User-Agent": "AntigravityFlowAssistant/2.0"})
             with urllib.request.urlopen(req, timeout=5.0) as resp:
-                raw_html = resp.read().decode("utf-8", errors="replace")
+                raw_html = resp.read(500_000).decode("utf-8", errors="replace")
+                import html as _html
                 import re
                 clean = re.sub(r'<script[\s\S]*?</script>', '', raw_html, flags=re.I)
                 clean = re.sub(r'<style[\s\S]*?</style>', '', clean, flags=re.I)
                 clean = re.sub(r'<[^>]+>', ' ', clean)
+                clean = _html.unescape(clean)
                 clean = re.sub(r'\s+', ' ', clean).strip()
             return {
                 "success": True,
@@ -768,6 +784,7 @@ def refine_voice_prompt(raw_text: str, model: str = None) -> dict:
         "SETTLED PROMPT:"
     )
 
+    conn = None
     try:
         port, csrf_token = llm_refiner.discover_server()
         headers = {
@@ -775,14 +792,13 @@ def refine_voice_prompt(raw_text: str, model: str = None) -> dict:
             "x-codeium-csrf-token": csrf_token,
             "x-grpc-web": "1"
         }
-        body = {"prompt": prompt, "model": target_model}
+        body = {"prompt": prompt, "model": llm_refiner.resolve_model_id(target_model, "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE")}
         frame = llm_refiner.make_grpc_web_frame(json.dumps(body).encode("utf-8"))
 
         conn = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=4.0)
         conn.request("POST", "/exa.language_server_pb.LanguageServerService/GetModelResponse", body=frame, headers=headers)
         res = conn.getresponse()
         raw = res.read()
-        conn.close()
 
         if len(raw) >= 5:
             length = int.from_bytes(raw[1:5], "big")
@@ -795,8 +811,14 @@ def refine_voice_prompt(raw_text: str, model: str = None) -> dict:
                     "raw_text": clean_raw,
                     "model": target_model
                 }
-    except Exception as e:
+    except Exception:
         pass
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     # Graceful fallback: return raw cleaned text
     return {
@@ -870,6 +892,7 @@ MODEL_KEY_TO_ID = {
 
 def call_language_server_rpc(method: str, payload: dict, timeout: float = 35.0) -> dict:
     """Unified Connect-RPC / gRPC-web client for Codeium / Antigravity Language Server."""
+    conn = None
     try:
         port, csrf_token = llm_refiner.discover_server()
         headers = {
@@ -883,12 +906,17 @@ def call_language_server_rpc(method: str, payload: dict, timeout: float = 35.0) 
         conn.request("POST", f"/exa.language_server_pb.LanguageServerService/{method}", body=frame, headers=headers)
         res = conn.getresponse()
         raw = res.read()
-        conn.close()
         if len(raw) >= 5:
             length = int.from_bytes(raw[1:5], "big")
             return json.loads(raw[5:5+length].decode("utf-8"))
     except Exception as e:
         print(f"[LanguageServer] RPC error for {method}: {e}")
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
     return {}
 
 def stage_media_artifact(b64_data: str, mime_type: str = "image/jpeg", display_name: str = "screen.jpg") -> str:
@@ -910,7 +938,10 @@ def call_model_with_cascade(prompt_text: str, current_model: str, media_items: l
     """Invokes LanguageServer via StartCascade + SendUserCascadeMessage,
     capturing both the response content and the thinking process (for reasoning models).
     Gracefully falls back to unary GetModelResponse and base Flash model if needed."""
-    resolved_model = MODEL_KEY_TO_ID.get(current_model, current_model)
+    resolved_model = llm_refiner.resolve_model_id(
+        MODEL_KEY_TO_ID.get(current_model, current_model),
+        "MODEL_GOOGLE_GEMINI_2_5_FLASH"
+    )
     cid = str(uuid.uuid4())
     cascade_failed = False
 
@@ -951,7 +982,7 @@ def call_model_with_cascade(prompt_text: str, current_model: str, media_items: l
             while time.time() - start_poll < timeout_seconds:
                 time.sleep(0.35)
                 steps_data = call_language_server_rpc("GetCascadeTrajectorySteps", {"cascadeId": cid}, timeout=8.0)
-                for s in steps_data.get("steps", []):
+                for s in reversed(steps_data.get("steps", [])):
                     stype = s.get("type")
                     status = s.get("status")
                     if stype in ("CORTEX_STEP_TYPE_PLANNER_RESPONSE", "CORTEX_STEP_TYPE_MODEL_RESPONSE"):
@@ -1285,14 +1316,15 @@ def query_gemini_assistant(
             win_title = screen_intel.get("window_title", "") if screen_intel else ""
             display_title = f"{app_title} ({win_title})" if win_title else app_title
             lines_c = screen_intel.get("lines_count", 0) if screen_intel else 0
+            did_capture = not has_explicit_image
             steps_executed.append({
                 "step": 1,
                 "type": "screen_vision",
-                "action": "capture_screen",
+                "action": "capture_screen" if did_capture else "analyze_image",
                 "tool": "screen_vision",
                 "target": display_title,
-                "command": "capture_screen(1080p, pixel_perfect=True)",
-                "stdout": f"Captured and analyzed active screen: {display_title}" + (f" ({lines_c} lines contextual text detected)" if lines_c else ""),
+                "command": "capture_screen(1080p, pixel_perfect=True)" if did_capture else "analyze_attached_image()",
+                "stdout": (f"Captured and analyzed active screen: {display_title}" if did_capture else f"Analyzed attached image in context: {display_title}") + (f" ({lines_c} lines contextual text detected)" if lines_c else ""),
                 "stderr": "",
                 "exit_code": 0,
                 "duration": 0.12
@@ -1303,7 +1335,7 @@ def query_gemini_assistant(
 
         import re
         lower_clean = clean_prompt.lower()
-        is_explanatory_query = bool(re.match(r"^(how to|how do i|how can i|what is|what are|what does|explain|show me an example|give me an example|tutorial)\b", lower_clean))
+        is_explanatory_query = bool(re.match(r"^(how to|how do i|how can i|what is|what are|what does|what command|which command|explain|show me|give me|draft|write a script|create a script|generate a script|example of|tutorial)\b", lower_clean))
         action_verbs = ("create", "make", "write", "open", "launch", "run", "execute", "delete", "remove", "save", "start", "kill", "search", "list", "check", "find", "count")
         user_wants_action = (not is_explanatory_query) and any(re.search(r'\b' + v + r'\b', lower_clean) for v in action_verbs)
 
@@ -1338,8 +1370,8 @@ def query_gemini_assistant(
                         tool_type = "powershell"
                         cmd = candidate_cmd
 
-            # 3. Check for actionable ```powershell, ```pwsh, ```cmd, or ```bash blocks (only on imperative action prompts)
-            if not is_tool_call and not is_explanatory_query:
+            # 3. Check for actionable ```powershell, ```pwsh, ```cmd, or ```bash blocks ONLY on step 1 imperative action prompts
+            if not is_tool_call and step_idx == 1 and not is_explanatory_query:
                 ps_match = re.search(r"```(?:powershell|pwsh|cmd|bash|bat)\s*([\s\S]*?)\s*```", current_resp, re.IGNORECASE)
                 if ps_match:
                     candidate_cmd = ps_match.group(1).strip()
@@ -1429,7 +1461,7 @@ def query_gemini_assistant(
                         f"Inform the user that execution is disabled and provide manual instructions or code snippets for them to run manually.\n"
                         f"ASSISTANT:"
                     )
-                    next_resp, next_thinking = call_model_with_cascade(follow_up_prompt, target_model)
+                    next_resp, next_thinking = call_model_with_cascade(follow_up_prompt, target_model, media_items=media_items)
                     if next_resp:
                         current_resp = next_resp
                         if next_thinking and not thinking_text:
@@ -1536,7 +1568,7 @@ def query_gemini_assistant(
                         f"Inform the user that execution is disabled and provide the PowerShell code for manual execution.\n"
                         f"ASSISTANT:"
                     )
-                    next_resp, next_thinking = call_model_with_cascade(follow_up_prompt, target_model)
+                    next_resp, next_thinking = call_model_with_cascade(follow_up_prompt, target_model, media_items=media_items)
                     if next_resp:
                         current_resp = next_resp
                         if next_thinking and not thinking_text:
@@ -1569,7 +1601,7 @@ def query_gemini_assistant(
                     f"ASSISTANT:"
                 )
 
-            next_resp, next_thinking = call_model_with_cascade(follow_up_prompt, target_model)
+            next_resp, next_thinking = call_model_with_cascade(follow_up_prompt, target_model, media_items=media_items)
             if not next_resp:
                 break
             current_resp = next_resp

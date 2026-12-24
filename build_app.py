@@ -42,10 +42,14 @@ def main():
     print("\n[*] Step 1: Compiling AntigravityFlowDaemon.exe with PyInstaller...")
     run(f'"{sys.executable}" -m PyInstaller "{SPEC_FILE}" --clean -y')
 
-    daemon_exe = os.path.join(DIST_DIR, "AntigravityFlowDaemon.exe")
+    daemon_exe = os.path.join(DIST_DIR, "AntigravityFlowDaemon", "AntigravityFlowDaemon.exe")
     if not os.path.exists(daemon_exe):
-        print(f"[!] Failed to locate built executable at: {daemon_exe}")
-        sys.exit(1)
+        daemon_exe_legacy = os.path.join(DIST_DIR, "AntigravityFlowDaemon.exe")
+        if os.path.exists(daemon_exe_legacy):
+            daemon_exe = daemon_exe_legacy
+        else:
+            print(f"[!] Failed to locate built executable at: {daemon_exe}")
+            sys.exit(1)
     print(f"[+] Daemon compiled successfully: {daemon_exe}")
 
     # 3. Check for electron-builder in ui/

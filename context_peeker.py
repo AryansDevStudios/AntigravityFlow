@@ -50,6 +50,7 @@ def get_precursor_context() -> str:
 def get_active_cascade_id(port: int, csrf_token: str) -> str:
     """Queries /GetAllCascadeTrajectories to locate the active Antigravity conversation
     or IDE workspace trajectory for contextual acoustic biasing."""
+    conn = None
     try:
         import http.client, ssl, json
         ctx = ssl.create_default_context()
@@ -89,3 +90,9 @@ def get_active_cascade_id(port: int, csrf_token: str) -> str:
         return latest_id
     except Exception:
         return ""
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass

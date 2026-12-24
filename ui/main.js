@@ -1,10 +1,11 @@
-const { app, BrowserWindow, ipcMain, dialog, screen, desktopCapturer, clipboard, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, screen, desktopCapturer, clipboard, shell, Notification, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const http = require('http');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
+const { createUpdater } = require('./updater');
 
 const BASE_DIR = path.join(__dirname, '..');
 const APPDATA_DIR = process.env.APPDATA;
@@ -19,7 +20,7 @@ const KEY_RECORDING_LOCK = path.join(DATA_DIR, '.key_recording');
 process.on('uncaughtException', (err) => {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(path.join(DATA_DIR, 'ui_crash.log'), `${new Date().toISOString()}\n${String(err && err.stack ? err.stack : err)}\n`);
+    fs.appendFileSync(path.join(DATA_DIR, 'ui_crash.log'), `${new Date().toISOString()}\n${String(err && err.stack ? err.stack : err)}\n\n`);
   } catch (_) {}
 });
 
@@ -40,74 +41,167 @@ function decryptAudioBuffer(encBuffer) {
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
 
-function getPythonExecutable() {
+function getPythonExecutable(preferWindowless = false) {
   if (process.env.PYTHON_PATH && fs.existsSync(process.env.PYTHON_PATH)) {
+    if (preferWindowless) {
+      const pyw = process.env.PYTHON_PATH.replace(/python\.exe$/i, 'pythonw.exe');
+      if (pyw !== process.env.PYTHON_PATH && fs.existsSync(pyw)) return pyw;
+    }
     return process.env.PYTHON_PATH;
   }
-  const candidates = [
-    'C:\\Program Files\\Python314\\python.exe',
-    'C:\\Program Files\\Python313\\python.exe',
-    'C:\\Program Files\\Python312\\python.exe',
-    'C:\\Program Files\\Python311\\python.exe',
-    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python314', 'python.exe'),
-    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python313', 'python.exe'),
-    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python312', 'python.exe'),
-    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python311', 'python.exe')
+  const pyVerDirs = [
+    'C:\\Program Files\\Python314',
+    'C:\\Program Files\\Python313',
+    'C:\\Program Files\\Python312',
+    'C:\\Program Files\\Python311',
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python314'),
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python313'),
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python312'),
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python311')
   ];
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
+  const exeNames = preferWindowless ? ['pythonw.exe', 'python.exe'] : ['python.exe'];
+  for (const dir of pyVerDirs) {
+    for (const binName of exeNames) {
+      const candidate = path.join(dir, binName);
+      if (fs.existsSync(candidate)) return candidate;
+    }
   }
-  return 'python';
+  return preferWindowless ? 'pythonw' : 'python';
 }
 
 function getBackendExecutable() {
   if (app.isPackaged) {
-    const packagedDaemon = path.join(process.resourcesPath, 'bin', 'AntigravityFlowDaemon.exe');
-    if (fs.existsSync(packagedDaemon)) return packagedDaemon;
+    const packagedCandidates = [
+      path.join(process.resourcesPath, 'bin', 'AntigravityFlowDaemon', 'AntigravityFlowDaemon.exe'),
+      path.join(process.resourcesPath, 'bin', 'AntigravityFlowDaemon.exe')
+    ];
+    for (const cand of packagedCandidates) {
+      if (fs.existsSync(cand)) return cand;
+    }
   }
-  const localDistDaemon = path.join(BASE_DIR, 'dist', 'AntigravityFlowDaemon.exe');
-  if (fs.existsSync(localDistDaemon)) {
-    try {
-      const exeMtime = fs.statSync(localDistDaemon).mtimeMs;
-      const pySources = ['daemon.py', 'assistant_service.py', 'db.py', 'llm_refiner.py', 'edge_tts_service.py', 'quota_service.py', 'formatter.py', 'retranscribe.py'];
-      const hasNewerPy = pySources.some((f) => {
-        const p = path.join(BASE_DIR, f);
-        return fs.existsSync(p) && fs.statSync(p).mtimeMs > exeMtime;
-      });
-      if (hasNewerPy) return null;
-    } catch (_) {}
-    return localDistDaemon;
+  const localDistCandidates = [
+    path.join(BASE_DIR, 'dist', 'AntigravityFlowDaemon', 'AntigravityFlowDaemon.exe'),
+    path.join(BASE_DIR, 'dist', 'AntigravityFlowDaemon.exe')
+  ];
+  for (const localDistDaemon of localDistCandidates) {
+    if (fs.existsSync(localDistDaemon)) {
+      try {
+        const exeMtime = fs.statSync(localDistDaemon).mtimeMs;
+        const pySources = [
+          'daemon.py', 'assistant_service.py', 'audio_focus.py', 'db.py',
+          'llm_refiner.py', 'edge_tts_service.py', 'quota_service.py',
+          'formatter.py', 'retranscribe.py', 'system_context.py',
+          'batch_transcriber.py', 'accumulator.py', 'dsp_pipeline.py',
+          'context_peeker.py', 'pill.py', 'prompts.py', 'crypto_audio.py'
+        ];
+        const hasNewerPy = pySources.some((f) => {
+          const p = path.join(BASE_DIR, f);
+          return fs.existsSync(p) && fs.statSync(p).mtimeMs > exeMtime;
+        });
+        if (hasNewerPy) return null;
+      } catch (_) {}
+      return localDistDaemon;
+    }
   }
   return null;
 }
 
 let isSpawningDaemon = false;
 let daemonSpawnTimer = null;
+let spawnedDaemonPid = null;
 let inFlightDaemonWaitPromise = null;
 
+function isProcessAlive(pid) {
+  if (!pid || typeof pid !== 'number') return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e && e.code === 'EPERM';
+  }
+}
+
+function getSafeDaemonCwd(exe) {
+  try {
+    if (app.isPackaged) {
+      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+      return DATA_DIR;
+    }
+  } catch (_) {}
+  return fs.existsSync(BASE_DIR) ? BASE_DIR : (exe ? path.dirname(exe) : process.cwd());
+}
+
 function spawnDaemonProcess() {
-  if (isSpawningDaemon || isAppQuitting) return;
+  if (isAppQuitting) return;
+  if (isSpawningDaemon) {
+    if (!spawnedDaemonPid || isProcessAlive(spawnedDaemonPid)) return;
+    // Previous spawn exited prematurely — allow immediate retry instead of hanging 25s
+    isSpawningDaemon = false;
+  }
   isSpawningDaemon = true;
+  spawnedDaemonPid = null;
   if (daemonSpawnTimer) clearTimeout(daemonSpawnTimer);
-  daemonSpawnTimer = setTimeout(() => { isSpawningDaemon = false; }, 12000);
+  daemonSpawnTimer = setTimeout(() => {
+    isSpawningDaemon = false;
+    spawnedDaemonPid = null;
+  }, 25000);
 
   const exe = getBackendExecutable();
   const { spawn } = require('child_process');
+  const childEnv = { ...process.env, ANTIGRAVITYFLOW_LAUNCHED_BY_UI: '1' };
+
+  const wireChild = (child) => {
+    if (!child) return;
+    spawnedDaemonPid = child.pid || null;
+    child.on('exit', () => {
+      if (spawnedDaemonPid === child.pid) {
+        spawnedDaemonPid = null;
+        isSpawningDaemon = false;
+        if (daemonSpawnTimer) { clearTimeout(daemonSpawnTimer); daemonSpawnTimer = null; }
+      }
+    });
+    child.on('error', () => {
+      isSpawningDaemon = false;
+      spawnedDaemonPid = null;
+    });
+    child.unref();
+  };
+
   if (exe) {
     try {
-      const child = spawn(exe, [], { detached: true, stdio: 'ignore', windowsHide: true });
-      child.unref();
+      const child = spawn(exe, [], {
+        cwd: getSafeDaemonCwd(exe),
+        env: childEnv,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true
+      });
+      wireChild(child);
     } catch (e) {
+      isSpawningDaemon = false;
       console.warn('[Daemon] Error spawning daemon executable:', e.message);
     }
   } else if (!app.isPackaged) {
-    try {
-      const pythonExe = getPythonExecutable();
+    const launchPy = (pyBin) => {
       const daemonPy = path.join(BASE_DIR, 'daemon.py');
-      const child = spawn(pythonExe, [daemonPy], { detached: true, stdio: 'ignore', windowsHide: true });
-      child.unref();
+      const child = spawn(pyBin, [daemonPy], {
+        cwd: BASE_DIR,
+        env: childEnv,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true
+      });
+      wireChild(child);
+    };
+    try {
+      launchPy(getPythonExecutable(true));
     } catch (e) {
-      console.warn('[Daemon] Error spawning daemon Python worker:', e.message);
+      try {
+        launchPy(getPythonExecutable(false));
+      } catch (e2) {
+        isSpawningDaemon = false;
+        console.warn('[Daemon] Error spawning daemon Python worker:', e2.message);
+      }
     }
   }
 }
@@ -209,7 +303,7 @@ function runBackendCommand(subcommand, args = [], options = {}, callback) {
     const exe = getBackendExecutable();
     const finalArgs = [subcommand, ...args];
     const { timeout: customTimeout, ...restOpts } = options || {};
-    const opts = { maxBuffer: 15 * 1024 * 1024, windowsHide: true, ...restOpts };
+    const opts = { maxBuffer: 15 * 1024 * 1024, windowsHide: true, cwd: getSafeDaemonCwd(exe), ...restOpts };
 
     let targetBin = null;
     let targetArgs = null;
@@ -278,12 +372,121 @@ function readMainConfigSync() {
   return {};
 }
 
+function writeFileAtomicSync(targetPath, content) {
+  const dir = path.dirname(targetPath);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${targetPath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpPath, content, 'utf-8');
+  fs.renameSync(tmpPath, targetPath);
+}
+
+function updateConfigAtomic(patch) {
+  const existing = readMainConfigSync();
+  const merged = { ...existing, ...(patch || {}) };
+  writeFileAtomicSync(CONFIG_PATH, JSON.stringify(merged, null, 2));
+  return merged;
+}
+
+function saveAssistantBoundsSync() {
+  if (assistantWindow && !assistantWindow.isDestroyed()) {
+    try {
+      const b = assistantWindow.getBounds();
+      updateConfigAtomic({ assistantBounds: b });
+    } catch (_) {}
+  }
+}
+
+let pendingAutostartPromise = null;
+let appUpdater = null;
+let installingUpdateOnExit = false;
+
+const DEFAULT_APP_CONFIG = {
+  push_to_talk_hotkey: 'windows+alt',
+  toggle_hotkey: 'windows+alt+h',
+  paste_last_hotkey: 'alt+v',
+  hotkey: 'windows+alt+h',
+  dictation_mode: 'both',
+  enable_ai_hotkey: true,
+  ai_ptt_hotkey: 'windows+ctrl',
+  ai_toggle_hotkey: 'windows+ctrl+h',
+  ai_hotkey: 'windows+ctrl',
+  ai_hotkey_mode: 'both',
+  enable_sound: true,
+  enable_context_cascade: true,
+  user_name: '',
+  auto_paste: true,
+  mic_device: '',
+  enable_ai_polish: false,
+  ai_model: 'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE',
+  ai_preset_mode: 'flow',
+  ai_assistant_model: 'MODEL_GOOGLE_GEMINI_2_5_FLASH',
+  ai_assistant_thinking_level: 'high',
+  ai_assistant_mode: 'general',
+  enable_deep_context: true,
+  tts_service: 'edge-tts',
+  tts_voice: 'en-IN-NeerjaNeural',
+  tts_enabled: true,
+  tts_rate: '+0%',
+  tts_auto_speak_voice: true,
+  theme: 'auto',
+  screen_native_resolution: true,
+  enable_system_commands: true,
+  enable_screen_vision: true,
+  start_on_login: true,
+  keep_dashboard_in_memory: true,
+  auto_mute_media_on_dictate: true,
+  update_channel: 'stable',
+  auto_check_updates: true,
+  update_check_interval_hours: 24,
+  auto_download_updates: false,
+  auto_install_on_quit: false,
+  update_notifications: true,
+  skipped_update_version: ''
+};
+
+function sendToAllWindows(channel, payload) {
+  for (const win of [mainWindow, assistantWindow]) {
+    if (win && !win.isDestroyed()) {
+      try { win.webContents.send(channel, payload); } catch (_) {}
+    }
+  }
+}
+
+function focusMainWindowAndOpenUpdates(payload) {
+  const wasCreated = Boolean(mainWindow && !mainWindow.isDestroyed());
+  showMainWindow();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    const dispatch = () => {
+      try {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('open-update-view', payload || (appUpdater ? appUpdater.getState() : null));
+        }
+      } catch (_) {}
+    };
+    if (wasCreated && !mainWindow.webContents.isLoading()) {
+      dispatch();
+    } else {
+      mainWindow.webContents.once('did-finish-load', dispatch);
+    }
+  }
+}
+
 function shouldKeepDashboardInMemory() {
   const cfg = readMainConfigSync();
   return cfg.keep_dashboard_in_memory !== false;
 }
 
+let hiddenPrewarmTimer = null;
+
 function showMainWindow() {
+  if (hiddenPrewarmTimer) {
+    clearTimeout(hiddenPrewarmTimer);
+    hiddenPrewarmTimer = null;
+  }
+  if (!app.isReady()) {
+    app.whenReady().then(() => showMainWindow());
+    return;
+  }
   try {
     if (mainWindow && !mainWindow.isDestroyed()) {
       try { mainWindow.webContents.setBackgroundThrottling(false); } catch (_) {}
@@ -299,7 +502,9 @@ function showMainWindow() {
 if (!gotTheLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (event, argv) => {
+    // Only surface Dashboard when second-instance wasn't invoked purely as --hidden
+    if (Array.isArray(argv) && argv.includes('--hidden')) return;
     showMainWindow();
   });
 
@@ -312,9 +517,16 @@ if (!gotTheLock) {
 
   app.on('before-quit', (e) => {
     isAppQuitting = true;
+    saveAssistantBoundsSync();
     if (daemonSupervisorInterval) {
       clearInterval(daemonSupervisorInterval);
       daemonSupervisorInterval = null;
+    }
+    if (appUpdater) {
+      if (!installingUpdateOnExit) {
+        try { appUpdater.maybeInstallOnQuit(); } catch (_) {}
+      }
+      try { appUpdater.dispose(); } catch (_) {}
     }
     if (shutdownDispatched) return;
     e.preventDefault();
@@ -379,17 +591,50 @@ if (!gotTheLock) {
     const bootCfg = readMainConfigSync();
     let autostartSetting = true;
     if (bootCfg.start_on_login !== undefined) autostartSetting = Boolean(bootCfg.start_on_login);
-    setSystemAutostart(autostartSetting).catch(() => {});
+    pendingAutostartPromise = setSystemAutostart(autostartSetting).catch(() => {});
 
     const isHiddenBoot = process.argv.includes('--hidden');
     const keepInMemory = bootCfg.keep_dashboard_in_memory !== false;
-    // Default (keepInMemory=true): pre-warm hidden Dashboard for <30ms instant launch.
-    // Low-RAM mode (keepInMemory=false) + --hidden: defer Dashboard creation until user opens it.
-    if (!isHiddenBoot || keepInMemory) {
-      createWindow(!isHiddenBoot);
+    // Interactive launch: show Dashboard immediately.
+    // Hidden login launch (--hidden): let daemon & hotkeys claim CPU/I/O first, then pre-warm Dashboard 1.8s later.
+    if (!isHiddenBoot) {
+      createWindow(true);
+    } else if (keepInMemory) {
+      hiddenPrewarmTimer = setTimeout(() => {
+        hiddenPrewarmTimer = null;
+        if (!isAppQuitting && (!mainWindow || mainWindow.isDestroyed())) {
+          createWindow(false);
+        }
+      }, 1800);
     }
     createAssistantWindow();
     startAssistantBridgeServer();
+
+    // Production Auto-Updater & Desktop Notification Engine
+    try {
+      const pkgMeta = require('./package.json');
+      appUpdater = createUpdater({
+        app,
+        Notification,
+        shell,
+        iconPath: path.join(__dirname, 'icon.ico'),
+        pkgMeta,
+        readConfig: readMainConfigSync,
+        updateConfig: updateConfigAtomic,
+        onOpenUpdateUi: (updState) => focusMainWindowAndOpenUpdates(updState),
+        onShutdownForInstall: () => {
+          installingUpdateOnExit = true;
+          isAppQuitting = true;
+          app.quit();
+        },
+      });
+      appUpdater.subscribe((updState) => {
+        sendToAllWindows('update-status', updState);
+      });
+      appUpdater.configureScheduler(bootCfg, { runStartupCheck: true });
+    } catch (updErr) {
+      console.error('[Updater] Initialization error:', updErr.message);
+    }
 
     app.on('activate', () => {
       showMainWindow();
@@ -471,6 +716,9 @@ function createWindow(showOnReady = !process.argv.includes('--hidden')) {
     if (mainWindow && !mainWindow.isDestroyed() && showOnReady) {
       mainWindow.show();
       mainWindow.focus();
+    }
+    if (mainWindow && !mainWindow.isDestroyed() && appUpdater) {
+      try { mainWindow.webContents.send('update-status', appUpdater.getState()); } catch (_) {}
     }
   });
 
@@ -556,17 +804,7 @@ function createAssistantWindow() {
   const debouncedSaveBounds = () => {
     if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
     saveBoundsTimer = setTimeout(() => {
-      if (assistantWindow && !assistantWindow.isDestroyed()) {
-        try {
-          const b = assistantWindow.getBounds();
-          let currentCfg = {};
-          if (fs.existsSync(CONFIG_PATH)) {
-            try { currentCfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8') || '{}'); } catch (_) {}
-          }
-          currentCfg.assistantBounds = b;
-          fs.writeFileSync(CONFIG_PATH, JSON.stringify(currentCfg, null, 2), 'utf-8');
-        } catch (_) {}
-      }
+      saveAssistantBoundsSync();
     }, 400);
   };
 
@@ -581,15 +819,21 @@ function createAssistantWindow() {
   });
 
   assistantWindow.on('close', (e) => {
-    debouncedSaveBounds();
+    if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
+    saveAssistantBoundsSync();
     if (isAppQuitting) return;
     e.preventDefault();
     assistantWindow.hide();
   });
+
+  assistantWindow.on('closed', () => {
+    if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
+    assistantWindow = null;
+  });
 }
 
 function showAssistantWindow(focus = true) {
-  if (!assistantWindow) {
+  if (!assistantWindow || assistantWindow.isDestroyed()) {
     createAssistantWindow();
   }
   if (focus) {
@@ -601,13 +845,13 @@ function showAssistantWindow(focus = true) {
 }
 
 function hideAssistantWindow() {
-  if (assistantWindow) {
+  if (assistantWindow && !assistantWindow.isDestroyed()) {
     assistantWindow.hide();
   }
 }
 
 function toggleAssistantWindow() {
-  if (!assistantWindow) {
+  if (!assistantWindow || assistantWindow.isDestroyed()) {
     createAssistantWindow();
     showAssistantWindow();
     return;
@@ -757,13 +1001,20 @@ function startAssistantBridgeServer() {
           } else if (data.action === 'summon') {
             // Quick tap: summon assistant and focus prompt immediately for typing!
             showAssistantWindow(true);
-            if (assistantWindow) {
+            if (assistantWindow && !assistantWindow.isDestroyed()) {
               assistantWindow.webContents.send('assistant-focus-prompt');
             }
             res.writeHead(200, { 'Content-Type': 'application/json' });
             return res.end(JSON.stringify({ success: true }));
           } else if (data.action === 'show-dashboard') {
             showMainWindow();
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ success: true }));
+          } else if (data.action === 'check-updates') {
+            focusMainWindowAndOpenUpdates(appUpdater ? appUpdater.getState() : null);
+            if (appUpdater) {
+              appUpdater.checkForUpdates({ manual: true }).catch(() => {});
+            }
             res.writeHead(200, { 'Content-Type': 'application/json' });
             return res.end(JSON.stringify({ success: true }));
           } else if (data.action === 'reload') {
@@ -778,7 +1029,7 @@ function startAssistantBridgeServer() {
           } else if (data.action === 'query') {
             // Spoken voice query received from daemon: show window without stealing keyboard focus!
             showAssistantWindow(false);
-            if (assistantWindow) {
+            if (assistantWindow && !assistantWindow.isDestroyed()) {
               assistantWindow.webContents.send('assistant-voice-query', data.text || '');
             }
             res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -787,7 +1038,7 @@ function startAssistantBridgeServer() {
             if (data.state === 'recording') {
               showAssistantWindow(false);
             }
-            if (assistantWindow) {
+            if (assistantWindow && !assistantWindow.isDestroyed()) {
               assistantWindow.webContents.send('assistant-voice-state', data.state || 'idle');
             }
             res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -795,6 +1046,12 @@ function startAssistantBridgeServer() {
           } else if (data.action === 'quit') {
             isAppQuitting = true;
             shutdownDispatched = true;
+            if (appUpdater) {
+              if (!installingUpdateOnExit) {
+                try { appUpdater.maybeInstallOnQuit(); } catch (_) {}
+              }
+              try { appUpdater.dispose(); } catch (_) {}
+            }
             if (daemonSupervisorInterval) {
               clearInterval(daemonSupervisorInterval);
               daemonSupervisorInterval = null;
@@ -960,82 +1217,113 @@ ipcMain.handle('clear-history', async () => {
 
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const APPROVED_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
+const LEGACY_RUN_NAMES = [
+  'com.antigravityflow.app',
+  'electron.app.AntigravityFlow',
+  'electron.app.antigravity-flow',
+  'AntigravityFlowDaemon',
+];
 
-function setSystemAutostart(enable) {
+function execRegAsync(args) {
   return new Promise((resolve) => {
-    // 1. Always purge legacy 'com.antigravityflow.app' to guarantee single unified registration
-    execFile('reg.exe', ['delete', RUN_KEY, '/v', 'com.antigravityflow.app', '/f'], () => {});
-    execFile('reg.exe', ['delete', APPROVED_KEY, '/v', 'com.antigravityflow.app', '/f'], () => {});
-
-    // Resolve target executable: prefer installed AntigravityFlow.exe or current process
-    let targetExe = process.execPath;
-    if (!app.isPackaged) {
-      const installedExe = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'AntigravityFlow', 'AntigravityFlow.exe');
-      if (fs.existsSync(installedExe)) targetExe = installedExe;
-    }
-
-    if (enable) {
-      const regCmd = `"${targetExe}" --hidden`;
-      execFile('reg.exe', ['add', RUN_KEY, '/v', 'AntigravityFlow', '/t', 'REG_SZ', '/d', regCmd, '/f'], (err) => {
-        // Clear any disabled marker in StartupApproved so Windows Task Manager shows 'Enabled'
-        execFile('reg.exe', ['delete', APPROVED_KEY, '/v', 'AntigravityFlow', '/f'], () => {});
-        try {
-          app.setLoginItemSettings({ openAtLogin: true, path: targetExe, args: ['--hidden'] });
-        } catch (_) {}
-        resolve(!err);
-      });
-    } else {
-      execFile('reg.exe', ['delete', RUN_KEY, '/v', 'AntigravityFlow', '/f'], () => {
-        execFile('reg.exe', ['delete', APPROVED_KEY, '/v', 'AntigravityFlow', '/f'], () => {});
-        try {
-          app.setLoginItemSettings({ openAtLogin: false });
-        } catch (_) {}
-        resolve(true);
-      });
-    }
-  });
-}
-
-function checkSystemAutostart() {
-  return new Promise((resolve) => {
-    execFile('reg.exe', ['query', RUN_KEY, '/v', 'AntigravityFlow'], (err, stdout) => {
-      if (!err && stdout && stdout.includes('AntigravityFlow')) {
-        return resolve(true);
-      }
-      try {
-        const item = app.getLoginItemSettings();
-        return resolve(Boolean(item && item.openAtLogin));
-      } catch (_) {
-        return resolve(false);
-      }
+    execFile('reg.exe', args, { windowsHide: true }, (err, stdout) => {
+      resolve({ ok: !err, stdout: stdout || '' });
     });
   });
 }
 
+function removeStartupFolderShortcutsSync() {
+  if (process.platform !== 'win32') return;
+  const startupDirs = [
+    path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup'),
+    path.join(process.env.ProgramData || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup'),
+  ];
+  const staleNames = new Set([
+    'antigravityflow.lnk',
+    'antigravity flow.lnk',
+    'antigravityflowdaemon.lnk',
+    'antigravityflow.vbs',
+    'antigravityflow.bat',
+    'run_silent.vbs',
+  ]);
+  for (const dir of startupDirs) {
+    if (!dir || !fs.existsSync(dir)) continue;
+    try {
+      for (const file of fs.readdirSync(dir)) {
+        if (staleNames.has(file.toLowerCase())) {
+          try { fs.unlinkSync(path.join(dir, file)); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+}
+
+function resolveRegistryLaunchCommand() {
+  if (app.isPackaged) {
+    return `"${process.execPath}" --hidden`;
+  }
+  const installedCandidates = [
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'AntigravityFlow', 'AntigravityFlow.exe'),
+    path.join(process.env.ProgramFiles || '', 'AntigravityFlow', 'AntigravityFlow.exe'),
+  ];
+  for (const exe of installedCandidates) {
+    if (exe && fs.existsSync(exe)) {
+      return `"${exe}" --hidden`;
+    }
+  }
+  return `"${process.execPath}" "${__dirname}" --hidden`;
+}
+
+async function setSystemAutostart(enable) {
+  removeStartupFolderShortcutsSync();
+
+  // Disable Electron's built-in login item to prevent duplicate electron.app / appId Run entries
+  try { app.setLoginItemSettings({ openAtLogin: false }); } catch (_) {}
+
+  for (const oldName of LEGACY_RUN_NAMES) {
+    await execRegAsync(['delete', RUN_KEY, '/v', oldName, '/f']);
+    await execRegAsync(['delete', APPROVED_KEY, '/v', oldName, '/f']);
+  }
+
+  if (enable) {
+    const regCmd = resolveRegistryLaunchCommand();
+    const res = await execRegAsync(['add', RUN_KEY, '/v', 'AntigravityFlow', '/t', 'REG_SZ', '/d', regCmd, '/f']);
+    // Clear any Windows Task Manager disable state so Run entry executes immediately at login
+    await execRegAsync(['delete', APPROVED_KEY, '/v', 'AntigravityFlow', '/f']);
+    return Boolean(res.ok);
+  } else {
+    await execRegAsync(['delete', RUN_KEY, '/v', 'AntigravityFlow', '/f']);
+    await execRegAsync(['delete', APPROVED_KEY, '/v', 'AntigravityFlow', '/f']);
+    return true;
+  }
+}
+
+async function checkSystemAutostart() {
+  const runRes = await execRegAsync(['query', RUN_KEY, '/v', 'AntigravityFlow']);
+  if (!runRes.ok || !runRes.stdout.includes('AntigravityFlow')) {
+    return false;
+  }
+  // Check Task Manager StartupApproved override: odd first byte (e.g. 03...) indicates user-disabled
+  const apprRes = await execRegAsync(['query', APPROVED_KEY, '/v', 'AntigravityFlow']);
+  if (apprRes.ok && apprRes.stdout) {
+    const match = apprRes.stdout.match(/REG_BINARY\s+([0-9a-fA-F]{2,})/);
+    if (match) {
+      const firstByte = parseInt(match[1].slice(0, 2), 16);
+      if (Number.isFinite(firstByte) && (firstByte % 2 === 1)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 ipcMain.handle('get-config', async () => {
   try {
-    const defaults = {
-      push_to_talk_hotkey: 'windows+alt',
-      toggle_hotkey: 'windows+alt+h',
-      ai_ptt_hotkey: 'windows+ctrl',
-      ai_toggle_hotkey: 'windows+ctrl',
-      ai_hotkey_mode: 'both',
-      enable_sound: true,
-      user_name: '',
-      tts_service: 'edge-tts',
-      tts_voice: 'en-IN-NeerjaNeural',
-      tts_enabled: true,
-      tts_rate: '+0%',
-      tts_auto_speak_voice: true,
-      theme: 'auto',
-      screen_native_resolution: true,
-      enable_system_commands: true,
-      enable_screen_vision: true,
-      cascade_enabled: true,
-      start_on_login: true,
-      keep_dashboard_in_memory: true,
-      auto_mute_media_on_dictate: true
-    };
+    const defaults = { ...DEFAULT_APP_CONFIG };
+    if (pendingAutostartPromise) {
+      try { await pendingAutostartPromise; } catch (_) {}
+      pendingAutostartPromise = null;
+    }
     const isAutostart = await checkSystemAutostart();
     if (!fs.existsSync(CONFIG_PATH)) {
       return { success: true, data: { ...defaults, start_on_login: isAutostart } };
@@ -1050,26 +1338,17 @@ ipcMain.handle('get-config', async () => {
 
 ipcMain.handle('save-config', async (event, config) => {
   try {
-    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    let existing = {};
-    if (fs.existsSync(CONFIG_PATH)) {
-      try {
-        existing = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8') || '{}');
-      } catch (_) {}
-    }
-    const merged = { ...existing, ...(config || {}) };
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify(merged, null, 2), 'utf-8');
+    const merged = updateConfigAtomic(config);
 
     if (merged.start_on_login !== undefined) {
       await setSystemAutostart(Boolean(merged.start_on_login));
     }
 
     callDaemonControl('/reload-config', {}, 1500).catch(() => {});
-    for (const win of [mainWindow, assistantWindow]) {
-      if (win && !win.isDestroyed()) {
-        try { win.webContents.send('config-updated', merged); } catch (_) {}
-      }
+    if (appUpdater) {
+      try { appUpdater.configureScheduler(merged, { runStartupCheck: false }); } catch (_) {}
     }
+    sendToAllWindows('config-updated', merged);
 
     return { success: true, data: merged };
   } catch (err) {
@@ -1130,7 +1409,7 @@ ipcMain.handle('get-vocabulary', async () => {
 
 ipcMain.handle('save-vocabulary', async (event, vocab) => {
   try {
-    fs.writeFileSync(VOCAB_PATH, JSON.stringify(vocab, null, 2), 'utf-8');
+    writeFileAtomicSync(VOCAB_PATH, JSON.stringify(vocab || {}, null, 2));
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
@@ -1162,7 +1441,7 @@ ipcMain.handle('get-macros', async () => {
 ipcMain.handle('save-macro', async (event, macro) => {
   try {
     const daemonRes = await callDaemonControl('/assistant/macros/save', macro, 2000);
-    if (daemonRes && daemonRes.success) return daemonRes;
+    if (daemonRes && typeof daemonRes === 'object' && ('success' in daemonRes)) return daemonRes;
   } catch (_) {}
   return new Promise((resolve) => {
     const payload = JSON.stringify(macro || {});
@@ -1176,7 +1455,7 @@ ipcMain.handle('save-macro', async (event, macro) => {
 ipcMain.handle('delete-macro', async (event, id) => {
   try {
     const daemonRes = await callDaemonControl('/assistant/macros/delete', { id }, 2000);
-    if (daemonRes && daemonRes.success) return daemonRes;
+    if (daemonRes && typeof daemonRes === 'object' && ('success' in daemonRes)) return daemonRes;
   } catch (_) {}
   return new Promise((resolve) => {
     runBackendCommand('macro-delete', [String(id)], { cwd: BASE_DIR }, (err) => {
@@ -1188,7 +1467,7 @@ ipcMain.handle('delete-macro', async (event, id) => {
 ipcMain.handle('expand-macro', async (event, text) => {
   try {
     const daemonRes = await callDaemonControl('/assistant/macros/expand', { text }, 2000);
-    if (daemonRes && daemonRes.success) return daemonRes;
+    if (daemonRes && typeof daemonRes === 'object' && ('success' in daemonRes)) return daemonRes;
   } catch (_) {}
   return new Promise((resolve) => {
     const payload = JSON.stringify(text || "");
@@ -1223,7 +1502,8 @@ ipcMain.handle('extract-audio', async (event, id) => {
       return { success: false, error: 'Recording not found.' };
     }
 
-    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    const parentWin = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow : undefined;
+    const { canceled, filePath } = await dialog.showSaveDialog(parentWin, {
       title: 'Export Dictation Audio (.wav)',
       defaultPath: `Dictation_${id}.wav`,
       filters: [{ name: 'WAV Audio', extensions: ['wav'] }]
@@ -1246,8 +1526,8 @@ ipcMain.handle('extract-audio', async (event, id) => {
 // Retry Transcription via Antigravity local server
 ipcMain.handle('retry-transcription', async (event, id) => {
   try {
-    const daemonRes = await callDaemonControl('/assistant/retranscribe', { id }, 10000);
-    if (daemonRes && daemonRes.success) return daemonRes;
+    const daemonRes = await callDaemonControl('/assistant/retranscribe', { id }, 45000);
+    if (daemonRes && typeof daemonRes === 'object' && ('success' in daemonRes)) return daemonRes;
   } catch (_) {}
   return new Promise((resolve) => {
     runBackendCommand('retranscribe', [String(id)], (error, stdout, stderr) => {
@@ -1305,6 +1585,42 @@ ipcMain.handle('get-quota-summary', async () => {
         }
       } catch (_) {}
 
+      // Read local cache instantly if background daemon is still cold-booting so startup never spawns duplicate processes
+      if (fs.existsSync(USER_CACHE_PATH)) {
+        try {
+          const cached = JSON.parse(fs.readFileSync(USER_CACHE_PATH, 'utf-8'));
+          if (cached && (cached.name || cached.email || cached.planName)) {
+            const cachedPayload = {
+              success: true,
+              cached: true,
+              user: {
+                name: cached.name || cached.user_name || '',
+                email: cached.email || cached.user_email || '',
+                planName: cached.planName || cached.plan_name || '',
+                planBadge: cached.planBadge || cached.plan_badge || '',
+                availablePromptCredits: cached.availablePromptCredits || 0,
+                availableFlowCredits: cached.availableFlowCredits || 0
+              },
+              gemini: {
+                weeklyPercentRemaining: cached.weekly_percent !== undefined ? cached.weekly_percent : 100,
+                fiveHourPercentRemaining: cached.five_hour_percent !== undefined ? cached.five_hour_percent : 100,
+                weeklyResetHuman: cached.weekly_reset || 'Active',
+                fiveHourResetHuman: cached.five_hour_reset || 'Active'
+              },
+              thirdParty: {
+                weeklyPercentRemaining: cached.tp_weekly_percent !== undefined ? cached.tp_weekly_percent : 100,
+                fiveHourPercentRemaining: cached.tp_five_hour_percent !== undefined ? cached.tp_five_hour_percent : 100,
+                weeklyResetHuman: cached.tp_weekly_reset || 'Active',
+                fiveHourResetHuman: cached.tp_five_hour_reset || 'Active'
+              }
+            };
+            quotaCache = cachedPayload;
+            quotaCacheTime = Date.now();
+            return cachedPayload;
+          }
+        } catch (_) {}
+      }
+
       return await new Promise((resolve) => {
         runBackendCommand('quota', [], { timeout: 15000 }, (error, stdout, stderr) => {
           if (error) {
@@ -1316,15 +1632,23 @@ ipcMain.handle('get-quota-summary', async () => {
                   cached: true,
                   user: {
                     name: cached.name || cached.user_name || '',
-                    email: cached.email || '',
-                    planName: cached.planName || '',
-                    planBadge: cached.planBadge || ''
+                    email: cached.email || cached.user_email || '',
+                    planName: cached.planName || cached.plan_name || '',
+                    planBadge: cached.planBadge || cached.plan_badge || '',
+                    availablePromptCredits: cached.availablePromptCredits || 0,
+                    availableFlowCredits: cached.availableFlowCredits || 0
                   },
                   gemini: {
                     weeklyPercentRemaining: cached.weekly_percent !== undefined ? cached.weekly_percent : 100,
                     fiveHourPercentRemaining: cached.five_hour_percent !== undefined ? cached.five_hour_percent : 100,
                     weeklyResetHuman: cached.weekly_reset || 'Active',
                     fiveHourResetHuman: cached.five_hour_reset || 'Active'
+                  },
+                  thirdParty: {
+                    weeklyPercentRemaining: cached.tp_weekly_percent !== undefined ? cached.tp_weekly_percent : 100,
+                    fiveHourPercentRemaining: cached.tp_five_hour_percent !== undefined ? cached.tp_five_hour_percent : 100,
+                    weeklyResetHuman: cached.tp_weekly_reset || 'Active',
+                    fiveHourResetHuman: cached.tp_five_hour_reset || 'Active'
                   }
                 };
                 quotaCache = fallbackRes;
@@ -1516,6 +1840,42 @@ ipcMain.handle('get-available-models', async () => {
       } catch (_) {}
 
       // 2. Backend worker fallback
+      // Read local cache instantly if background daemon is still cold-booting so startup never spawns duplicate processes
+      if (fs.existsSync(USER_CACHE_PATH)) {
+        try {
+          const cached = JSON.parse(fs.readFileSync(USER_CACHE_PATH, 'utf-8'));
+          if (cached && (cached.name || cached.email || cached.planName)) {
+            const cachedPayload = {
+              success: true,
+              cached: true,
+              user: {
+                name: cached.name || cached.user_name || '',
+                email: cached.email || cached.user_email || '',
+                planName: cached.planName || cached.plan_name || '',
+                planBadge: cached.planBadge || cached.plan_badge || '',
+                availablePromptCredits: cached.availablePromptCredits || 0,
+                availableFlowCredits: cached.availableFlowCredits || 0
+              },
+              gemini: {
+                weeklyPercentRemaining: cached.weekly_percent !== undefined ? cached.weekly_percent : 100,
+                fiveHourPercentRemaining: cached.five_hour_percent !== undefined ? cached.five_hour_percent : 100,
+                weeklyResetHuman: cached.weekly_reset || 'Active',
+                fiveHourResetHuman: cached.five_hour_reset || 'Active'
+              },
+              thirdParty: {
+                weeklyPercentRemaining: cached.tp_weekly_percent !== undefined ? cached.tp_weekly_percent : 100,
+                fiveHourPercentRemaining: cached.tp_five_hour_percent !== undefined ? cached.tp_five_hour_percent : 100,
+                weeklyResetHuman: cached.tp_weekly_reset || 'Active',
+                fiveHourResetHuman: cached.tp_five_hour_reset || 'Active'
+              }
+            };
+            quotaCache = cachedPayload;
+            quotaCacheTime = Date.now();
+            return cachedPayload;
+          }
+        } catch (_) {}
+      }
+
       return await new Promise((resolve) => {
         runBackendCommand('models', [], { timeout: 15000 }, (error, stdout, stderr) => {
           if (error) {
@@ -1621,6 +1981,15 @@ ipcMain.handle('query-assistant', async (event, params) => {
 
 ipcMain.handle('execute-system-command', async (event, command) => {
   const cleanCmd = (command || '').trim();
+  if (!cleanCmd) {
+    return { success: false, stdout: '', stderr: 'Empty command', exit_code: 1, duration: '0.00', command: '' };
+  }
+  try {
+    const daemonRes = await callDaemonControl('/assistant/exec', { command: cleanCmd, shell: 'powershell' }, 18000);
+    if (daemonRes && typeof daemonRes === 'object' && ('success' in daemonRes)) {
+      return daemonRes;
+    }
+  } catch (_) {}
   // Check user execution policy in Settings
   try {
     if (fs.existsSync(CONFIG_PATH)) {
@@ -1705,14 +2074,7 @@ ipcMain.handle('resize-assistant', async (event, size) => {
     const newW = Math.min(Math.max(rawW, 200), 960);
     const newH = Math.min(Math.max(rawH, 200), 960);
     assistantWindow.setSize(newW, newH, true);
-    try {
-      let currentCfg = {};
-      if (fs.existsSync(CONFIG_PATH)) {
-        try { currentCfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8') || '{}'); } catch (_) {}
-      }
-      currentCfg.assistantBounds = assistantWindow.getBounds();
-      fs.writeFileSync(CONFIG_PATH, JSON.stringify(currentCfg, null, 2), 'utf-8');
-    } catch (_) {}
+    saveAssistantBoundsSync();
     return { success: true, width: newW, height: newH };
   }
   return { success: false };
@@ -1722,13 +2084,13 @@ ipcMain.handle('get-assistant-bounds', async () => {
   if (assistantWindow && !assistantWindow.isDestroyed()) {
     return assistantWindow.getBounds();
   }
-  return { width: 580, height: 460 };
+  return { width: 380, height: 380 };
 });
 
 ipcMain.handle('refine-prompt', async (event, params) => {
   try {
     const daemonRes = await callDaemonControl('/assistant/refine', params, 10000);
-    if (daemonRes && daemonRes.success) return daemonRes;
+    if (daemonRes && typeof daemonRes === 'object' && ('success' in daemonRes)) return daemonRes;
   } catch (_) {}
   return new Promise((resolve) => {
     const payload = JSON.stringify(params || {});
@@ -1772,7 +2134,7 @@ ipcMain.handle('trigger-dictation', async (event, params) => {
       path: '/dictation/trigger',
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
-      timeout: 1500
+      timeout: 3000
     }, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);
@@ -1787,13 +2149,202 @@ ipcMain.handle('trigger-dictation', async (event, params) => {
   });
 });
 
-const { nativeTheme } = require('electron');
-
 ipcMain.handle('get-system-theme', () => {
   return {
     shouldUseDarkColors: nativeTheme.shouldUseDarkColors,
     themeSource: nativeTheme.themeSource
   };
+});
+
+// App Metadata, Software Updates & Maintenance Handlers
+ipcMain.handle('get-app-version', () => {
+  let version = app.getVersion();
+  try {
+    const pkg = require('./package.json');
+    if (pkg && pkg.version) version = pkg.version;
+  } catch (_) {}
+  return {
+    version,
+    isPackaged: app.isPackaged,
+    arch: process.arch,
+    platform: process.platform,
+    dataDir: DATA_DIR,
+  };
+});
+
+ipcMain.handle('get-update-state', () => {
+  return appUpdater ? appUpdater.getState() : { status: 'idle', currentVersion: app.getVersion() };
+});
+
+ipcMain.handle('check-for-updates', async (event, opts) => {
+  if (!appUpdater) return { status: 'error', error: 'Updater not initialized' };
+  return await appUpdater.checkForUpdates({ manual: true, ...(opts || {}) });
+});
+
+ipcMain.handle('download-update', async () => {
+  if (!appUpdater) return { status: 'error', error: 'Updater not initialized' };
+  return await appUpdater.downloadUpdate();
+});
+
+ipcMain.handle('cancel-update-download', () => {
+  if (!appUpdater) return { status: 'idle' };
+  return appUpdater.cancelDownload();
+});
+
+ipcMain.handle('install-update', async (event, opts) => {
+  if (!appUpdater) return { success: false, error: 'Updater not initialized' };
+  return await appUpdater.installUpdate(opts || {});
+});
+
+ipcMain.handle('skip-update-version', (event, version) => {
+  if (!appUpdater) return { status: 'idle' };
+  return appUpdater.skipVersion(version);
+});
+
+ipcMain.handle('open-update-center', () => {
+  focusMainWindowAndOpenUpdates(appUpdater ? appUpdater.getState() : null);
+  return { success: true };
+});
+
+ipcMain.handle('get-audio-input-devices', async () => {
+  try {
+    await waitForDaemonReady(8000);
+    const res = await callDaemonControlGet('/assistant/audio-devices', 3000);
+    if (res && res.success) return res;
+  } catch (_) {}
+  return { success: false, devices: [] };
+});
+
+ipcMain.handle('open-data-folder', async () => {
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    const err = await shell.openPath(DATA_DIR);
+    return { success: !err, error: err || null };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('open-logs-folder', async () => {
+  try {
+    const stdoutLog = path.join(DATA_DIR, 'daemon_stdout.log');
+    const uiCrashLog = path.join(DATA_DIR, 'ui_crash.log');
+    const target = fs.existsSync(stdoutLog) ? stdoutLog : (fs.existsSync(uiCrashLog) ? uiCrashLog : DATA_DIR);
+    const err = await shell.openPath(target);
+    return { success: !err, error: err || null };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('export-settings-bundle', async () => {
+  try {
+    const parentWin = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow : undefined;
+    const stamp = new Date().toISOString().slice(0, 10);
+    const dlg = await dialog.showSaveDialog(parentWin, {
+      title: 'Export AntigravityFlow Settings & Vocabulary Backup',
+      defaultPath: `AntigravityFlow-Backup-${stamp}.json`,
+      filters: [{ name: 'JSON Backup', extensions: ['json'] }]
+    });
+    if (dlg.canceled || !dlg.filePath) return { success: false, canceled: true };
+
+    const cfg = { ...DEFAULT_APP_CONFIG, ...readMainConfigSync() };
+    let vocab = {};
+    if (fs.existsSync(VOCAB_PATH)) {
+      try { vocab = JSON.parse(fs.readFileSync(VOCAB_PATH, 'utf-8') || '{}'); } catch (_) {}
+    }
+    let macros = [];
+    try {
+      const macroRes = await callDaemonControl('/assistant/macros', {}, 2500);
+      if (macroRes && macroRes.success && Array.isArray(macroRes.data)) macros = macroRes.data;
+    } catch (_) {}
+
+    const bundle = {
+      format: 'antigravityflow-backup-v1',
+      exported_at: new Date().toISOString(),
+      app_version: app.getVersion(),
+      config: cfg,
+      vocabulary: vocab,
+      macros,
+    };
+    writeFileAtomicSync(dlg.filePath, JSON.stringify(bundle, null, 2));
+    return { success: true, filePath: dlg.filePath };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('import-settings-bundle', async () => {
+  try {
+    const parentWin = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow : undefined;
+    const dlg = await dialog.showOpenDialog(parentWin, {
+      title: 'Import AntigravityFlow Backup',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON Backup', extensions: ['json'] }]
+    });
+    if (dlg.canceled || !dlg.filePaths || !dlg.filePaths[0]) return { success: false, canceled: true };
+
+    const raw = fs.readFileSync(dlg.filePaths[0], 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || (!parsed.config && !parsed.vocabulary && !parsed.macros)) {
+      return { success: false, error: 'Selected file is not a valid AntigravityFlow backup.' };
+    }
+
+    let mergedCfg = null;
+    if (parsed.config && typeof parsed.config === 'object') {
+      mergedCfg = updateConfigAtomic(parsed.config);
+      if (mergedCfg.start_on_login !== undefined) {
+        await setSystemAutostart(Boolean(mergedCfg.start_on_login));
+      }
+      if (appUpdater) {
+        try { appUpdater.configureScheduler(mergedCfg, { runStartupCheck: false }); } catch (_) {}
+      }
+      callDaemonControl('/reload-config', {}, 1500).catch(() => {});
+      sendToAllWindows('config-updated', mergedCfg);
+    }
+
+    if (parsed.vocabulary && typeof parsed.vocabulary === 'object') {
+      writeFileAtomicSync(VOCAB_PATH, JSON.stringify(parsed.vocabulary, null, 2));
+    }
+
+    if (Array.isArray(parsed.macros)) {
+      for (const m of parsed.macros) {
+        if (m && m.trigger_keyword && m.expansion_text) {
+          try {
+            await callDaemonControl('/assistant/macros/save', {
+              trigger_keyword: m.trigger_keyword,
+              expansion_text: m.expansion_text,
+              description: m.description || '',
+              category: m.category || 'General'
+            }, 2000);
+          } catch (_) {}
+        }
+      }
+    }
+
+    return { success: true, config: mergedCfg };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('reset-default-settings', async () => {
+  try {
+    const existing = readMainConfigSync();
+    const preservedBounds = existing.assistantBounds;
+    const resetCfg = { ...DEFAULT_APP_CONFIG };
+    if (preservedBounds) resetCfg.assistantBounds = preservedBounds;
+    writeFileAtomicSync(CONFIG_PATH, JSON.stringify(resetCfg, null, 2));
+    await setSystemAutostart(Boolean(resetCfg.start_on_login));
+    if (appUpdater) {
+      try { appUpdater.configureScheduler(resetCfg, { runStartupCheck: false }); } catch (_) {}
+    }
+    callDaemonControl('/reload-config', {}, 1500).catch(() => {});
+    sendToAllWindows('config-updated', resetCfg);
+    return { success: true, data: resetCfg };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
 });
 
 ipcMain.handle('get-tts-voices', async () => {
@@ -1824,7 +2375,7 @@ ipcMain.handle('play-tts-demo', async (event, payload) => {
   const reqPayload = { voice, rate: rate || '+0%' };
   try {
     const res = await callDaemonControl('/tts/demo', reqPayload, 15000);
-    if (res && res.success) return res;
+    if (res && typeof res === 'object' && ('success' in res)) return res;
   } catch (_) {}
   return new Promise((resolve) => {
     runBackendCommand('tts-demo', [JSON.stringify(reqPayload)], { timeout: 15000, maxBuffer: 10 * 1024 * 1024 }, (error, stdout) => {
@@ -1839,7 +2390,7 @@ ipcMain.handle('play-tts-demo', async (event, payload) => {
 ipcMain.handle('synthesize-speech', async (event, params) => {
   try {
     const res = await callDaemonControl('/tts/synth', params, 18000);
-    if (res && res.success) return res;
+    if (res && typeof res === 'object' && ('success' in res)) return res;
   } catch (_) {}
   return new Promise((resolve) => {
     runBackendCommand('tts-synth', [JSON.stringify(params || {})], { timeout: 18000, maxBuffer: 10 * 1024 * 1024 }, (error, stdout) => {

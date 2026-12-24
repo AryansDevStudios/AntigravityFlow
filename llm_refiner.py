@@ -242,7 +242,7 @@ def _probe_running_servers():
         try:
             cmd_list = server_proc.info.get('cmdline') or []
             cmd = ' '.join(cmd_list)
-            token_match = re.search(r'--csrf_token[=\s]+([a-f0-9-]+)', cmd, re.IGNORECASE)
+            token_match = re.search(r'--csrf_token[=\s]+([^\s"\']+)', cmd, re.IGNORECASE)
             csrf_token = token_match.group(1) if token_match else None
             if not csrf_token:
                 continue
@@ -272,7 +272,7 @@ def _probe_running_servers():
             if not ports:
                 try:
                     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000) if os.name == 'nt' else 0
-                    out = subprocess.check_output('netstat -ano', shell=True, text=True, timeout=2.0, creationflags=flags)
+                    out = subprocess.check_output(['netstat', '-ano'], text=True, timeout=2.0, creationflags=flags)
                     pid_str = str(server_proc.pid)
                     for line in out.splitlines():
                         if pid_str in line and 'LISTENING' in line:
@@ -336,6 +336,12 @@ def discover_server(raise_on_error=True, auto_start=True):
                         _save_server_cache(port, csrf_token, spawned_pid=proc.pid)
                         _log(f"[LLM Refiner] Connected to standalone language_server on port {port} in {time.time() - start_poll:.2f}s")
                         return port, csrf_token
+                # Timed out waiting for standalone LS to bind; clean up hung process
+                try:
+                    if proc.poll() is None:
+                        _kill_pid_tree_if_standalone(proc.pid)
+                except Exception:
+                    pass
 
     if raise_on_error:
         raise RuntimeError("Antigravity language_server.exe is not running or responsive.")
@@ -365,6 +371,44 @@ import db
 
 PRIMARY_MODEL = "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE"
 FALLBACK_MODEL = "MODEL_PLACEHOLDER_M50"
+
+MODEL_KEY_TO_ID = {
+    "gemini-2.5-flash": "MODEL_GOOGLE_GEMINI_2_5_FLASH",
+    "gemini-2.5-flash-lite": "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE",
+    "gemini-2.5-flash-thinking": "MODEL_GOOGLE_GEMINI_2_5_FLASH_THINKING",
+    "gemini-2.5-pro": "MODEL_GOOGLE_GEMINI_2_5_PRO",
+    "gemini-3-flash": "MODEL_PLACEHOLDER_M18",
+    "gemini-3.1-flash": "MODEL_PLACEHOLDER_M50",
+    "gemini-3.1-flash-lite": "MODEL_PLACEHOLDER_M50",
+    "gemini-3.5-flash-lite": "MODEL_PLACEHOLDER_M198",
+    "gemini-3.8-flash": "MODEL_PLACEHOLDER_M318",
+    "gemini-3.8-flash-high": "MODEL_PLACEHOLDER_M318",
+    "gemini-3.8-flash-medium": "MODEL_PLACEHOLDER_M319",
+    "gemini-3.8-flash-low": "MODEL_PLACEHOLDER_M320",
+    "gemini-3.8-flash-tiered": "MODEL_PLACEHOLDER_M322",
+    "claude-sonnet-4-6": "MODEL_PLACEHOLDER_M35",
+    "claude-opus-4-6-thinking": "MODEL_PLACEHOLDER_M26",
+    "gpt-oss-120b-medium": "MODEL_OPENAI_GPT_OSS_120B_MEDIUM",
+}
+
+def resolve_model_id(model_name: str, default: str = PRIMARY_MODEL) -> str:
+    """Resolves a model alias/key (e.g. 'gemini-3.8-flash') to its Language Server enum ID."""
+    if not model_name:
+        return default
+    if model_name in MODEL_KEY_TO_ID:
+        return MODEL_KEY_TO_ID[model_name]
+    if not model_name.startswith("MODEL_"):
+        avail_path = os.path.join(BASE_DIR, "avail_models.json")
+        if os.path.exists(avail_path):
+            try:
+                with open(avail_path, "r", encoding="utf-8") as f:
+                    models = (json.load(f).get("response") or {}).get("models") or {}
+                m_id = (models.get(model_name) or {}).get("model")
+                if m_id:
+                    return m_id
+            except Exception:
+                pass
+    return model_name
 
 def polish_with_gemini(
     raw_text: str,
@@ -401,12 +445,15 @@ def polish_with_gemini(
         "x-grpc-web": "1"
     }
 
-    target_model = model if model else PRIMARY_MODEL
+    target_model = resolve_model_id(model, PRIMARY_MODEL)
     
     # 1. Resolve instruction: explicit system_prompt > mode preset prompt
     cfg = config or {}
+    saved_flow_presets = cfg.get("ai_flow_presets") if isinstance(cfg.get("ai_flow_presets"), dict) else {}
     if system_prompt and system_prompt.strip():
         instruction = system_prompt.strip()
+    elif saved_flow_presets.get(preset_mode):
+        instruction = str(saved_flow_presets[preset_mode]).strip()
     else:
         custom_prompt = cfg.get("ai_custom_prompt", "")
         instruction = get_preset_prompt(preset_mode, custom_prompt)
@@ -432,6 +479,7 @@ def polish_with_gemini(
     )
 
     # Fast direct single-shot GetModelResponse (~720ms - 1000ms on Flash Lite)
+    conn = None
     try:
         conn = http.client.HTTPSConnection('127.0.0.1', port, context=ctx, timeout=12.0)
         body = {"prompt": full_prompt, "model": target_model}
@@ -439,7 +487,6 @@ def polish_with_gemini(
         conn.request("POST", "/exa.language_server_pb.LanguageServerService/GetModelResponse", body=frame, headers=headers)
         res = conn.getresponse()
         raw = res.read()
-        conn.close()
         if len(raw) >= 5:
             length = int.from_bytes(raw[1:5], "big")
             data = json.loads(raw[5:5+length].decode("utf-8"))
@@ -450,6 +497,12 @@ def polish_with_gemini(
                 return resp_text
     except Exception as e:
         print(f"[LLM Refiner] GetModelResponse ({target_model}) failed: {e}; using raw transcript.")
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     # Fallback to raw text
     return clean_input

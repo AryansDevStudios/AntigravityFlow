@@ -4,6 +4,7 @@ import hashlib
 import os
 import json
 import re
+import threading
 import time
 import edge_tts
 
@@ -84,6 +85,7 @@ EDGE_VOICES = [
 
 # In-memory LRU cache for audio snippets
 _AUDIO_CACHE = {}
+_CACHE_LOCK = threading.Lock()
 
 def normalize_rate(rate: str) -> str:
     """Normalizes user-supplied TTS rate strings (e.g. '100', '+100', '-20%') to valid Edge TTS '[+-]N%' format."""
@@ -158,12 +160,13 @@ def synthesize_text(
     norm_rate = normalize_rate(rate)
     text_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()[:24]
     cache_key = f"{norm_voice}_{norm_rate}_{pitch}_{text_hash}"
-    if cache_key in _AUDIO_CACHE:
-        cached_entry = _AUDIO_CACHE[cache_key]
+    with _CACHE_LOCK:
+        cached_entry = _AUDIO_CACHE.get(cache_key)
+    if cached_entry is not None:
         if isinstance(cached_entry, dict):
             return {
                 "success": True,
-                "voice": norm_voice,
+                "voice": cached_entry.get("voice") or norm_voice,
                 "data_url": cached_entry.get("data_url", ""),
                 "audio_b64": cached_entry.get("audio_b64", ""),
                 "format": cached_entry.get("format", "audio/mp3"),
@@ -206,12 +209,17 @@ def synthesize_text(
         b64 = base64.b64encode(raw_mp3).decode("ascii")
         data_url = f"data:audio/mp3;base64,{b64}"
 
-        if len(clean_text) < 250 and len(_AUDIO_CACHE) < 60:
-            _AUDIO_CACHE[cache_key] = {
-                "data_url": data_url,
-                "audio_b64": b64,
-                "format": "audio/mp3"
-            }
+        if len(clean_text) < 250:
+            with _CACHE_LOCK:
+                if len(_AUDIO_CACHE) >= 60:
+                    oldest_key = next(iter(_AUDIO_CACHE))
+                    _AUDIO_CACHE.pop(oldest_key, None)
+                _AUDIO_CACHE[cache_key] = {
+                    "voice": used_voice,
+                    "data_url": data_url,
+                    "audio_b64": b64,
+                    "format": "audio/mp3"
+                }
 
         return {
             "success": True,
@@ -243,12 +251,12 @@ def clean_text_for_speech(text: str) -> str:
     s = re.sub(r'```[\s\S]*?```', ' ', text)
     s = re.sub(r'`([^`]+)`', r'\1', s)
     s = re.sub(r'\$\$[\s\S]*?\$\$', ' ', s)
-    s = re.sub(r'\$([^\$]+)\$', r'\1', s)
+    s = re.sub(r'\$(?!\s)(?!\d+(?:,\d{3})*(?:\.\d+)?(?:\s|$))([^\$\n]+?)(?<!\s)\$', r'\1', s)
     s = re.sub(r'\\\[[\s\S]*?\\\]', ' ', s)
     s = re.sub(r'\\\([^\)]*?\\\)', ' ', s)
     s = re.sub(r'https?://\S+', ' ', s)
     s = re.sub(r'\[([^\]]+)\]\([^\)]+\)', r'\1', s)
-    s = re.sub(r'^[#>\s*+-]+', ' ', s, flags=re.MULTILINE)
+    s = re.sub(r'^\s*(?:[#>]+\s*|[-*+]\s+)', ' ', s, flags=re.MULTILINE)
     s = re.sub(r'(\*\*|__)(.*?)\1', r'\2', s)
     s = re.sub(r'(\*|_)(.*?)\1', r'\2', s)
     s = re.sub(r'<[^>]+>', ' ', s)

@@ -86,9 +86,10 @@ class FloatingPill:
         self.mode = mode
         new_height = 108 if self.mode == "toggle" else 64
         if new_height != self.height:
+            old_center_y = self.y + (self.height // 2)
             self.height = new_height
             screen_h = self.root.winfo_screenheight()
-            self.y = (screen_h - self.height) // 2
+            self.y = max(0, min(screen_h - self.height, old_center_y - (self.height // 2)))
             self.canvas.config(height=self.height)
             self.root.geometry(f"{self.width}x{self.height}+{self.x}+{self.y}")
 
@@ -165,7 +166,7 @@ class FloatingPill:
 
     def set_volume(self, vol: float):
         self.volume_level = max(0.0, min(1.0, vol))
-        if vol > 0.05:
+        if vol > 0.01:
             self._last_active_time = time.time()
 
     def _render_pill(self):
@@ -206,7 +207,22 @@ class FloatingPill:
 
         # 3. Middle Section: Either Rotating Animation (Processing) or Equalizer Bars (Recording)
         mid_y = H // 2
-        if self.state == "processing":
+        if self.state == "toast":
+            # Crisp confirmation checkmark inside glowing badge
+            btn_r = 7.5 * S
+            btn_bg = (16, 185, 129, 255) if not ("No " in (self.text or "")) else (245, 158, 11, 255)
+            draw.ellipse((cx - btn_r, mid_y - btn_r, cx + btn_r, mid_y + btn_r), fill=btn_bg)
+            chk_color = (14, 15, 18, 255)
+            if "No " in (self.text or ""):
+                csz = 3.0 * S
+                draw.line((cx - csz, mid_y - csz, cx + csz, mid_y + csz), fill=chk_color, width=int(1.4 * S))
+                draw.line((cx - csz, mid_y + csz, cx + csz, mid_y - csz), fill=chk_color, width=int(1.4 * S))
+            else:
+                p1 = (cx - 3.2 * S, mid_y + 0.1 * S)
+                p2 = (cx - 1.0 * S, mid_y + 2.4 * S)
+                p3 = (cx + 3.4 * S, mid_y - 2.4 * S)
+                draw.line([p1, p2, p3], fill=chk_color, width=int(1.4 * S), joint="curve")
+        elif self.state == "processing":
             # Rotating Glowing Spinner indicating background transcription / AI execution
             self.anim_phase += 0.35
             spin_r = 8.5 * S
@@ -298,10 +314,13 @@ class FloatingPill:
             if self.state == "idle":
                 self.hide()
                 return
-            elif self.state == "processing" and (now - self._last_active_time > 8.0):
+            elif self.state == "toast" and (now - self._show_time > 5.0):
                 self.reset_and_hide()
                 return
-            elif self.state == "recording" and ((now - self._last_active_time > 45.0) or (now - self._show_time > 180.0)):
+            elif self.state == "processing" and (now - self._last_active_time > 30.0):
+                self.reset_and_hide()
+                return
+            elif self.state == "recording" and ((now - self._last_active_time > 120.0) or (now - self._show_time > 300.0)):
                 self.reset_and_hide()
                 return
 
@@ -329,6 +348,7 @@ class FloatingPill:
         try:
             self.is_visible = False
             self.state = "idle"
+            self.text = ""
             if self.anim_job and self.root and self.root.winfo_exists():
                 try:
                     self.root.after_cancel(self.anim_job)

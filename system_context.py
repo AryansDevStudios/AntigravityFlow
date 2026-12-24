@@ -8,6 +8,7 @@ Provides private text injection that never pollutes Windows Clipboard History (W
 
 import ctypes
 from ctypes import wintypes
+import threading
 import time
 import psutil
 import uiautomation as auto
@@ -187,14 +188,24 @@ def set_private_clipboard(text: str) -> bool:
     """Sets clipboard text with Windows 10/11 exclusion flags so Windows Clipboard History
     (Win+V) and Cloud Clipboard never record this transaction.
     """
-    if not user32.OpenClipboard(0):
+    opened = False
+    for _ in range(5):
+        if user32.OpenClipboard(0):
+            opened = True
+            break
+        time.sleep(0.01)
+    if not opened:
         return False
     try:
         user32.EmptyClipboard()
         # 1. Unicode text content
         encoded = (text + '\0').encode('utf-16le')
         h_mem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(encoded))
+        if not h_mem:
+            return False
         ptr = kernel32.GlobalLock(h_mem)
+        if not ptr:
+            return False
         ctypes.memmove(ptr, encoded, len(encoded))
         kernel32.GlobalUnlock(h_mem)
         user32.SetClipboardData(CF_UNICODETEXT, h_mem)
@@ -202,23 +213,28 @@ def set_private_clipboard(text: str) -> bool:
         # 2. Exclude from monitor processing (Win+V filter)
         if CF_EXCLUDE_CLIPBOARD:
             h_ex = kernel32.GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 4)
-            user32.SetClipboardData(CF_EXCLUDE_CLIPBOARD, h_ex)
+            if h_ex:
+                user32.SetClipboardData(CF_EXCLUDE_CLIPBOARD, h_ex)
 
         # 3. CanIncludeInClipboardHistory = 0 (Explicitly disables Win+V recording)
         if CF_CAN_INCLUDE_HISTORY:
             h_hist = kernel32.GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 4)
-            ptr_hist = kernel32.GlobalLock(h_hist)
-            ctypes.memset(ptr_hist, 0, 4)
-            kernel32.GlobalUnlock(h_hist)
-            user32.SetClipboardData(CF_CAN_INCLUDE_HISTORY, h_hist)
+            if h_hist:
+                ptr_hist = kernel32.GlobalLock(h_hist)
+                if ptr_hist:
+                    ctypes.memset(ptr_hist, 0, 4)
+                    kernel32.GlobalUnlock(h_hist)
+                user32.SetClipboardData(CF_CAN_INCLUDE_HISTORY, h_hist)
 
         # 4. CanUploadToCloudClipboard = 0
         if CF_CAN_UPLOAD_CLOUD:
             h_cloud = kernel32.GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 4)
-            ptr_cloud = kernel32.GlobalLock(h_cloud)
-            ctypes.memset(ptr_cloud, 0, 4)
-            kernel32.GlobalUnlock(h_cloud)
-            user32.SetClipboardData(CF_CAN_UPLOAD_CLOUD, h_cloud)
+            if h_cloud:
+                ptr_cloud = kernel32.GlobalLock(h_cloud)
+                if ptr_cloud:
+                    ctypes.memset(ptr_cloud, 0, 4)
+                    kernel32.GlobalUnlock(h_cloud)
+                user32.SetClipboardData(CF_CAN_UPLOAD_CLOUD, h_cloud)
 
         return True
     except Exception:
@@ -228,71 +244,83 @@ def set_private_clipboard(text: str) -> bool:
 
 
 IS_PASTING = False
+_PASTE_LOCK = threading.Lock()
+_PASTE_GEN = 0
 
 def paste_cleanly(text: str):
     """Puts text on clipboard tagged with Win+V exclusion flags, sends Ctrl+V to paste into
     the active focused field, and immediately restores user's prior clipboard.
     Ensures zero clipboard pollution and prevents synthetic key feedback.
     """
-    global IS_PASTING
+    global IS_PASTING, _PASTE_GEN
     if not text:
         return
 
     import pyperclip
 
-    # Capture prior user clipboard
-    prior_clip = ""
-    try:
-        prior_clip = pyperclip.paste()
-    except Exception:
-        pass
+    with _PASTE_LOCK:
+        _PASTE_GEN += 1
+        my_gen = _PASTE_GEN
 
-    IS_PASTING = True
-    try:
-        # 0. Release any physically held modifier keys (Alt, Win) so Alt+V doesn't become Ctrl+Alt+V
-        VK_MENU = 0x12
-        VK_LWIN = 0x5B
-        VK_RWIN = 0x5C
-        KEYEVENTF_KEYUP = 0x0002
-        user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
-        user32.keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0)
-        user32.keybd_event(VK_RWIN, 0, KEYEVENTF_KEYUP, 0)
-        time.sleep(0.02)
+        # Capture prior user clipboard
+        prior_clip = ""
+        try:
+            prior_clip = pyperclip.paste()
+        except Exception:
+            pass
 
-        # 1. Set private clipboard (excluded from Win+V)
-        if not set_private_clipboard(text):
-            pyperclip.copy(text)
+        IS_PASTING = True
+        try:
+            # 0. Release any physically held modifier keys (Alt, Win, Shift) so shortcut doesn't modify Ctrl+V
+            VK_SHIFT = 0x10
+            VK_MENU = 0x12
+            VK_LWIN = 0x5B
+            VK_RWIN = 0x5C
+            KEYEVENTF_KEYUP = 0x0002
+            user32.keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0)
+            user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
+            user32.keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0)
+            user32.keybd_event(VK_RWIN, 0, KEYEVENTF_KEYUP, 0)
+            time.sleep(0.02)
 
-        time.sleep(0.03)
+            # 1. Set private clipboard (excluded from Win+V)
+            if not set_private_clipboard(text):
+                pyperclip.copy(text)
 
-        # 2. Fire Ctrl+V
-        VK_CONTROL = 0x11
-        VK_V = 0x56
+            time.sleep(0.03)
 
-        user32.keybd_event(VK_CONTROL, 0, 0, 0)
-        user32.keybd_event(VK_V, 0, 0, 0)
-        time.sleep(0.04)
-        user32.keybd_event(VK_V, 0, KEYEVENTF_KEYUP, 0)
-        user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
+            # 2. Fire Ctrl+V
+            VK_CONTROL = 0x11
+            VK_V = 0x56
 
-        # 3. Restore user's prior clipboard content after 200ms
-        import threading
-        def _restore():
-            time.sleep(0.20)
-            try:
-                if prior_clip:
-                    set_private_clipboard(prior_clip)
-                else:
-                    if user32.OpenClipboard(0):
-                        user32.EmptyClipboard()
-                        user32.CloseClipboard()
-            except Exception:
-                pass
+            user32.keybd_event(VK_CONTROL, 0, 0, 0)
+            user32.keybd_event(VK_V, 0, 0, 0)
+            time.sleep(0.04)
+            user32.keybd_event(VK_V, 0, KEYEVENTF_KEYUP, 0)
+            user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
 
-        threading.Thread(target=_restore, daemon=True).start()
+            # 3. Restore user's prior clipboard content after 200ms (only if no newer paste ran)
+            def _restore(expected_gen=my_gen, saved_clip=prior_clip):
+                time.sleep(0.20)
+                with _PASTE_LOCK:
+                    if _PASTE_GEN != expected_gen:
+                        return
+                    try:
+                        if saved_clip:
+                            set_private_clipboard(saved_clip)
+                        else:
+                            if user32.OpenClipboard(0):
+                                try:
+                                    user32.EmptyClipboard()
+                                finally:
+                                    user32.CloseClipboard()
+                    except Exception:
+                        pass
 
-    except Exception as e:
-        print(f"[SystemContext] Paste error: {e}")
-    finally:
-        time.sleep(0.08)
-        IS_PASTING = False
+            threading.Thread(target=_restore, daemon=True).start()
+
+        except Exception as e:
+            print(f"[SystemContext] Paste error: {e}")
+        finally:
+            time.sleep(0.08)
+            IS_PASTING = False

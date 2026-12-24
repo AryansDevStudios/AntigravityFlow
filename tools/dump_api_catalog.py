@@ -6,7 +6,7 @@ import psutil
 def dump_catalog():
     server_proc = None
     for p in psutil.process_iter(['name', 'exe']):
-        if p.info['name'] == 'language_server.exe':
+        if 'language_server' in (p.info.get('name') or '').lower():
             server_proc = p
             break
 

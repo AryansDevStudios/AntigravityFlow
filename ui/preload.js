@@ -56,9 +56,27 @@ contextBridge.exposeInMainWorld('api', {
   synthesizeSpeech: (params) => ipcRenderer.invoke('synthesize-speech', params),
   getSystemTheme: () => ipcRenderer.invoke('get-system-theme'),
 
+  // App Info, Auto-Updater & Maintenance
+  getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  getUpdateState: () => ipcRenderer.invoke('get-update-state'),
+  checkForUpdates: (opts) => ipcRenderer.invoke('check-for-updates', opts),
+  downloadUpdate: () => ipcRenderer.invoke('download-update'),
+  cancelUpdateDownload: () => ipcRenderer.invoke('cancel-update-download'),
+  installUpdate: (opts) => ipcRenderer.invoke('install-update', opts),
+  skipUpdateVersion: (ver) => ipcRenderer.invoke('skip-update-version', ver),
+  openUpdateCenter: () => ipcRenderer.invoke('open-update-center'),
+  getAudioInputDevices: () => ipcRenderer.invoke('get-audio-input-devices'),
+  openDataFolder: () => ipcRenderer.invoke('open-data-folder'),
+  openLogsFolder: () => ipcRenderer.invoke('open-logs-folder'),
+  exportSettingsBundle: () => ipcRenderer.invoke('export-settings-bundle'),
+  importSettingsBundle: () => ipcRenderer.invoke('import-settings-bundle'),
+  resetDefaultSettings: () => ipcRenderer.invoke('reset-default-settings'),
+
   // Event Listeners
   onAssistantVoiceQuery: (callback) => ipcRenderer.on('assistant-voice-query', (_, text) => callback(text)),
   onAssistantVoiceState: (callback) => ipcRenderer.on('assistant-voice-state', (_, state) => callback(state)),
   onAssistantFocusPrompt: (callback) => ipcRenderer.on('assistant-focus-prompt', (_, data) => callback(data)),
-  onConfigUpdated: (callback) => ipcRenderer.on('config-updated', (_, cfg) => callback(cfg))
+  onConfigUpdated: (callback) => ipcRenderer.on('config-updated', (_, cfg) => callback(cfg)),
+  onUpdateStatus: (callback) => ipcRenderer.on('update-status', (_, state) => callback(state)),
+  onOpenUpdateView: (callback) => ipcRenderer.on('open-update-view', (_, state) => callback(state))
 });

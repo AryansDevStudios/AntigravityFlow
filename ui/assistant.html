@@ -454,6 +454,12 @@
           <option value="low">Low</option>
         </select>
 
+        <!-- In-App Update Ready Chip (Shown only when update is available/ready) -->
+        <button id="asst-update-btn" class="hidden items-center gap-1 px-1.5 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[9px] font-mono font-semibold cursor-pointer transition shrink-0" title="Update Available — Click to View &amp; Install">
+          <span>⬆</span>
+          <span id="asst-update-text">Update</span>
+        </button>
+
         <!-- Policy Button -->
         <button id="btn-toggle-policy" class="w-5 h-5 flex items-center justify-center rounded-lg border transition text-[9px] cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="System Policy & Instructions (⚙️)">
           ⚙️
@@ -476,7 +482,7 @@
       <div class="flex items-center justify-between gap-2 min-w-0">
         <div class="flex items-center gap-1.5 min-w-0">
           <span class="text-xs font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span class="text-amber-400">✦</span> System Policy</span>
-          <span id="active-policy-badge" class="text-[9px] font-mono font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.2 rounded-full shrink-0">GENERAL</span>
+          <span id="active-policy-badge" class="text-[9px] font-mono font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-full shrink-0">GENERAL</span>
         </div>
         <button id="btn-close-policy" class="text-slate-400 hover:text-white text-xs px-1.5 py-0.5 rounded cursor-pointer transition shrink-0">✕</button>
       </div>
@@ -534,7 +540,7 @@
         </div>
         <div class="text-[11px] font-semibold tracking-tight" style="color: var(--text-main);">AntigravityFlow AI</div>
         <div class="text-[9px] break-words" style="color: var(--text-muted);">
-          Hold <kbd id="empty-state-hotkey-badge" class="px-1 py-0.2 rounded font-mono text-[8px] bg-amber-900/30 border border-amber-400/30 text-amber-300">Win+Ctrl</kbd> to speak or type below
+          Hold <kbd id="empty-state-hotkey-badge" class="px-1 py-0.5 rounded font-mono text-[8px] bg-amber-900/30 border border-amber-400/30 text-amber-300">Win+Ctrl</kbd> to speak or type below
         </div>
       </div>
 
@@ -631,6 +637,8 @@
     const conversationHistory = [];
     let currentScreenshot = null;
     let isProcessing = false;
+    let pendingVoiceQuery = null;
+    let chatGeneration = 0;
     let activeMode = 'general';
     let activeSystemInstruction = '';
     let savedPresets = {};
@@ -778,12 +786,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         this.rate = '+0%';
         this.prefetchAudioSrc = null;
         this.prefetchText = null;
+        this._playSessionId = 0;
 
         this.audioPlayer.addEventListener('ended', () => {
+          if (!this.isPlaying || this.isPaused) return;
           this.playNext();
         });
 
         this.audioPlayer.addEventListener('error', () => {
+          if (!this.isPlaying || !this.audioPlayer.getAttribute('src')) return;
           this.playNext();
         });
       }
@@ -810,12 +821,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           .replace(/```[\s\S]*?```/g, ' ')
           .replace(/`([^`]+)`/g, '$1')
           .replace(/\$\$[\s\S]*?\$\$/g, ' ')
-          .replace(/\$([^\$]+)\$/g, '$1')
+          .replace(/\$(?!\s)(?!\d+(?:,\d{3})*(?:\.\d+)?(?:\s|$))([^\$\n]+?)(?<!\s)\$/g, '$1')
           .replace(/\\\[[\s\S]*?\\\]/g, ' ')
           .replace(/\\\([^\)]*?\\\)/g, ' ')
           .replace(/https?:\/\/\S+/g, ' ')
           .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1')
-          .replace(/^[#>\s*+-]+/gm, ' ')
+          .replace(/^\s*(?:[#>]+\s*|[-*+]\s+)/gm, ' ')
           .replace(/(\*\*|__)(.*?)\1/g, '$2')
           .replace(/(\*|_)(.*?)\1/g, '$2')
           .replace(/<[^>]+>/g, ' ')
@@ -847,6 +858,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           return;
         }
 
+        const sid = ++this._playSessionId;
         this.isPlaying = true;
         this.updatePillUI(true, false);
         const textToSpeak = this.queue.shift();
@@ -865,16 +877,18 @@ Your objective is minimum tokens, maximum signal, and direct execution.
                 rate: normalizeTtsRate(this.rate)
               });
 
+              if (sid !== this._playSessionId || !this.isPlaying) return;
               if (res && res.success) {
                 audioSrc = res.data_url || (res.audio_b64 ? `data:${res.format || 'audio/mp3'};base64,${res.audio_b64}` : '');
               }
             }
           }
 
-          if (audioSrc && this.isPlaying) {
+          if (sid !== this._playSessionId || !this.isPlaying) return;
+          if (audioSrc) {
             // Trigger background prefetch for next chunk (if any) while current audio plays
             if (this.queue.length > 0) {
-              this.prefetchNextChunk(this.queue[0]);
+              this.prefetchNextChunk(this.queue[0], sid);
             }
             this.audioPlayer.src = audioSrc;
             await this.audioPlayer.play();
@@ -884,11 +898,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           console.error('Edge TTS playback error:', e);
         }
 
+        if (sid !== this._playSessionId || !this.isPlaying) return;
         // Advance to next chunk if error or empty
         this.playNext();
       }
 
-      async prefetchNextChunk(nextText) {
+      async prefetchNextChunk(nextText, expectedSid = this._playSessionId) {
         if (!nextText || this.prefetchAudioSrc) return;
         try {
           if (window.api && window.api.synthesizeSpeech) {
@@ -897,6 +912,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
               voice: this.selectedVoice,
               rate: normalizeTtsRate(this.rate)
             });
+            if (expectedSid !== this._playSessionId || !this.isPlaying) return;
             if (res && res.success) {
               this.prefetchAudioSrc = res.data_url || (res.audio_b64 ? `data:${res.format || 'audio/mp3'};base64,${res.audio_b64}` : '');
               this.prefetchText = nextText;
@@ -915,13 +931,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       resume() {
         if (this.isPaused) {
-          this.audioPlayer.play();
           this.isPaused = false;
           this.updatePillUI(true, false);
+          this.audioPlayer.play().catch(() => {});
         }
       }
 
       cancel() {
+        this._playSessionId++;
         this.queue = [];
         this.bufferedText = '';
         this.prefetchAudioSrc = null;
@@ -930,8 +947,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         this.isPaused = false;
         try {
           this.audioPlayer.pause();
-          this.audioPlayer.currentTime = 0;
-          this.audioPlayer.src = '';
+          this.audioPlayer.removeAttribute('src');
+          this.audioPlayer.load();
         } catch (_) {}
         this.updatePillUI(false);
       }
@@ -1058,6 +1075,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       } catch (_) {}
     }
 
+    function sanitizeHtmlBasic(html) {
+      if (!html) return '';
+      return String(html)
+        .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+        .replace(/<(iframe|object|embed)\b[\s\S]*?<\/\1>/gi, '')
+        .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+        .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1=$2#$2');
+    }
+
     function parseMarkdownWithMath(rawText) {
       if (!rawText) return '';
       if (!window.marked) return escapeHtml(rawText).replace(/\n/g, '<br>');
@@ -1073,6 +1099,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
       protectedText = protectedText.replace(/%%AGCODE(\d+)%%/g, (_, idx) => codeTokens[Number(idx)] || '');
       let html = window.marked.parse(protectedText);
+      html = sanitizeHtmlBasic(html);
       html = html.replace(/%%AGMATH(\d+)%%/g, (_, idx) => escapeHtml(mathTokens[Number(idx)] || ''));
       return html;
     }
@@ -1133,7 +1160,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         pre.dataset.enhanced = 'true';
 
         const codeEl = pre.querySelector('code');
-        const rawCode = (codeEl ? codeEl.innerText : pre.innerText).trim();
+        const rawCode = (codeEl ? codeEl.textContent : pre.textContent).trim();
 
         // Extract language from class (e.g. language-python -> python)
         let lang = 'code';
@@ -1192,6 +1219,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         // Run button action
         header.querySelector('.btn-run-code')?.addEventListener('click', async () => {
           const b = header.querySelector('.btn-run-code');
+          if (b.disabled) return;
+          b.disabled = true;
           const origHtml = b.innerHTML;
           b.innerHTML = `<span class="animate-spin">⏳</span> Running...`;
           
@@ -1200,13 +1229,24 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             cleanCmd = cleanCmd.substring(2);
           }
           
-          if (window.api && window.api.executeSystemCommand) {
-            const res = await window.api.executeSystemCommand(cleanCmd);
-            b.innerHTML = res.success ? `<span>✓ Done</span>` : `<span>⚠️ Failed</span>`;
-            setTimeout(() => b.innerHTML = origHtml, 2000);
-            
-            const outputText = res.stdout || res.stderr || '(Finished with no output)';
-            appendAssistantMessage(`\`\`\`powershell\n# Executed: ${cleanCmd}\n${outputText}\n\`\`\`\n*(Execution time: ${res.duration}s • Exit Code: ${res.exit_code})*`);
+          try {
+            if (window.api && window.api.executeSystemCommand) {
+              const res = await window.api.executeSystemCommand(cleanCmd);
+              b.innerHTML = res.success ? `<span>✓ Done</span>` : `<span>⚠️ Failed</span>`;
+              setTimeout(() => { b.innerHTML = origHtml; b.disabled = false; }, 2000);
+              
+              const outputText = res.stdout || res.stderr || '(Finished with no output)';
+              const safeBody = `# Executed: ${cleanCmd}\n${outputText}`;
+              const maxTicks = Math.max(3, ...((safeBody.match(/`+/g) || []).map(t => t.length + 1)));
+              const fence = '`'.repeat(maxTicks);
+              appendAssistantMessage(`${fence}powershell\n${safeBody}\n${fence}\n*(Execution time: ${res.duration}s • Exit Code: ${res.exit_code})*`);
+            } else {
+              b.innerHTML = origHtml;
+              b.disabled = false;
+            }
+          } catch (_) {
+            b.innerHTML = origHtml;
+            b.disabled = false;
           }
         });
       });
@@ -1645,12 +1685,21 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     async function submitQuery(queryText = null, options = {}) {
       ttsQueue.cancel();
       const rawText = (queryText || inputField.value).trim();
-      if (!rawText || isProcessing) return;
+      if (!rawText) return;
+      if (isProcessing) {
+        if (options.isVoice) {
+          pendingVoiceQuery = rawText;
+        }
+        return;
+      }
 
       const isVoice = options.isVoice === true;
+      const myChatGen = chatGeneration;
       isProcessing = true;
-      inputField.value = "";
-      inputField.style.height = "26px";
+      if (!queryText || inputField.value.trim() === rawText) {
+        inputField.value = "";
+        inputField.style.height = "26px";
+      }
 
       let activeScreenshot = currentScreenshot;
       currentScreenshot = null;
@@ -1694,6 +1743,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             enable_web_search: isWebSearchEnabled
           });
 
+          if (myChatGen !== chatGeneration) return;
+
           if (res.success && res.response) {
             conversationHistory.push({ role: 'assistant', content: res.response });
             if (res.thinking) {
@@ -1715,10 +1766,17 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           streamer.error('Assistant API bridge not connected.');
         }
       } catch (err) {
-        streamer.error(err.message);
+        if (myChatGen === chatGeneration) {
+          streamer.error(err.message);
+        }
       } finally {
         isProcessing = false;
         inputField.focus();
+        if (pendingVoiceQuery && myChatGen === chatGeneration) {
+          const nextQ = pendingVoiceQuery;
+          pendingVoiceQuery = null;
+          setTimeout(() => submitQuery(nextQ, { isVoice: true }), 10);
+        }
       }
     }
 
@@ -1896,6 +1954,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       window.addEventListener('mousemove', (e) => {
         if (!resizing) return;
+        if ((e.buttons & 1) === 0) {
+          resizing = false;
+          return;
+        }
         latestW = Math.min(Math.max(startW + (e.screenX - startX), 200), 960);
         latestH = Math.min(Math.max(startH + (e.screenY - startY), 200), 960);
         if (!rafPending) {
@@ -1933,14 +1995,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     });
 
     inputField.addEventListener('keydown', (e) => {
-      if (ttsQueue.isPlaying || ttsQueue.isPaused) {
-        ttsQueue.cancel();
-      }
       if (e.key === 'Enter') {
         if (!e.shiftKey) {
           e.preventDefault();
           submitQuery(null, { isVoice: false });
-          inputField.style.height = '26px';
         } else {
           // Shift+Enter creates a newline; adjust height smoothly
           setTimeout(adjustInputHeight, 10);
@@ -1972,6 +2030,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     });
 
     btnClear.addEventListener('click', () => {
+      chatGeneration++;
+      pendingVoiceQuery = null;
       conversationHistory.length = 0;
       ttsQueue.cancel();
       chatStream.innerHTML = `
@@ -1981,7 +2041,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           </div>
           <div class="text-[11px] font-semibold tracking-tight" style="color: var(--text-main);">AntigravityFlow AI</div>
           <div class="text-[9px] break-words" style="color: var(--text-muted);">
-            Hold <kbd id="empty-state-hotkey-badge" class="px-1 py-0.2 rounded font-mono text-[8px] bg-amber-900/30 border border-amber-400/30 text-amber-300">${escapeHtml(configuredAiHotkey)}</kbd> to speak or type below
+            Hold <kbd id="empty-state-hotkey-badge" class="px-1 py-0.5 rounded font-mono text-[8px] bg-amber-900/30 border border-amber-400/30 text-amber-300">${escapeHtml(configuredAiHotkey)}</kbd> to speak or type below
           </div>
         </div>
       `;
@@ -1998,7 +2058,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     if (window.api && window.api.onAssistantVoiceQuery) {
       window.api.onAssistantVoiceQuery((text) => {
         if (text && text.trim()) {
-          inputField.value = text.trim();
           submitQuery(text.trim(), { isVoice: true });
         }
       });
@@ -2199,18 +2258,20 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           return mid && !recommendedIds.has(mid);
         });
 
-        const grpAdv = document.createElement('optgroup');
-        grpAdv.label = `✨ Advanced Models (${advModels.length})`;
+        if (advModels.length > 0) {
+          const grpAdv = document.createElement('optgroup');
+          grpAdv.label = `✨ Advanced Models (${advModels.length})`;
 
-        advModels.forEach(m => {
-          const opt = document.createElement('option');
-          opt.value = m.modelId || m.key;
-          const thinkBadge = m.supportsThinking ? " [Thinking]" : "";
-          opt.textContent = `${m.label}${thinkBadge}`;
-          grpAdv.appendChild(opt);
-        });
+          advModels.forEach(m => {
+            const opt = document.createElement('option');
+            opt.value = m.modelId || m.key;
+            const thinkBadge = m.supportsThinking ? " [Thinking]" : "";
+            opt.textContent = `${m.label}${thinkBadge}`;
+            grpAdv.appendChild(opt);
+          });
 
-        modelSelect.appendChild(grpAdv);
+          modelSelect.appendChild(grpAdv);
+        }
 
         if (lastLoadedConfig) {
           applyModelSelectionFromConfig(lastLoadedConfig);
@@ -2309,10 +2370,39 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     }
 
+    function updateAssistantUpdateChip(st) {
+      const chip = document.getElementById('asst-update-btn');
+      const txt = document.getElementById('asst-update-text');
+      if (!chip) return;
+      const show = Boolean(st && (st.status === 'available' || st.status === 'downloaded'));
+      chip.classList.toggle('hidden', !show);
+      chip.classList.toggle('flex', show);
+      if (show && st.availableVersion) {
+        if (txt) txt.textContent = st.status === 'downloaded' ? `Install v${st.availableVersion}` : `v${st.availableVersion}`;
+        chip.title = st.status === 'downloaded'
+          ? `AntigravityFlow v${st.availableVersion} Ready to Install — Click to Restart & Update`
+          : `AntigravityFlow v${st.availableVersion} Available — Click to View & Download`;
+      }
+    }
+
+    document.getElementById('asst-update-btn')?.addEventListener('click', () => {
+      window.api?.openUpdateCenter?.();
+    });
+
+    if (window.api && window.api.onUpdateStatus) {
+      window.api.onUpdateStatus((st) => updateAssistantUpdateChip(st));
+    }
+
     (async function initAssistant() {
       const cfg = await loadNormalizedConfig();
       applyAssistantConfig(cfg);
       await loadAvailableModels();
+      if (window.api && window.api.getUpdateState) {
+        try {
+          const st = await window.api.getUpdateState();
+          updateAssistantUpdateChip(st);
+        } catch (_) {}
+      }
     })();
   </script>
 </body>

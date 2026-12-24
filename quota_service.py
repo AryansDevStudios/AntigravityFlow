@@ -26,14 +26,20 @@ def _cached_quota_response():
     cached = db.get_user_profile()
     if not cached:
         return None
+    u_name = cached.get("user_name", "") or cached.get("name", "")
+    u_email = cached.get("user_email", "") or cached.get("email", "")
+    p_name = cached.get("plan_name", "") or cached.get("planName", "")
+    p_badge = cached.get("plan_badge", "") or cached.get("planBadge", "")
+    if not (u_name or u_email or p_name or p_badge):
+        return None
     return {
         "success": True,
         "cached": True,
         "user": {
-            "name": cached.get("user_name", "") or cached.get("name", ""),
-            "email": cached.get("user_email", "") or cached.get("email", ""),
-            "planName": cached.get("plan_name", "") or cached.get("planName", ""),
-            "planBadge": cached.get("plan_badge", "") or cached.get("planBadge", ""),
+            "name": u_name,
+            "email": u_email,
+            "planName": p_name,
+            "planBadge": p_badge,
             "availablePromptCredits": cached.get("availablePromptCredits", 0),
             "availableFlowCredits": cached.get("availableFlowCredits", 0)
         },
@@ -120,42 +126,54 @@ def get_quota_summary() -> dict:
 
     # 1. Retrieve User Quota Summary
     quota_raw = None
+    conn = None
     try:
         conn = http.client.HTTPSConnection('127.0.0.1', port, context=ctx, timeout=3.0)
         frame = llm_refiner.make_grpc_web_frame(b'{}')
         conn.request("POST", "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary", body=frame, headers=headers)
         res = conn.getresponse()
         raw = res.read()
-        conn.close()
         if res.status == 200 and len(raw) >= 5:
             l = int.from_bytes(raw[1:5], "big")
             quota_raw = json.loads(raw[5:5+l].decode("utf-8")).get("response", {})
     except Exception as e:
         print(f"[QuotaService] RetrieveUserQuotaSummary error: {e}", file=sys.stderr)
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     # 2. Retrieve User Status & Plan
     user_status = {}
     plan_name = "Pro"
     user_name = "User"
     user_email = ""
+    conn2 = None
     try:
-        conn = http.client.HTTPSConnection('127.0.0.1', port, context=ctx, timeout=3.0)
+        conn2 = http.client.HTTPSConnection('127.0.0.1', port, context=ctx, timeout=3.0)
         frame = llm_refiner.make_grpc_web_frame(b'{}')
-        conn.request("POST", "/exa.language_server_pb.LanguageServerService/GetUserStatus", body=frame, headers=headers)
-        res = conn.getresponse()
+        conn2.request("POST", "/exa.language_server_pb.LanguageServerService/GetUserStatus", body=frame, headers=headers)
+        res = conn2.getresponse()
         raw = res.read()
-        conn.close()
         if res.status == 200 and len(raw) >= 5:
             l = int.from_bytes(raw[1:5], "big")
-            status_data = json.loads(raw[5:5+l].decode("utf-8")).get("userStatus", {})
+            status_data = json.loads(raw[5:5+l].decode("utf-8")).get("userStatus", {}) or {}
             user_status = status_data
             user_name = status_data.get("name") or user_name
             user_email = status_data.get("email") or ""
-            plan_info = status_data.get("planStatus", {}).get("planInfo", {})
+            plan_info = (status_data.get("planStatus") or {}).get("planInfo") or {}
             raw_plan = plan_info.get("planName") or "Pro"
             plan_name = raw_plan.capitalize()
     except Exception as e:
         print(f"[QuotaService] GetUserStatus error: {e}", file=sys.stderr)
+    finally:
+        if conn2:
+            try:
+                conn2.close()
+            except Exception:
+                pass
 
     if quota_raw is None and not user_status:
         cached_resp = _cached_quota_response()
@@ -197,10 +215,10 @@ def get_quota_summary() -> dict:
         "five_hour_description": ""
     }
 
-    if quota_raw and "groups" in quota_raw:
-        for g in quota_raw["groups"]:
+    if quota_raw and quota_raw.get("groups"):
+        for g in (quota_raw.get("groups") or []):
             d_name = g.get("displayName", "")
-            buckets = g.get("buckets", [])
+            buckets = g.get("buckets") or []
             b_map = {}
             for b in buckets:
                 win = b.get("window", "")
@@ -255,8 +273,8 @@ def get_quota_summary() -> dict:
             "planName": plan_name,
             "planBadge": plan_badge,
             "tierKey": detected_plan_key,
-            "availablePromptCredits": user_status.get("planStatus", {}).get("availablePromptCredits", 0),
-            "availableFlowCredits": user_status.get("planStatus", {}).get("availableFlowCredits", 0)
+            "availablePromptCredits": (user_status.get("planStatus") or {}).get("availablePromptCredits", 0),
+            "availableFlowCredits": (user_status.get("planStatus") or {}).get("availableFlowCredits", 0)
         },
         "gemini": {
             "weeklyPercentRemaining": round(weekly_frac * 100.0, 1),

@@ -16,7 +16,26 @@ def retranscribe(item_id: int):
     """Zero-Loss 1-Click Dashboard Retry (🔄 button) & Background Recovery.
     Uses unified single-shot batch transcription on decrypted audio buffer.
     """
+    # Determine app metadata from past record
+    category = "Other Tasks"
+    app_name = "Desktop"
+    window_title = ""
     rec_path = os.path.join(db.RECORDINGS_DIR, f"{item_id}.enc")
+    try:
+        history = db.get_history()
+        for h in history:
+            if h.get("id") == item_id:
+                category = h.get("category", "Other Tasks")
+                app_name = h.get("app_name", "Desktop")
+                window_title = h.get("window_title", "")
+                if h.get("audio_file"):
+                    candidate = os.path.join(db.DATA_DIR, h["audio_file"])
+                    if os.path.exists(candidate):
+                        rec_path = candidate
+                break
+    except Exception:
+        pass
+
     if not os.path.exists(rec_path):
         raise FileNotFoundError(f"Recording file not found for ID: {item_id}")
 
@@ -32,21 +51,6 @@ def retranscribe(item_id: int):
     if cfg.get("enable_context_cascade", True):
         cascade_id = context_peeker.get_active_cascade_id(port, csrf_token)
 
-    # Determine app metadata from past record
-    category = "Other Tasks"
-    app_name = "Desktop"
-    window_title = ""
-    try:
-        history = db.get_history()
-        for h in history:
-            if h.get("id") == item_id:
-                category = h.get("category", "Other Tasks")
-                app_name = h.get("app_name", "Desktop")
-                window_title = h.get("window_title", "")
-                break
-    except Exception:
-        pass
-
     # Batch transcription
     final_text = batch_transcriber.transcribe_audio_batch(
         pcm_data=pcm_data,
@@ -61,12 +65,14 @@ def retranscribe(item_id: int):
         raise RuntimeError("No transcription received from batch audio decoding.")
 
     final_text = formatter.format_transcript(final_text.strip(), category)
+    final_text = db.expand_macro_text(final_text)
 
     # AI Polish pass if enabled
     if cfg.get("enable_ai_polish", False):
         try:
             preset_mode = cfg.get("ai_preset_mode", "flow")
-            sys_prompt = cfg.get("ai_system_prompt", "") if preset_mode == "custom" else ""
+            saved_flow_presets = cfg.get("ai_flow_presets") if isinstance(cfg.get("ai_flow_presets"), dict) else {}
+            sys_prompt = saved_flow_presets.get(preset_mode) or cfg.get("ai_system_prompt", "")
             polished = llm_refiner.polish_with_gemini(
                 final_text,
                 model=cfg.get("ai_model", "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE"),

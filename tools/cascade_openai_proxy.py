@@ -138,7 +138,7 @@ class AntigravitySessionManager:
     def refresh_credentials(self):
         server_proc = None
         for p in psutil.process_iter(['name', 'cmdline']):
-            if p.info['name'] == 'language_server.exe':
+            if 'language_server' in (p.info.get('name') or '').lower():
                 server_proc = p
                 break
         if not server_proc:
@@ -178,14 +178,16 @@ class AntigravitySessionManager:
             'x-grpc-web': '1'
         }
         conn = http.client.HTTPSConnection('127.0.0.1', self.port, context=ctx, timeout=timeout)
-        conn.request('POST', f'/exa.language_server_pb.LanguageServerService/{method}', body=frame, headers=headers)
-        res = conn.getresponse()
-        raw = res.read()
-        conn.close()
-        if len(raw) >= 5:
-            length = int.from_bytes(raw[1:5], 'big')
-            return json.loads(raw[5:5+length].decode('utf-8'))
-        return {}
+        try:
+            conn.request('POST', f'/exa.language_server_pb.LanguageServerService/{method}', body=frame, headers=headers)
+            res = conn.getresponse()
+            raw = res.read()
+            if len(raw) >= 5:
+                length = int.from_bytes(raw[1:5], 'big')
+                return json.loads(raw[5:5+length].decode('utf-8'))
+            return {}
+        finally:
+            conn.close()
 
     def save_media_artifact(self, mime_type: str, base64_data: str, display_name: str = "uploaded_media.bin") -> str:
         """Uploads media (image or audio file) to Antigravity internal storage and returns local URI."""

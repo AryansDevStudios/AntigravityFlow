@@ -133,6 +133,25 @@
     </div>
   </header>
 
+  <!-- In-App Update Notification Banner (VS Code / Production Style) -->
+  <div id="inapp-update-banner" class="hidden w-full px-4 py-2 bg-[#14151b] border-b border-emerald-500/30 flex items-center justify-between gap-3 text-xs z-40">
+    <div class="flex items-center gap-2.5 min-w-0 flex-1">
+      <span id="banner-upd-icon" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+      <span id="banner-upd-title" class="font-semibold text-white truncate">Update Available</span>
+      <span id="banner-upd-desc" class="text-[11px] text-slate-300 truncate"></span>
+      <div id="banner-upd-progress-track" class="hidden w-28 h-1.5 bg-[#0f131a] rounded-full overflow-hidden border border-[#242c3c] shrink-0">
+        <div id="banner-upd-progress-bar" class="h-full bg-emerald-400 transition-all duration-150" style="width: 0%;"></div>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btn-banner-whats-new" type="button" class="px-2.5 py-1 rounded-lg bg-[#1d2230] hover:bg-[#272e40] border border-[#2f384d] text-slate-200 text-[11px] font-medium transition cursor-pointer">What's New</button>
+      <button id="btn-banner-download" type="button" class="hidden px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition cursor-pointer">Download</button>
+      <button id="btn-banner-install" type="button" class="hidden px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition cursor-pointer">Restart &amp; Install</button>
+      <button id="btn-banner-cancel" type="button" class="hidden px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[11px] font-medium transition cursor-pointer">Cancel</button>
+      <button id="btn-banner-dismiss" type="button" class="p-1 text-slate-400 hover:text-white rounded-md transition cursor-pointer" title="Dismiss Banner">✕</button>
+    </div>
+  </div>
+
   <!-- 2. Main App Body (Sidebar + Content View) -->
   <div class="flex-1 flex overflow-hidden">
     
@@ -193,11 +212,12 @@
 
       <!-- Bottom Settings Group: 5. General Settings -->
       <div class="flex flex-col items-center space-y-2">
-        <button id="nav-general" class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-[#161820] transition cursor-pointer" title="General Preferences &amp; System Controls">
+        <button id="nav-general" class="relative w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-[#161820] transition cursor-pointer" title="General Preferences, Updates &amp; System Controls">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
+          <span id="nav-update-dot" class="hidden absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#101115] animate-pulse"></span>
         </button>
       </div>
     </aside>
@@ -241,7 +261,13 @@
             <button id="btn-quick-assistant" class="flex items-center space-x-1.5 bg-purple-950/40 hover:bg-purple-900/50 border border-purple-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition group cursor-pointer" title="Launch AntigravityFlow AI Assistant">
               <span class="text-purple-400 font-bold text-[11px] group-hover:scale-110 transition-transform">✨</span>
               <span class="text-purple-300 font-semibold font-mono text-[10px] tracking-wide">AI ASSISTANT</span>
-              <kbd id="quick-ai-badge" class="px-1.5 py-0.2 rounded bg-purple-900/60 border border-purple-400/40 font-mono text-[9px] text-purple-200">Win+Ctrl</kbd>
+              <kbd id="quick-ai-badge" class="px-1.5 py-0.5 rounded bg-purple-900/60 border border-purple-400/40 font-mono text-[9px] text-purple-200">Win+Ctrl</kbd>
+            </button>
+
+            <!-- Live Update Status Quick Pill -->
+            <button id="quick-update-badge" type="button" class="hidden items-center space-x-1.5 bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition cursor-pointer" title="Application update available — Click to inspect">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span id="quick-update-text" class="text-emerald-300 font-semibold font-mono text-[10px] tracking-wide">UPDATE</span>
             </button>
 
             <!-- Live Engine Status Badge -->
@@ -1073,7 +1099,7 @@
               <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-purple-500/40 bg-purple-500/10 text-left transition cursor-pointer" data-mode="general" id="card-asst-general">
                 <div class="flex items-center justify-between w-full mb-1">
                   <span class="text-xs font-semibold text-white flex items-center gap-1">🌿 General</span>
-                  <span class="text-[8px] font-bold text-emerald-400 bg-emerald-500/10 px-1 py-0.2 rounded">DEFAULT</span>
+                  <span class="text-[8px] font-bold text-emerald-400 bg-emerald-500/10 px-1 py-0.5 rounded">DEFAULT</span>
                 </div>
                 <p class="text-[10px] text-slate-400 leading-snug">
                   Balanced workflows, LaTeX math/chem, code blocks, and multi-step PowerShell automation.
@@ -1084,7 +1110,7 @@
               <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-mode="developer" id="card-asst-developer">
                 <div class="flex items-center justify-between w-full mb-1">
                   <span class="text-xs font-semibold text-white flex items-center gap-1">⚡ DevOps</span>
-                  <span class="text-[8px] font-medium text-cyan-400 bg-cyan-500/10 px-1 py-0.2 rounded">CODE-FIRST</span>
+                  <span class="text-[8px] font-medium text-cyan-400 bg-cyan-500/10 px-1 py-0.5 rounded">CODE-FIRST</span>
                 </div>
                 <p class="text-[10px] text-slate-400 leading-snug">
                   Terminal &amp; PowerShell mastery, direct system inspection, error diagnostics, and zero filler.
@@ -1095,7 +1121,7 @@
               <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-mode="concise" id="card-asst-concise">
                 <div class="flex items-center justify-between w-full mb-1">
                   <span class="text-xs font-semibold text-white flex items-center gap-1">🎯 Direct</span>
-                  <span class="text-[8px] font-medium text-amber-400 bg-amber-500/10 px-1 py-0.2 rounded">PITHY</span>
+                  <span class="text-[8px] font-medium text-amber-400 bg-amber-500/10 px-1 py-0.5 rounded">PITHY</span>
                 </div>
                 <p class="text-[10px] text-slate-400 leading-snug">
                   Minimum tokens, maximum signal. Executes tools autonomously and returns direct answers.
@@ -1106,7 +1132,7 @@
               <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-mode="custom" id="card-asst-custom">
                 <div class="flex items-center justify-between w-full mb-1">
                   <span class="text-xs font-semibold text-white flex items-center gap-1">🛠️ Custom</span>
-                  <span class="text-[8px] font-medium text-purple-400 bg-purple-500/10 px-1 py-0.2 rounded">CUSTOM</span>
+                  <span class="text-[8px] font-medium text-purple-400 bg-purple-500/10 px-1 py-0.5 rounded">CUSTOM</span>
                 </div>
                 <p class="text-[10px] text-slate-400 leading-snug">
                   Personal rules and tailored instructions for pair-programming and system tasks.
@@ -1527,13 +1553,13 @@
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
               <input id="cfg-start-login" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer">
               <div>
-                <div class="text-slate-200 font-medium">Start on Windows Login</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">Launch silently in tray when Windows boots</div>
+                <div class="text-slate-200 font-medium">Start on Windows Login (Registry)</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Instant launch via Windows HKCU Registry Run entry (clears slow Startup-folder shortcuts)</div>
               </div>
             </label>
           </div>
 
-          <!-- Dictation Focus Audio & Dashboard Memory Mode -->
+          <!-- Dictation Focus Audio, Auto-Paste, Microphone Input & Dashboard Memory Mode -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
               <input id="cfg-auto-mute-media" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
@@ -1552,6 +1578,149 @@
             </label>
           </div>
 
+          <!-- Audio Input Device & Dictation Paste Behavior -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label for="cfg-mic-device" class="text-slate-200 font-medium flex items-center gap-1.5">
+                  <span>🎙️</span> Microphone Input Device
+                </label>
+                <button id="btn-refresh-mics" type="button" class="px-2 py-0.5 bg-[#222530] hover:bg-[#2c303f] border border-[#323646] rounded-md text-[10px] text-slate-300 transition cursor-pointer" title="Scan active Windows microphones">🔄 Refresh</button>
+              </div>
+              <select id="cfg-mic-device" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="">System Default Microphone (Auto)</option>
+              </select>
+              <div class="text-[11px] text-slate-500">Falls back automatically to Windows default if an external headset/mic disconnects.</div>
+            </div>
+
+            <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <input id="cfg-auto-paste" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Auto-Paste Into Active Window</div>
+                <div class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">Immediately types/pastes dictated text into the focused field upon stopping (uncheck to copy cleanly for manual/Quick-Paste <span class="font-mono text-slate-300">Alt+V</span> only).</div>
+              </div>
+            </label>
+          </div>
+
+          <!-- Software Updates & Delivery Card -->
+          <div id="card-software-updates" class="p-4 rounded-xl border border-emerald-500/20 bg-emerald-950/10 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#1f222d]">
+              <div>
+                <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
+                  <span class="text-emerald-400">🚀</span>
+                  <span>Software Updates &amp; Release Delivery</span>
+                  <span id="upd-status-badge" class="text-[9px] font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">UP TO DATE</span>
+                </div>
+                <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
+                  <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v1.5.0</strong></span>
+                  <span id="upd-arch-badge" class="text-[10px] font-mono text-slate-300 bg-[#181a22] border border-[#282c3a] px-1.5 py-0.5 rounded">win32-x64</span>
+                  <span id="upd-last-checked" class="text-slate-500">Not checked yet</span>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 flex-wrap">
+                <button id="btn-check-updates" type="button" class="px-3.5 py-1.5 bg-[#1b1f2a] hover:bg-[#252a38] text-white border border-[#32384b] rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer">
+                  <span id="upd-check-icon">🔄</span>
+                  <span id="upd-check-label">Check for Updates</span>
+                </button>
+                <button id="btn-view-release-notes" type="button" class="hidden px-3 py-1.5 bg-[#181a22] hover:bg-[#232632] text-slate-200 border border-[#2b2e3b] rounded-xl text-xs font-medium transition cursor-pointer">Release Notes</button>
+                <button id="btn-download-update" type="button" class="hidden px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition cursor-pointer">Download Update</button>
+                <button id="btn-cancel-update" type="button" class="hidden px-3 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-medium transition cursor-pointer">Cancel</button>
+                <button id="btn-install-update" type="button" class="hidden px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition cursor-pointer">Restart &amp; Install Update</button>
+                <button id="btn-install-update-wizard" type="button" class="hidden px-3 py-1.5 bg-[#181a22] hover:bg-[#232632] text-slate-300 border border-[#2b2e3b] rounded-xl text-xs font-medium transition cursor-pointer" title="Launch interactive setup wizard">Setup Wizard</button>
+                <button id="btn-unskip-version" type="button" class="hidden px-2.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl text-[11px] font-medium transition cursor-pointer">Clear Skipped Version</button>
+              </div>
+            </div>
+
+            <!-- Live Download Progress Bar -->
+            <div id="upd-progress-wrap" class="hidden space-y-1.5">
+              <div class="flex items-center justify-between text-[11px] font-mono">
+                <span id="upd-progress-text" class="text-emerald-300">Downloading installer...</span>
+                <span id="upd-progress-pct" class="text-white font-bold">0%</span>
+              </div>
+              <div class="w-full h-2 bg-[#101217] rounded-full overflow-hidden border border-[#1f2430]">
+                <div id="upd-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-150" style="width: 0%;"></div>
+              </div>
+            </div>
+
+            <!-- Update Notice / Error Message -->
+            <div id="upd-error-box" class="hidden p-2.5 rounded-xl bg-rose-950/30 border border-rose-500/30 text-[11px] text-rose-300 font-mono"></div>
+
+            <!-- Update Delivery Controls -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label for="cfg-update-channel" class="block text-slate-300 font-semibold mb-1">Update Release Channel</label>
+                <select id="cfg-update-channel" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                  <option value="stable">Stable Releases (Recommended)</option>
+                  <option value="beta">Beta / Pre-release Builds (Early Access)</option>
+                </select>
+              </div>
+              <div>
+                <label for="cfg-update-interval" class="block text-slate-300 font-semibold mb-1">Automatic Check Schedule</label>
+                <select id="cfg-update-interval" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                  <option value="6">Every 6 Hours</option>
+                  <option value="12">Every 12 Hours</option>
+                  <option value="24">Once Daily (Recommended)</option>
+                  <option value="168">Once Weekly</option>
+                  <option value="0">Manual Checks Only</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+                <input id="cfg-auto-check-updates" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+                <div>
+                  <div class="text-slate-200 font-medium">Automatically Check for Updates</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Checks GitHub Releases on startup and schedule</div>
+                </div>
+              </label>
+
+              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+                <input id="cfg-update-notifications" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+                <div>
+                  <div class="text-slate-200 font-medium">Desktop Update Notifications</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Show Windows toast notification when a new update or download is ready</div>
+                </div>
+              </label>
+
+              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+                <input id="cfg-auto-download-updates" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer">
+                <div>
+                  <div class="text-slate-200 font-medium">Download Updates in Background</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Automatically fetch &amp; SHA-256 verify installers once detected</div>
+                </div>
+              </label>
+
+              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+                <input id="cfg-auto-install-on-quit" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer">
+                <div>
+                  <div class="text-slate-200 font-medium">Install Downloaded Updates on Exit</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Applies verified downloaded installers silently when AntigravityFlow quits</div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Backup, Diagnostics & Maintenance Card -->
+          <div class="p-4 rounded-xl border border-[#242733] bg-[#181a22] space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
+                  <span>🧰</span> Backup, Diagnostics &amp; Maintenance
+                </div>
+                <div id="maintenance-status-msg" class="text-[11px] text-slate-400 mt-0.5">Manage persistent data vault, portable config backups, diagnostic logs, and default settings.</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap text-xs">
+              <button id="btn-open-data-folder" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer">📂 Open Data Vault</button>
+              <button id="btn-open-logs" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer">📜 View Daemon Logs</button>
+              <button id="btn-export-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-emerald-300 border border-emerald-500/30 rounded-xl font-medium transition cursor-pointer">⬇️ Export Settings &amp; Vocab</button>
+              <button id="btn-import-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-cyan-300 border border-cyan-500/30 rounded-xl font-medium transition cursor-pointer">⬆️ Import Backup</button>
+              <button id="btn-reset-settings" type="button" class="px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl font-medium transition cursor-pointer">↺ Reset Preferences to Defaults</button>
+            </div>
+          </div>
+
           <!-- About & Project Credits Card -->
           <div class="p-5 rounded-2xl border border-[#262936] bg-[#14151c] space-y-4 shadow-lg">
             <div class="flex items-center justify-between pb-3 border-b border-[#20232f]">
@@ -1562,7 +1731,7 @@
                 <div>
                   <h3 class="text-sm font-bold text-white tracking-tight flex items-center gap-2">
                     AntigravityFlow
-                    <span class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v1.5.0 PRODUCTION</span>
+                    <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v1.5.0 PRODUCTION</span>
                   </h3>
                   <p class="text-[11px] text-slate-400 mt-0.5">Context-Aware Real-Time Dictation &amp; Multimodal AI Copilot for Windows</p>
                 </div>
@@ -1646,6 +1815,47 @@
         </div>
 
       </section></main>
+  </div>
+
+  <!-- Release Notes & Installer Modal -->
+  <div id="update-release-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4">
+    <div class="w-full max-w-2xl bg-[#14151b] border border-[#2a2e3d] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div class="px-5 py-4 border-b border-[#20232c] flex items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-base">🚀</span>
+            <h2 id="modal-upd-title" class="text-sm font-bold text-white">AntigravityFlow Update</h2>
+            <span id="modal-upd-channel" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">STABLE</span>
+          </div>
+          <div id="modal-upd-meta" class="text-[11px] text-slate-400 mt-1 font-mono"></div>
+        </div>
+        <button id="btn-modal-upd-close" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1f222e] transition cursor-pointer">✕</button>
+      </div>
+
+      <div id="modal-upd-body" class="p-5 overflow-y-auto custom-scroll text-xs text-slate-300 leading-relaxed space-y-2 flex-1"></div>
+
+      <div id="modal-upd-progress-wrap" class="hidden px-5 py-2.5 border-t border-[#1f222d] bg-[#101218] space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] font-mono">
+          <span id="modal-upd-progress-text" class="text-emerald-300">Downloading installer...</span>
+          <span id="modal-upd-progress-pct" class="text-white font-bold">0%</span>
+        </div>
+        <div class="w-full h-2 bg-[#0b0d12] rounded-full overflow-hidden border border-[#1f2430]">
+          <div id="modal-upd-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-150" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-[#20232c] bg-[#14151b] flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-2">
+          <button id="btn-modal-upd-skip" type="button" class="px-3 py-1.5 rounded-xl bg-[#181a22] hover:bg-[#232632] border border-[#2b2e3b] text-slate-300 text-xs font-medium transition cursor-pointer">Skip This Version</button>
+          <a id="link-modal-upd-github" href="https://github.com/AryansDevStudios/AntigravityFlow/releases" target="_blank" class="px-3 py-1.5 rounded-xl bg-[#181a22] hover:bg-[#232632] border border-[#2b2e3b] text-slate-300 text-xs font-medium transition cursor-pointer">Open on GitHub</a>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-modal-upd-cancel" type="button" class="hidden px-3.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium transition cursor-pointer">Cancel Download</button>
+          <button id="btn-modal-upd-download" type="button" class="hidden px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer">Download Update</button>
+          <button id="btn-modal-upd-install" type="button" class="hidden px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer">Restart &amp; Install</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Audio Player Instance (In-memory playback) -->
@@ -1991,6 +2201,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         e.preventDefault();
         e.stopPropagation();
 
+        isRecordingKeyShortcut = true;
         // Temporarily pause dictation hotkeys while recording keys in UI
         if (window.api && window.api.setKeyRecordingActive) {
           window.api.setKeyRecordingActive(true);
@@ -2106,6 +2317,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         }
 
         function cleanup() {
+          isRecordingKeyShortcut = false;
           if (commitHandle) clearTimeout(commitHandle);
           if (timeoutHandle) clearTimeout(timeoutHandle);
           window.removeEventListener('keydown', onKeyDown, true);
@@ -2204,14 +2416,24 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setCheck('cfg-sound', cfg.enable_sound !== false);
       setCheck('cfg-auto-mute-media', cfg.auto_mute_media_on_dictate !== false);
       setCheck('cfg-keep-dashboard-memory', cfg.keep_dashboard_in_memory !== false);
+      setCheck('cfg-auto-paste', cfg.auto_paste !== false);
       setCheck('cfg-start-login', cfg.start_on_login !== false);
       setCheck('cfg-cascade-enabled', cfg.enable_context_cascade !== false);
+
+      // Microphone Input & Software Update Controls
+      loadAudioDevicesToUI(cfg.mic_device || '');
+      setVal('cfg-update-channel', cfg.update_channel === 'beta' ? 'beta' : 'stable');
+      setVal('cfg-update-interval', String(cfg.update_check_interval_hours !== undefined ? cfg.update_check_interval_hours : 24));
+      setCheck('cfg-auto-check-updates', cfg.auto_check_updates !== false);
+      setCheck('cfg-update-notifications', cfg.update_notifications !== false);
+      setCheck('cfg-auto-download-updates', cfg.auto_download_updates === true);
+      setCheck('cfg-auto-install-on-quit', cfg.auto_install_on_quit === true);
       
       const aiEnabled = cfg.enable_ai_polish === true;
       setCheck('cfg-ai-enabled', aiEnabled);
 
       const activeModel = cfg.ai_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE';
-      setVal('cfg-ai-model', activeModel);
+      setVal('cfg-ai-model', activeModel === 'MODEL_PLACEHOLDER_M318' ? 'gemini-3.8-flash' : activeModel);
 
       const activeMode = cfg.ai_preset_mode || 'flow';
       setActiveAiMode(activeMode, false);
@@ -2318,14 +2540,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           }
 
           const savedFlowModel = cfg.ai_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE';
-          const flowHasOpt = Array.from(flowModelSelect.options).some(o => o.value === savedFlowModel);
-          if (!flowHasOpt && savedFlowModel) {
+          const flowResolvedOpt = (savedFlowModel === 'MODEL_PLACEHOLDER_M318') ? 'gemini-3.8-flash' : savedFlowModel;
+          const flowHasOpt = Array.from(flowModelSelect.options).some(o => o.value === flowResolvedOpt);
+          if (!flowHasOpt && flowResolvedOpt) {
             const customOpt = document.createElement('option');
-            customOpt.value = savedFlowModel;
-            customOpt.textContent = savedFlowModel;
+            customOpt.value = flowResolvedOpt;
+            customOpt.textContent = flowResolvedOpt;
             flowModelSelect.appendChild(customOpt);
           }
-          flowModelSelect.value = savedFlowModel;
+          flowModelSelect.value = flowResolvedOpt;
         }
 
         if (asstModelSelect) {
@@ -2353,18 +2576,20 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             'MODEL_PLACEHOLDER_M320'
           ]);
           const asstAdv = allModels.filter(m => !asstRecIds.has(m.modelId || m.key));
-          const grpAdv = document.createElement('optgroup');
-          grpAdv.label = `✨ Advanced Models (${asstAdv.length})`;
+          if (asstAdv.length > 0) {
+            const grpAdv = document.createElement('optgroup');
+            grpAdv.label = `✨ Advanced Models (${asstAdv.length})`;
 
-          asstAdv.forEach(m => {
-            const opt = document.createElement('option');
-            opt.value = m.modelId || m.key;
-            const thinkBadge = m.supportsThinking ? " [Thinking]" : "";
-            opt.textContent = `${m.label}${thinkBadge}`;
-            grpAdv.appendChild(opt);
-          });
+            asstAdv.forEach(m => {
+              const opt = document.createElement('option');
+              opt.value = m.modelId || m.key;
+              const thinkBadge = m.supportsThinking ? " [Thinking]" : "";
+              opt.textContent = `${m.label}${thinkBadge}`;
+              grpAdv.appendChild(opt);
+            });
 
-          asstModelSelect.appendChild(grpAdv);
+            asstModelSelect.appendChild(grpAdv);
+          }
 
           const savedModel = cfg.ai_assistant_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH';
           if (['MODEL_PLACEHOLDER_M318', 'MODEL_PLACEHOLDER_M319', 'MODEL_PLACEHOLDER_M320'].includes(savedModel)) {
@@ -2511,7 +2736,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const aiPolishVal = aiPolishEl ? aiPolishEl.checked : (currentConfig.enable_ai_polish === true);
 
       const aiModelEl = document.getElementById('cfg-ai-model');
-      const aiModelVal = (aiModelEl && aiModelEl.value) ? aiModelEl.value : (currentConfig.ai_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE');
+      let aiModelVal = (aiModelEl && aiModelEl.value) ? aiModelEl.value : (currentConfig.ai_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE');
+      if (aiModelVal === 'gemini-3.8-flash') {
+        aiModelVal = 'MODEL_PLACEHOLDER_M318';
+      }
 
       const soundEl = document.getElementById('cfg-sound');
       const soundVal = soundEl ? soundEl.checked : (currentConfig.enable_sound !== false);
@@ -2521,6 +2749,30 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       const keepDashEl = document.getElementById('cfg-keep-dashboard-memory');
       const keepDashVal = keepDashEl ? keepDashEl.checked : (currentConfig.keep_dashboard_in_memory !== false);
+
+      const autoPasteEl = document.getElementById('cfg-auto-paste');
+      const autoPasteVal = autoPasteEl ? autoPasteEl.checked : (currentConfig.auto_paste !== false);
+
+      const micDevEl = document.getElementById('cfg-mic-device');
+      const micDeviceVal = micDevEl ? micDevEl.value : (currentConfig.mic_device || '');
+
+      const updChanEl = document.getElementById('cfg-update-channel');
+      const updChanVal = updChanEl ? updChanEl.value : (currentConfig.update_channel || 'stable');
+
+      const updIntervalEl = document.getElementById('cfg-update-interval');
+      const updIntervalVal = updIntervalEl ? parseInt(updIntervalEl.value, 10) : (currentConfig.update_check_interval_hours !== undefined ? currentConfig.update_check_interval_hours : 24);
+
+      const autoCheckUpdEl = document.getElementById('cfg-auto-check-updates');
+      const autoCheckUpdVal = autoCheckUpdEl ? autoCheckUpdEl.checked : (currentConfig.auto_check_updates !== false);
+
+      const updNotifEl = document.getElementById('cfg-update-notifications');
+      const updNotifVal = updNotifEl ? updNotifEl.checked : (currentConfig.update_notifications !== false);
+
+      const autoDownloadUpdEl = document.getElementById('cfg-auto-download-updates');
+      const autoDownloadUpdVal = autoDownloadUpdEl ? autoDownloadUpdEl.checked : (currentConfig.auto_download_updates === true);
+
+      const autoInstallQuitEl = document.getElementById('cfg-auto-install-on-quit');
+      const autoInstallQuitVal = autoInstallQuitEl ? autoInstallQuitEl.checked : (currentConfig.auto_install_on_quit === true);
 
       const cascadeEl = document.getElementById('cfg-cascade-enabled');
       const cascadeVal = cascadeEl ? cascadeEl.checked : (currentConfig.enable_context_cascade !== false);
@@ -2543,13 +2795,23 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         enable_ai_hotkey: aiHotkeyEnabled,
         ai_hotkey_mode: aiHotkeyMode,
         ai_ptt_hotkey: aiHotkey,
-        ai_toggle_hotkey: aiHotkey,
+        ai_toggle_hotkey: (aiHotkey === 'windows+ctrl' && aiHotkeyMode === 'both' && currentConfig.ai_toggle_hotkey && currentConfig.ai_toggle_hotkey !== 'windows+ctrl')
+          ? currentConfig.ai_toggle_hotkey
+          : aiHotkey,
         ai_hotkey: aiHotkey,
         enable_system_commands: sysCommands,
         enable_screen_vision: screenVision,
         enable_sound: soundVal,
         auto_mute_media_on_dictate: autoMuteVal,
         keep_dashboard_in_memory: keepDashVal,
+        auto_paste: autoPasteVal,
+        mic_device: micDeviceVal,
+        update_channel: updChanVal,
+        update_check_interval_hours: Number.isFinite(updIntervalVal) ? updIntervalVal : 24,
+        auto_check_updates: autoCheckUpdVal,
+        update_notifications: updNotifVal,
+        auto_download_updates: autoDownloadUpdVal,
+        auto_install_on_quit: autoInstallQuitVal,
         start_on_login: startLoginVal,
         enable_context_cascade: cascadeVal,
         enable_ai_polish: aiPolishVal,
@@ -2724,7 +2986,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     // Instant real-time auto-save listeners on all settings toggles
-    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-screen-native-res', 'cfg-enable-system-commands', 'cfg-enable-screen-vision'].forEach(id => {
+    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-mic-device', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-screen-native-res', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('change', () => saveAllConfig());
     });
@@ -2887,8 +3149,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
               <span class="text-slate-500 font-bold text-xs">→</span>
               <span class="font-semibold text-emerald-400 text-xs truncate max-w-[170px]">${escapeHtml(target)}</span>
             </div>
-            <button onclick="deleteVocabRule('${escapeHtml(spoken).replace(/'/g, "\\'")}')" 
-              class="text-slate-500 hover:text-rose-400 p-1 rounded hover:bg-rose-500/10 transition opacity-60 group-hover:opacity-100" title="Delete mapping">
+            <button data-spoken="${escapeHtml(spoken)}"
+              class="btn-del-vocab text-slate-500 hover:text-rose-400 p-1 rounded hover:bg-rose-500/10 transition opacity-60 group-hover:opacity-100 cursor-pointer" title="Delete mapping">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
               </svg>
@@ -2896,6 +3158,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           </div>
         `;
       }).join('');
+
+      listEl.querySelectorAll('.btn-del-vocab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          deleteVocabRule(btn.dataset.spoken);
+        });
+      });
     }
 
     window.deleteVocabRule = async function(spoken) {
@@ -3082,7 +3350,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             <div class="min-w-[180px] space-y-1">
               <div class="flex items-center gap-1.5">
                 <span class="font-bold text-amber-300 font-mono">${escapeHtml(m.trigger_keyword)}</span>
-                <span class="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400">${escapeHtml(m.category || 'General')}</span>
+                <span class="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400">${escapeHtml(m.category || 'General')}</span>
               </div>
               <div class="text-[10px] text-slate-400">${escapeHtml(m.description || 'Speech macro')}</div>
             </div>
@@ -3220,12 +3488,28 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           allHistory = [];
           renderFilteredDictations();
           updateTopStats([]);
+          renderInsightsMetrics();
           loadData();
         }
       });
     }
 
     let hasInitialRender = false;
+    let hasLoadedInitialConfig = false;
+    let lastConfigJson = '';
+    let isRecordingKeyShortcut = false;
+
+    function isUserEditingFormField() {
+      const ae = document.activeElement;
+      if (!ae) return false;
+      const tag = ae.tagName ? ae.tagName.toUpperCase() : '';
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    }
+
+    function computeHistorySignature(items) {
+      if (!Array.isArray(items) || items.length === 0) return '0';
+      return items.map(i => `${i.id}:${i.text}`).join('|');
+    }
 
     // Load Data with Instant Cache (< 1ms)
     async function loadData() {
@@ -3255,16 +3539,22 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         } catch (_) {}
       }
 
-      // 2. Load Config (< 1ms)
+      // 2. Load Config (< 1ms) - skip overwriting UI if user is actively editing/recording hotkeys and config unchanged
       if (window.api && window.api.getConfig) {
         try {
           const cfgRes = await window.api.getConfig();
           if (cfgRes && cfgRes.success && cfgRes.data) {
+            const cfgJson = JSON.stringify(cfgRes.data);
+            const configChanged = (cfgJson !== lastConfigJson);
             currentConfig = cfgRes.data;
-            try {
-              populateConfigUI(currentConfig);
-            } catch (popErr) {
-              console.error('Error populating config UI:', popErr);
+            if (!hasLoadedInitialConfig || (configChanged && !isRecordingKeyShortcut && !isUserEditingFormField())) {
+              hasLoadedInitialConfig = true;
+              lastConfigJson = cfgJson;
+              try {
+                populateConfigUI(currentConfig);
+              } catch (popErr) {
+                console.error('Error populating config UI:', popErr);
+              }
             }
             const customName = (currentConfig.user_name && currentConfig.user_name.trim() !== 'Copy') ? currentConfig.user_name.trim() : '';
             const greetingEl = document.getElementById('user-greeting');
@@ -3282,25 +3572,27 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           const histRes = await window.api.getHistory();
         if (histRes && histRes.success) {
           const newHist = histRes.data || [];
-          const prevCount = allHistory.length;
-          const prevFirstId = prevCount > 0 ? allHistory[0].id : null;
-          const prevFirstText = prevCount > 0 ? allHistory[0].text : null;
-          const newCount = newHist.length;
-          const newFirstId = newCount > 0 ? newHist[0].id : null;
-          const newFirstText = newCount > 0 ? newHist[0].text : null;
+          const prevSig = computeHistorySignature(allHistory);
+          const newSig = computeHistorySignature(newHist);
           
           allHistory = newHist;
           // Always render on initial load, or whenever data changes
-          if (!hasInitialRender || prevCount !== newCount || prevFirstId !== newFirstId || prevFirstText !== newFirstText) {
+          if (!hasInitialRender || prevSig !== newSig) {
             hasInitialRender = true;
             renderFilteredDictations();
             updateTopStats(allHistory);
+            if (activeViewName === 'insights') {
+              renderInsightsMetrics();
+            }
           }
         } else {
           if (!hasInitialRender) {
             hasInitialRender = true;
             renderFilteredDictations();
             updateTopStats([]);
+            if (activeViewName === 'insights') {
+              renderInsightsMetrics();
+            }
           }
         }
       } catch (histErr) {
@@ -3436,7 +3728,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             <!-- Left: Time, Lane & App Badge -->
             <div class="w-24 shrink-0 pt-0.5 flex flex-col space-y-1 select-none">
               <span class="text-xs text-slate-400 font-mono font-medium">${escapeHtml(timeDisplay)}</span>
-              ${isAiLane ? `<span class="text-[9px] text-purple-300 font-mono font-semibold w-fit bg-purple-500/15 px-1.5 py-0.2 rounded border border-purple-500/30">✦ AI</span>` : ''}
+              ${isAiLane ? `<span class="text-[9px] text-purple-300 font-mono font-semibold w-fit bg-purple-500/15 px-1.5 py-0.5 rounded border border-purple-500/30">✦ AI</span>` : ''}
               ${appLabel ? `<span class="text-[10px] text-slate-500 font-mono truncate max-w-[88px] bg-[#181a24] px-1.5 py-0.5 rounded border border-[#242735]" title="${escapeHtml(item.app_name)}">${escapeHtml(appLabel)}</span>` : ''}
             </div>
 
@@ -3530,13 +3822,20 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       currentPlayingId = id;
       audioPlayer.src = res.audioUrl;
-      audioPlayer.play();
       renderFilteredDictations();
 
       audioPlayer.onended = () => {
         currentPlayingId = null;
         renderFilteredDictations();
       };
+      audioPlayer.onerror = () => {
+        currentPlayingId = null;
+        renderFilteredDictations();
+      };
+      audioPlayer.play().catch(() => {
+        currentPlayingId = null;
+        renderFilteredDictations();
+      });
     }
 
     // Copy Text to Clipboard
@@ -3995,7 +4294,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       window.api.onConfigUpdated((cfg) => {
         if (!cfg || typeof cfg !== 'object') return;
         currentConfig = cfg;
-        try { populateConfigUI(currentConfig); } catch (_) {}
+        lastConfigJson = JSON.stringify(cfg);
+        hasLoadedInitialConfig = true;
+        if (!isRecordingKeyShortcut && !isUserEditingFormField()) {
+          try { populateConfigUI(currentConfig); } catch (_) {}
+        }
         updateHeaderBadges(currentConfig);
       });
     }
@@ -4008,7 +4311,462 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
     }, 20000);
 
+    // ---------------------------------------------------------------
+    // Microphone Input Discovery, Software Updates & Maintenance
+    // ---------------------------------------------------------------
+    let latestUpdateState = null;
+    let dismissedUpdateBannerVersion = null;
+    let lastLoadedMicsTime = 0;
+
+    async function loadAudioDevicesToUI(selectedMic = '', forceRefresh = false) {
+      const sel = document.getElementById('cfg-mic-device');
+      if (!sel || !window.api || !window.api.getAudioInputDevices) return;
+      const now = Date.now();
+      if (!forceRefresh && sel.options.length > 1 && now - lastLoadedMicsTime < 15000) {
+        if (selectedMic && Array.from(sel.options).some(o => o.value === selectedMic)) {
+          sel.value = selectedMic;
+        }
+        return;
+      }
+      try {
+        const res = await window.api.getAudioInputDevices();
+        if (res && res.success && Array.isArray(res.devices)) {
+          lastLoadedMicsTime = now;
+          const curVal = selectedMic || sel.value || '';
+          sel.innerHTML = '';
+          const defOpt = document.createElement('option');
+          defOpt.value = '';
+          defOpt.textContent = 'System Default Microphone (Auto)';
+          sel.appendChild(defOpt);
+          res.devices.forEach((d) => {
+            if (!d || !d.name) return;
+            const opt = document.createElement('option');
+            opt.value = d.name;
+            opt.textContent = `${d.name}${d.is_default ? ' (Windows Default)' : ''}`;
+            sel.appendChild(opt);
+          });
+          if (curVal && !Array.from(sel.options).some(o => o.value === curVal)) {
+            const offlineOpt = document.createElement('option');
+            offlineOpt.value = curVal;
+            offlineOpt.textContent = `${curVal} (Saved / Currently Disconnected)`;
+            sel.appendChild(offlineOpt);
+          }
+          sel.value = curVal;
+        }
+      } catch (_) {}
+    }
+
+    const btnRefreshMics = document.getElementById('btn-refresh-mics');
+    if (btnRefreshMics) {
+      btnRefreshMics.addEventListener('click', async () => {
+        btnRefreshMics.disabled = true;
+        await loadAudioDevicesToUI(document.getElementById('cfg-mic-device')?.value || '', true);
+        btnRefreshMics.disabled = false;
+      });
+    }
+
+    function formatBytesMb(bytes) {
+      if (!bytes || bytes <= 0) return '0 MB';
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function formatReleaseNotesHtml(markdownText) {
+      const safe = escapeHtml(String(markdownText || 'No release notes provided for this version.').trim());
+      return safe
+        .split(/\r?\n/)
+        .map((line) => {
+          const t = line.trim();
+          if (!t) return '<div class="h-2"></div>';
+          if (t.startsWith('### ')) return `<h4 class="text-xs font-bold text-emerald-300 mt-2 mb-1">${t.slice(4)}</h4>`;
+          if (t.startsWith('## ')) return `<h3 class="text-sm font-bold text-white mt-2 mb-1">${t.slice(3)}</h3>`;
+          if (t.startsWith('# ')) return `<h2 class="text-base font-bold text-white mt-2 mb-1">${t.slice(2)}</h2>`;
+          let formatted = t
+            .replace(/\*\*(.+?)\*\*/g, '<strong class="text-white font-semibold">$1</strong>')
+            .replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-[#1d202b] text-amber-300 font-mono text-[11px]">$1</code>');
+          if (t.startsWith('- ') || t.startsWith('* ')) {
+            return `<div class="flex items-start gap-2 pl-1"><span class="text-emerald-400">•</span><span>${formatted.slice(2)}</span></div>`;
+          }
+          return `<p>${formatted}</p>`;
+        })
+        .join('');
+    }
+
+    function openUpdateReleaseModal() {
+      const modal = document.getElementById('update-release-modal');
+      if (!modal || !latestUpdateState) return;
+      renderUpdateModal(latestUpdateState);
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeUpdateReleaseModal() {
+      const modal = document.getElementById('update-release-modal');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function renderUpdateModal(st) {
+      if (!st) return;
+      const titleEl = document.getElementById('modal-upd-title');
+      const chanEl = document.getElementById('modal-upd-channel');
+      const metaEl = document.getElementById('modal-upd-meta');
+      const bodyEl = document.getElementById('modal-upd-body');
+      const progWrap = document.getElementById('modal-upd-progress-wrap');
+      const progText = document.getElementById('modal-upd-progress-text');
+      const progPct = document.getElementById('modal-upd-progress-pct');
+      const progBar = document.getElementById('modal-upd-progress-bar');
+      const ghLink = document.getElementById('link-modal-upd-github');
+      const btnSkip = document.getElementById('btn-modal-upd-skip');
+      const btnDl = document.getElementById('btn-modal-upd-download');
+      const btnCancel = document.getElementById('btn-modal-upd-cancel');
+      const btnInstall = document.getElementById('btn-modal-upd-install');
+
+      const verLabel = st.availableVersion ? `v${st.availableVersion}` : `v${st.currentVersion}`;
+      if (titleEl) titleEl.textContent = st.releaseName || `AntigravityFlow ${verLabel}`;
+      if (chanEl) chanEl.textContent = st.prerelease ? 'PRE-RELEASE' : 'STABLE';
+      if (metaEl) {
+        const parts = [`Current: v${st.currentVersion}`];
+        if (st.availableVersion) parts.push(`Target: v${st.availableVersion}`);
+        if (st.assetName) parts.push(`${st.assetName}${st.assetSize ? ` (${formatBytesMb(st.assetSize)})` : ''}`);
+        if (st.verifiedSha256) parts.push(`SHA-256 Verified`);
+        metaEl.textContent = parts.join(' • ');
+      }
+      if (bodyEl) bodyEl.innerHTML = formatReleaseNotesHtml(st.releaseNotes);
+      if (ghLink && st.releaseUrl) ghLink.href = st.releaseUrl;
+
+      const isDl = st.status === 'downloading';
+      const isReady = st.status === 'downloaded';
+      const isAvail = st.status === 'available' && Boolean(st.assetUrl);
+
+      if (progWrap) {
+        progWrap.classList.toggle('hidden', !isDl);
+        if (isDl && st.progress) {
+          const pct = st.progress.percent || 0;
+          if (progPct) progPct.textContent = `${pct}%`;
+          if (progBar) progBar.style.width = `${pct}%`;
+          if (progText) {
+            const speed = st.progress.bytesPerSecond ? ` • ${formatBytesMb(st.progress.bytesPerSecond)}/s` : '';
+            progText.textContent = `Downloading ${formatBytesMb(st.progress.transferred)} / ${formatBytesMb(st.progress.total)}${speed}`;
+          }
+        }
+      }
+      if (btnSkip) btnSkip.classList.toggle('hidden', !(st.availableVersion && (isAvail || isReady)));
+      if (btnDl) btnDl.classList.toggle('hidden', !isAvail);
+      if (btnCancel) btnCancel.classList.toggle('hidden', !isDl);
+      if (btnInstall) btnInstall.classList.toggle('hidden', !isReady);
+    }
+
+    function applyUpdateStateToUI(st) {
+      if (!st || typeof st !== 'object') return;
+      latestUpdateState = st;
+
+      const isAvail = st.status === 'available';
+      const isDl = st.status === 'downloading';
+      const isReady = st.status === 'downloaded';
+      const isCheck = st.status === 'checking';
+      const isErr = st.status === 'error';
+      const isUpToDate = st.status === 'up-to-date';
+      const hasActionableUpdate = isAvail || isDl || isReady;
+
+      // 1. Settings Card Elements
+      const verEl = document.getElementById('upd-current-version');
+      const archEl = document.getElementById('upd-arch-badge');
+      const statusBadge = document.getElementById('upd-status-badge');
+      const lastCheckedEl = document.getElementById('upd-last-checked');
+      const checkBtn = document.getElementById('btn-check-updates');
+      const checkIcon = document.getElementById('upd-check-icon');
+      const checkLabel = document.getElementById('upd-check-label');
+      const btnNotes = document.getElementById('btn-view-release-notes');
+      const btnDl = document.getElementById('btn-download-update');
+      const btnCancel = document.getElementById('btn-cancel-update');
+      const btnInstall = document.getElementById('btn-install-update');
+      const btnWizard = document.getElementById('btn-install-update-wizard');
+      const btnUnskip = document.getElementById('btn-unskip-version');
+      const progWrap = document.getElementById('upd-progress-wrap');
+      const progText = document.getElementById('upd-progress-text');
+      const progPct = document.getElementById('upd-progress-pct');
+      const progBar = document.getElementById('upd-progress-bar');
+      const errBox = document.getElementById('upd-error-box');
+
+      if (verEl && st.currentVersion) verEl.textContent = `v${st.currentVersion}`;
+      if (archEl) archEl.textContent = `${st.platform || 'win32'}-${st.arch || 'x64'} • ${st.isPackaged ? 'Installed Build' : 'Source Dev Mode'}`;
+      if (lastCheckedEl && st.lastCheckedAt) {
+        try {
+          lastCheckedEl.textContent = `Last checked: ${new Date(st.lastCheckedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+        } catch (_) {}
+      }
+
+      if (statusBadge) {
+        if (isCheck) {
+          statusBadge.textContent = 'CHECKING...';
+          statusBadge.className = 'text-[9px] font-mono text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-full';
+        } else if (isReady) {
+          statusBadge.textContent = `READY: v${st.availableVersion}`;
+          statusBadge.className = 'text-[9px] font-mono text-emerald-300 bg-emerald-500/20 border border-emerald-500/40 px-2 py-0.5 rounded-full';
+        } else if (isDl) {
+          statusBadge.textContent = `DOWNLOADING ${st.progress ? st.progress.percent : 0}%`;
+          statusBadge.className = 'text-[9px] font-mono text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 rounded-full';
+        } else if (isAvail) {
+          statusBadge.textContent = `v${st.availableVersion} AVAILABLE`;
+          statusBadge.className = 'text-[9px] font-mono text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-full';
+        } else if (isErr) {
+          statusBadge.textContent = 'CHECK ERROR';
+          statusBadge.className = 'text-[9px] font-mono text-rose-300 bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 rounded-full';
+        } else if (isUpToDate) {
+          statusBadge.textContent = 'UP TO DATE';
+          statusBadge.className = 'text-[9px] font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full';
+        } else {
+          statusBadge.textContent = 'IDLE';
+          statusBadge.className = 'text-[9px] font-mono text-slate-300 bg-slate-500/15 border border-slate-500/30 px-2 py-0.5 rounded-full';
+        }
+      }
+
+      if (checkBtn) checkBtn.disabled = isCheck || isDl;
+      if (checkIcon) checkIcon.classList.toggle('animate-spin', isCheck);
+      if (checkLabel) checkLabel.textContent = isCheck ? 'Checking...' : 'Check for Updates';
+      if (btnNotes) btnNotes.classList.toggle('hidden', !st.releaseNotes && !st.availableVersion);
+      if (btnDl) btnDl.classList.toggle('hidden', !(isAvail && st.assetUrl));
+      if (btnCancel) btnCancel.classList.toggle('hidden', !isDl);
+      if (btnInstall) btnInstall.classList.toggle('hidden', !isReady);
+      if (btnWizard) btnWizard.classList.toggle('hidden', !(isReady && st.isPackaged));
+      if (btnUnskip) {
+        const hasSkip = Boolean(st.skippedVersion);
+        btnUnskip.classList.toggle('hidden', !hasSkip);
+        if (hasSkip) btnUnskip.textContent = `Clear Skip (v${st.skippedVersion})`;
+      }
+
+      if (progWrap) {
+        progWrap.classList.toggle('hidden', !isDl);
+        if (isDl && st.progress) {
+          const pct = st.progress.percent || 0;
+          if (progPct) progPct.textContent = `${pct}%`;
+          if (progBar) progBar.style.width = `${pct}%`;
+          if (progText) {
+            const spd = st.progress.bytesPerSecond ? ` • ${formatBytesMb(st.progress.bytesPerSecond)}/s` : '';
+            progText.textContent = `Downloading ${st.assetName || 'installer'} (${formatBytesMb(st.progress.transferred)} / ${formatBytesMb(st.progress.total)})${spd}`;
+          }
+        }
+      }
+
+      if (errBox) {
+        if (st.error) {
+          errBox.textContent = st.error;
+          errBox.classList.remove('hidden');
+        } else {
+          errBox.classList.add('hidden');
+        }
+      }
+
+      // 2. Sidebar & Header Update Indicators
+      const navDot = document.getElementById('nav-update-dot');
+      if (navDot) navDot.classList.toggle('hidden', !hasActionableUpdate);
+
+      const quickUpdBadge = document.getElementById('quick-update-badge');
+      const quickUpdText = document.getElementById('quick-update-text');
+      if (quickUpdBadge) {
+        quickUpdBadge.classList.toggle('hidden', !hasActionableUpdate);
+        quickUpdBadge.classList.toggle('flex', hasActionableUpdate);
+        if (quickUpdText) {
+          quickUpdText.textContent = isReady
+            ? `INSTALL v${st.availableVersion}`
+            : (isDl ? `DOWNLOADING ${st.progress ? st.progress.percent : 0}%` : `UPDATE v${st.availableVersion}`);
+        }
+      }
+
+      // 3. Global Top In-App Banner
+      const banner = document.getElementById('inapp-update-banner');
+      const bTitle = document.getElementById('banner-upd-title');
+      const bDesc = document.getElementById('banner-upd-desc');
+      const bTrack = document.getElementById('banner-upd-progress-track');
+      const bBar = document.getElementById('banner-upd-progress-bar');
+      const bDl = document.getElementById('btn-banner-download');
+      const bInst = document.getElementById('btn-banner-install');
+      const bCancel = document.getElementById('btn-banner-cancel');
+      const suppressed = Boolean(
+        !isDl && !isReady && dismissedUpdateBannerVersion && dismissedUpdateBannerVersion === st.availableVersion
+      );
+
+      if (banner) {
+        const showBanner = hasActionableUpdate && !suppressed;
+        banner.classList.toggle('hidden', !showBanner);
+        if (showBanner) {
+          if (isReady) {
+            if (bTitle) bTitle.textContent = `AntigravityFlow v${st.availableVersion} is ready to install`;
+            if (bDesc) bDesc.textContent = `Verified${st.verifiedSha256 ? ' (SHA-256)' : ''} • Restarts seamlessly without losing your settings or vault.`;
+          } else if (isDl) {
+            const pct = st.progress ? st.progress.percent : 0;
+            if (bTitle) bTitle.textContent = `Downloading AntigravityFlow v${st.availableVersion} (${pct}%)`;
+            if (bDesc) bDesc.textContent = st.progress ? `${formatBytesMb(st.progress.transferred)} / ${formatBytesMb(st.progress.total)}` : '';
+          } else {
+            if (bTitle) bTitle.textContent = `AntigravityFlow v${st.availableVersion} is available`;
+            if (bDesc) bDesc.textContent = st.assetName ? `${st.assetName}${st.assetSize ? ` (${formatBytesMb(st.assetSize)})` : ''}` : 'View release notes to upgrade.';
+          }
+          if (bTrack) bTrack.classList.toggle('hidden', !isDl);
+          if (bBar && st.progress) bBar.style.width = `${st.progress.percent || 0}%`;
+          if (bDl) bDl.classList.toggle('hidden', !(isAvail && st.assetUrl));
+          if (bInst) bInst.classList.toggle('hidden', !isReady);
+          if (bCancel) bCancel.classList.toggle('hidden', !isDl);
+        }
+      }
+
+      const modal = document.getElementById('update-release-modal');
+      if (modal && !modal.classList.contains('hidden')) {
+        renderUpdateModal(st);
+      }
+    }
+
+    async function initAppVersionAndUpdater() {
+      if (window.api && window.api.getAppVersion) {
+        try {
+          const info = await window.api.getAppVersion();
+          if (info && info.version) {
+            const aboutBadge = document.getElementById('about-app-version');
+            if (aboutBadge) {
+              aboutBadge.textContent = `v${info.version} ${info.isPackaged ? 'PRODUCTION' : 'DEV'} (${info.arch || 'x64'})`;
+            }
+            const curEl = document.getElementById('upd-current-version');
+            if (curEl) curEl.textContent = `v${info.version}`;
+          }
+        } catch (_) {}
+      }
+      if (window.api && window.api.getUpdateState) {
+        try {
+          const st = await window.api.getUpdateState();
+          applyUpdateStateToUI(st);
+        } catch (_) {}
+      }
+    }
+
+    if (window.api && window.api.onUpdateStatus) {
+      window.api.onUpdateStatus((st) => applyUpdateStateToUI(st));
+    }
+    if (window.api && window.api.onOpenUpdateView) {
+      window.api.onOpenUpdateView((st) => {
+        if (st) applyUpdateStateToUI(st);
+        switchView('general');
+        setTimeout(() => {
+          document.getElementById('card-software-updates')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (latestUpdateState && latestUpdateState.availableVersion) {
+            openUpdateReleaseModal();
+          }
+        }, 120);
+      });
+    }
+
+    document.getElementById('quick-update-badge')?.addEventListener('click', () => openUpdateReleaseModal());
+    document.getElementById('btn-banner-whats-new')?.addEventListener('click', () => openUpdateReleaseModal());
+    document.getElementById('btn-view-release-notes')?.addEventListener('click', () => openUpdateReleaseModal());
+    document.getElementById('btn-modal-upd-close')?.addEventListener('click', () => closeUpdateReleaseModal());
+    document.getElementById('btn-banner-dismiss')?.addEventListener('click', () => {
+      dismissedUpdateBannerVersion = latestUpdateState ? latestUpdateState.availableVersion : 'dismissed';
+      document.getElementById('inapp-update-banner')?.classList.add('hidden');
+    });
+
+    const triggerCheckUpdates = async () => {
+      dismissedUpdateBannerVersion = null;
+      if (window.api && window.api.checkForUpdates) {
+        const res = await window.api.checkForUpdates();
+        applyUpdateStateToUI(res);
+      }
+    };
+    const triggerDownloadUpdate = async () => {
+      if (window.api && window.api.downloadUpdate) {
+        const res = await window.api.downloadUpdate();
+        applyUpdateStateToUI(res);
+      }
+    };
+    const triggerCancelUpdate = async () => {
+      if (window.api && window.api.cancelUpdateDownload) {
+        const res = await window.api.cancelUpdateDownload();
+        applyUpdateStateToUI(res);
+      }
+    };
+    const triggerInstallUpdate = async (interactive = false) => {
+      if (window.api && window.api.installUpdate) {
+        const res = await window.api.installUpdate({ interactive });
+        if (res && !res.success && res.error) {
+          alert(`Update installation error: ${res.error}`);
+        } else if (res && res.message) {
+          const msg = document.getElementById('upd-error-box');
+          if (msg) {
+            msg.textContent = res.message;
+            msg.classList.remove('hidden');
+          }
+        }
+      }
+    };
+
+    document.getElementById('btn-check-updates')?.addEventListener('click', triggerCheckUpdates);
+    document.getElementById('btn-download-update')?.addEventListener('click', triggerDownloadUpdate);
+    document.getElementById('btn-banner-download')?.addEventListener('click', triggerDownloadUpdate);
+    document.getElementById('btn-modal-upd-download')?.addEventListener('click', triggerDownloadUpdate);
+    document.getElementById('btn-cancel-update')?.addEventListener('click', triggerCancelUpdate);
+    document.getElementById('btn-banner-cancel')?.addEventListener('click', triggerCancelUpdate);
+    document.getElementById('btn-modal-upd-cancel')?.addEventListener('click', triggerCancelUpdate);
+    document.getElementById('btn-install-update')?.addEventListener('click', () => triggerInstallUpdate(false));
+    document.getElementById('btn-banner-install')?.addEventListener('click', () => triggerInstallUpdate(false));
+    document.getElementById('btn-modal-upd-install')?.addEventListener('click', () => triggerInstallUpdate(false));
+    document.getElementById('btn-install-update-wizard')?.addEventListener('click', () => triggerInstallUpdate(true));
+    document.getElementById('btn-modal-upd-skip')?.addEventListener('click', async () => {
+      if (window.api && window.api.skipUpdateVersion && latestUpdateState?.availableVersion) {
+        const st = await window.api.skipUpdateVersion(latestUpdateState.availableVersion);
+        applyUpdateStateToUI(st);
+        closeUpdateReleaseModal();
+      }
+    });
+    document.getElementById('btn-unskip-version')?.addEventListener('click', async () => {
+      if (window.api && window.api.skipUpdateVersion) {
+        await window.api.skipUpdateVersion('');
+        triggerCheckUpdates();
+      }
+    });
+
+    function showMaintenanceMessage(msg, isError = false) {
+      const el = document.getElementById('maintenance-status-msg');
+      if (!el) return;
+      el.textContent = msg;
+      el.className = isError ? 'text-[11px] text-rose-400 mt-0.5' : 'text-[11px] text-emerald-400 mt-0.5';
+    }
+
+    document.getElementById('btn-open-data-folder')?.addEventListener('click', () => window.api?.openDataFolder());
+    document.getElementById('btn-open-logs')?.addEventListener('click', () => window.api?.openLogsFolder());
+    document.getElementById('btn-export-backup')?.addEventListener('click', async () => {
+      const res = await window.api?.exportSettingsBundle();
+      if (res && res.success) {
+        showMaintenanceMessage(`Backup exported cleanly to ${res.filePath}`);
+      } else if (res && !res.canceled) {
+        showMaintenanceMessage(`Backup export failed: ${res.error}`, true);
+      }
+    });
+    document.getElementById('btn-import-backup')?.addEventListener('click', async () => {
+      const res = await window.api?.importSettingsBundle();
+      if (res && res.success) {
+        showMaintenanceMessage('Backup imported successfully! Settings, vocabulary & macros updated.');
+        loadData();
+        loadVocabulary();
+      } else if (res && !res.canceled) {
+        showMaintenanceMessage(`Import failed: ${res.error}`, true);
+      }
+    });
+    document.getElementById('btn-reset-settings')?.addEventListener('click', async () => {
+      if (!confirm('Reset all hotkeys, update preferences, and general settings back to factory defaults? (Your dictation history & recordings are kept safely.)')) {
+        return;
+      }
+      const res = await window.api?.resetDefaultSettings();
+      if (res && res.success && res.data) {
+        currentConfig = res.data;
+        lastConfigJson = JSON.stringify(res.data);
+        populateConfigUI(res.data);
+        updateHeaderBadges(res.data);
+        showMaintenanceMessage('Preferences restored to factory defaults.');
+      } else {
+        showMaintenanceMessage(`Failed to reset settings: ${res?.error || 'Unknown error'}`, true);
+      }
+    });
+
     // Initialize
+    initAppVersionAndUpdater();
     loadData();
   </script>
 </body>

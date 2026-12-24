@@ -73,11 +73,11 @@ jobs:
 
       - name: Verify Daemon Executable
         run: |
-          if (!(Test-Path "dist/AntigravityFlowDaemon.exe")) {
-            Write-Error "Daemon executable was not produced at dist/AntigravityFlowDaemon.exe"
+          if (!(Test-Path "dist/AntigravityFlowDaemon/AntigravityFlowDaemon.exe")) {
+            Write-Error "Daemon executable was not produced at dist/AntigravityFlowDaemon/AntigravityFlowDaemon.exe"
             exit 1
           }
-          Get-Item "dist/AntigravityFlowDaemon.exe" | Select-Object Name, Length
+          Get-Item "dist/AntigravityFlowDaemon/AntigravityFlowDaemon.exe" | Select-Object Name, Length
 
       - name: Setup Node.js Runtime (20.x)
         uses: actions/setup-node@v4
@@ -165,6 +165,11 @@ jobs:
           if ($x64) {
             Copy-Item $x64.FullName -Destination "release-assets/AntigravityFlow-Installer-$ver-x64.exe" -Force
           }
+          # Generate verifiable SHA-256 checksums for in-app updater integrity checks
+          Get-ChildItem -Path "release-assets" -Filter "*.exe" | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content -Path "release-assets/SHA256SUMS.txt" -Encoding ASCII
           Get-ChildItem -Path "release-assets" | Select-Object Name, Length
 
       - name: Prepare Release Notes

@@ -176,10 +176,29 @@ def _is_own_audio_process(pid: int) -> bool:
     if pid == os.getpid() or pid == os.getppid():
         return True
     try:
-        name = psutil.Process(pid).name().lower()
-        return name in ("antigravityflowdaemon.exe", "antigravityflow.exe")
+        proc = psutil.Process(pid)
+        name = proc.name().lower()
+        if name in ("antigravityflowdaemon.exe", "antigravityflow.exe"):
+            return True
+        if name == "electron.exe":
+            cmd = " ".join(proc.cmdline() or []).lower()
+            if "antigravityflow" in cmd:
+                return True
     except Exception:
-        return False
+        pass
+    return False
+
+
+def _co_initialize_safe() -> bool:
+    """Initializes COM apartment safely without corrupting pre-initialized MTA threads."""
+    try:
+        comtypes.CoInitialize()
+        return True
+    except OSError as e:
+        # RPC_E_CHANGED_MODE (-2147417850 / 0x80010106): thread already initialized with another mode
+        if getattr(e, "winerror", None) == -2147417850:
+            return False
+        raise
 
 
 def _iter_active_session_volumes():
@@ -261,8 +280,9 @@ class AudioFocusController:
             pause_thread.join(timeout=1.0)
 
     def _mute_other_sessions(self):
-        comtypes.CoInitialize()
+        co_inited = False
         try:
+            co_inited = _co_initialize_safe()
             for sid, pid, sav in _iter_active_session_volumes():
                 try:
                     if _is_own_audio_process(pid):
@@ -276,11 +296,16 @@ class AudioFocusController:
         except Exception as e:
             print(f"[AudioFocus] WASAPI mute error: {e}")
         finally:
-            comtypes.CoUninitialize()
+            if co_inited:
+                try:
+                    comtypes.CoUninitialize()
+                except Exception:
+                    pass
 
     def _unmute_sessions(self, session_ids: set):
-        comtypes.CoInitialize()
+        co_inited = False
         try:
+            co_inited = _co_initialize_safe()
             for sid, _pid, sav in _iter_active_session_volumes():
                 try:
                     if sid in session_ids:
@@ -290,7 +315,11 @@ class AudioFocusController:
         except Exception as e:
             print(f"[AudioFocus] WASAPI unmute error: {e}")
         finally:
-            comtypes.CoUninitialize()
+            if co_inited:
+                try:
+                    comtypes.CoUninitialize()
+                except Exception:
+                    pass
 
     def _pause_playing_media(self, expected_gen: int):
         if not _HAS_SMTC:
@@ -324,6 +353,11 @@ class AudioFocusController:
         with self._lock:
             if self._active and self._generation == expected_gen:
                 self._paused_app_ids = paused_here
+            elif self._active:
+                # A newer acquire() started while we paused; hand ownership to it instead of resuming mid-dictation
+                for app_id in paused_here:
+                    if app_id not in self._paused_app_ids:
+                        self._paused_app_ids.append(app_id)
             else:
                 need_immediate_resume = True
 

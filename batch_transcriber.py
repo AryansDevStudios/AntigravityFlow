@@ -126,90 +126,111 @@ def _transcribe_single_segment(
     }
     init_bytes = make_grpc_web_frame(json.dumps(init_payload).encode("utf-8"))
 
-    conn_stream = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=timeout)
-    conn_stream.request(
-        "POST",
-        "/exa.language_server_pb.LanguageServerService/StreamAudioTranscription",
-        body=init_bytes,
-        headers=headers
-    )
-    res_stream = conn_stream.getresponse()
+    conn_stream = None
+    conn_sender = None
+    try:
+        conn_stream = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=timeout)
+        conn_stream.request(
+            "POST",
+            "/exa.language_server_pb.LanguageServerService/StreamAudioTranscription",
+            body=init_bytes,
+            headers=headers
+        )
+        res_stream = conn_stream.getresponse()
 
-    session_id = None
-    session_ready_event = threading.Event()
-    complete_event = threading.Event()
-    accumulator = TranscriptAccumulator()
+        session_id = None
+        session_ready_event = threading.Event()
+        complete_event = threading.Event()
+        accumulator = TranscriptAccumulator()
 
-    def stream_reader():
-        nonlocal session_id
-        for msg in parse_grpc_web_stream(res_stream):
-            if isinstance(msg, dict):
-                if "ready" in msg:
-                    session_id = msg["ready"]["sessionId"]
-                    session_ready_event.set()
-                elif "transcription" in msg:
-                    accumulator.process_message(msg)
-                elif "complete" in msg:
-                    accumulator.finalize_current()
-                    complete_event.set()
+        def stream_reader():
+            nonlocal session_id
+            for msg in parse_grpc_web_stream(res_stream):
+                if isinstance(msg, dict):
+                    if "ready" in msg:
+                        session_id = (msg.get("ready") or {}).get("sessionId")
+                        session_ready_event.set()
+                    elif "transcription" in msg:
+                        accumulator.process_message(msg)
+                    elif "complete" in msg:
+                        accumulator.finalize_current()
+                        complete_event.set()
 
-    reader_thread = threading.Thread(target=stream_reader, daemon=True)
-    reader_thread.start()
+        reader_thread = threading.Thread(target=stream_reader, daemon=True)
+        reader_thread.start()
 
-    # Wait for session readiness (< 1.5s)
-    if not session_ready_event.wait(timeout=3.0) or not session_id:
+        # Wait for session readiness (< 3.0s)
+        if not session_ready_event.wait(timeout=3.0) or not session_id:
+            return ""
+
+        # 2. Rapid batch burst of audio chunks (16KB chunks ~ 512ms of audio per chunk)
+        conn_sender = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=timeout)
+        chunk_path = "/exa.language_server_pb.LanguageServerService/SendAudioChunk"
+        chunk_size = 16384
+        seq = 0
+
+        def _send_post(path_str: str, frame_bytes: bytes):
+            nonlocal conn_sender
+            try:
+                conn_sender.request("POST", path_str, body=frame_bytes, headers=headers)
+                conn_sender.getresponse().read()
+            except Exception:
+                try:
+                    conn_sender.close()
+                except Exception:
+                    pass
+                conn_sender = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=timeout)
+                conn_sender.request("POST", path_str, body=frame_bytes, headers=headers)
+                conn_sender.getresponse().read()
+
+        for offset in range(0, len(pcm_data), chunk_size):
+            chunk = pcm_data[offset:offset + chunk_size]
+            body_dict = {
+                "sessionId": session_id,
+                "data": base64.b64encode(chunk).decode("ascii"),
+                "sequenceNumber": seq
+            }
+            seq += 1
+            frame = make_grpc_web_frame(json.dumps(body_dict).encode("utf-8"))
+            _send_post(chunk_path, frame)
+
+        # 3. Comfort silence lookahead padding (320ms = 10240 bytes of 16-bit 16kHz silence)
+        # Allows acoustic decoder to cleanly capture trailing syllables of the final word
+        silence = b"\x00" * 10240
+        silence_body = {
+            "sessionId": session_id,
+            "data": base64.b64encode(silence).decode("ascii"),
+            "sequenceNumber": seq
+        }
+        frame_silence = make_grpc_web_frame(json.dumps(silence_body).encode("utf-8"))
+        _send_post(chunk_path, frame_silence)
+
+        # 4. Dispatch EndAudioSession
+        end_path = "/exa.language_server_pb.LanguageServerService/EndAudioSession"
+        end_frame = make_grpc_web_frame(json.dumps({"sessionId": session_id}).encode("utf-8"))
+        _send_post(end_path, end_frame)
+
+        # 5. Wait for engine to finish decoding
+        complete_event.wait(timeout=timeout)
         try:
             conn_stream.close()
         except Exception:
             pass
-        return ""
+        reader_thread.join(timeout=0.5)
 
-    # 2. Rapid batch burst of audio chunks (16KB chunks ~ 512ms of audio per chunk)
-    conn_sender = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=timeout)
-    chunk_path = "/exa.language_server_pb.LanguageServerService/SendAudioChunk"
-    chunk_size = 16384
-    seq = 0
-
-    for offset in range(0, len(pcm_data), chunk_size):
-        chunk = pcm_data[offset:offset + chunk_size]
-        body_dict = {
-            "sessionId": session_id,
-            "data": base64.b64encode(chunk).decode("ascii"),
-            "sequenceNumber": seq
-        }
-        seq += 1
-        frame = make_grpc_web_frame(json.dumps(body_dict).encode("utf-8"))
-        conn_sender.request("POST", chunk_path, body=frame, headers=headers)
-        conn_sender.getresponse().read()
-
-    # 3. Comfort silence lookahead padding (320ms = 10240 bytes of 16-bit 16kHz silence)
-    # Allows acoustic decoder to cleanly capture trailing syllables of the final word
-    silence = b"\x00" * 10240
-    silence_body = {
-        "sessionId": session_id,
-        "data": base64.b64encode(silence).decode("ascii"),
-        "sequenceNumber": seq
-    }
-    frame_silence = make_grpc_web_frame(json.dumps(silence_body).encode("utf-8"))
-    conn_sender.request("POST", chunk_path, body=frame_silence, headers=headers)
-    conn_sender.getresponse().read()
-
-    # 4. Dispatch EndAudioSession
-    end_path = "/exa.language_server_pb.LanguageServerService/EndAudioSession"
-    end_frame = make_grpc_web_frame(json.dumps({"sessionId": session_id}).encode("utf-8"))
-    conn_sender.request("POST", end_path, body=end_frame, headers=headers)
-    conn_sender.getresponse().read()
-    conn_sender.close()
-
-    # 5. Wait for engine to finish decoding
-    complete_event.wait(timeout=timeout)
-    try:
-        conn_stream.close()
-    except Exception:
-        pass
-
-    accumulator.finalize_current()
-    return accumulator.get_full_text().strip()
+        accumulator.finalize_current()
+        return accumulator.get_full_text().strip()
+    finally:
+        if conn_sender:
+            try:
+                conn_sender.close()
+            except Exception:
+                pass
+        if conn_stream:
+            try:
+                conn_stream.close()
+            except Exception:
+                pass
 
 def transcribe_audio_batch(
     pcm_data: bytes,

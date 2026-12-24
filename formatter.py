@@ -65,8 +65,10 @@ def load_vocabulary() -> dict:
     os.makedirs(DATA_DIR, exist_ok=True)
     if not os.path.exists(VOCAB_PATH):
         try:
-            with open(VOCAB_PATH, "w", encoding="utf-8") as f:
+            tmp_path = f"{VOCAB_PATH}.{os.getpid()}.tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(DEFAULT_VOCABULARY, f, indent=2)
+            os.replace(tmp_path, VOCAB_PATH)
         except Exception:
             pass
         return DEFAULT_VOCABULARY.copy()
@@ -74,8 +76,10 @@ def load_vocabulary() -> dict:
         with open(VOCAB_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
             if not data or not isinstance(data, dict) or len(data) == 0:
-                with open(VOCAB_PATH, "w", encoding="utf-8") as fw:
+                tmp_path = f"{VOCAB_PATH}.{os.getpid()}.tmp"
+                with open(tmp_path, "w", encoding="utf-8") as fw:
                     json.dump(DEFAULT_VOCABULARY, fw, indent=2)
+                os.replace(tmp_path, VOCAB_PATH)
                 return DEFAULT_VOCABULARY.copy()
             return data
     except Exception:
@@ -168,25 +172,34 @@ def clean_punctuation_and_flow(text: str) -> str:
     return text.strip()
 
 def apply_vocabulary(text: str) -> str:
-    """Replaces custom vocabulary phrases and technical acronyms with their designated casing."""
+    """Replaces custom vocabulary phrases and technical acronyms with their designated casing in a single pass."""
     if not text or not text.strip():
         return text
     vocab = load_vocabulary()
     if not vocab:
         return text
 
-    # Sort keys by length descending so longer multi-word phrases match first
-    sorted_phrases = sorted(vocab.keys(), key=lambda k: len(str(k)), reverse=True)
+    # Sort keys by length descending so longer multi-word phrases match first without chained re-replacement
+    sorted_phrases = sorted(vocab.keys(), key=lambda k: len(str(k).strip()), reverse=True)
+    sub_patterns = []
+    lookup = {}
     for phrase in sorted_phrases:
         p_str = str(phrase).strip()
         if not p_str:
             continue
-        replacement = str(vocab[phrase])
-        prefix = r'(?<!\w)' if p_str[0].isalnum() or p_str[0] == '_' else r'(?<!\S)'
-        suffix = r'(?!\w)' if p_str[-1].isalnum() or p_str[-1] == '_' else r'(?!\S)'
-        pattern = prefix + re.escape(p_str) + suffix
-        text = re.sub(pattern, lambda m, r=replacement: r, text, flags=re.IGNORECASE)
-    return text
+        p_low = p_str.lower()
+        if p_low in lookup:
+            continue
+        lookup[p_low] = str(vocab[phrase])
+        prefix = r'(?<!\w)' if (p_str[0].isalnum() or p_str[0] == '_') else r'(?:(?<=^)|(?<=[\s(\[{"\'/]))'
+        suffix = r'(?!\w)' if (p_str[-1].isalnum() or p_str[-1] == '_') else r'(?=$|[\s.,!?;:\)\]\}"\'/])'
+        sub_patterns.append(prefix + re.escape(p_str) + suffix)
+
+    if not sub_patterns:
+        return text
+
+    combined = re.compile('|'.join(sub_patterns), flags=re.IGNORECASE)
+    return combined.sub(lambda m: lookup.get(m.group(0).lower(), m.group(0)), text)
 
 def format_transcript(raw_text: str, category: str = "Other Tasks") -> str:
     """Formats raw ASR transcript by applying custom vocabulary & technical acronyms

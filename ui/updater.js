@@ -1,0 +1,1068 @@
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const https = require('https');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+
+const DEFAULT_REPO = 'AryansDevStudios/AntigravityFlow';
+const MAX_REDIRECTS = 6;
+const CHECK_TIMEOUT_MS = 12000;
+const DOWNLOAD_TIMEOUT_MS = 30000;
+
+/**
+ * Extracts "owner/repo" from a GitHub repository URL or package.json field.
+ */
+function parseGithubRepo(repoField) {
+  if (process.env.ANTIGRAVITYFLOW_UPDATE_REPO) {
+    const envVal = String(process.env.ANTIGRAVITYFLOW_UPDATE_REPO).trim();
+    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(envVal)) {
+      return envVal;
+    }
+  }
+  let rawUrl = '';
+  if (typeof repoField === 'string') {
+    rawUrl = repoField;
+  } else if (repoField && typeof repoField === 'object' && repoField.url) {
+    rawUrl = String(repoField.url);
+  }
+  const m = rawUrl.match(/github\.com[:/]([^/\s]+\/[^/\s#?.]+?)(?:\.git)?(?:[#?/]|$)/i);
+  return m ? m[1] : DEFAULT_REPO;
+}
+
+/**
+ * Parses a SemVer 2.0 string (with optional leading 'v').
+ */
+function parseSemver(versionStr) {
+  const cleaned = String(versionStr || '').trim().replace(/^v/i, '');
+  const match = cleaned.match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/);
+  if (!match) return null;
+  const prerelease = match[4]
+    ? match[4].split('.').map((part) => (/^\d+$/.test(part) ? Number(part) : part))
+    : [];
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease,
+    normalized: `${match[1]}.${match[2]}.${match[3]}${match[4] ? '-' + match[4] : ''}`,
+  };
+}
+
+/**
+ * Compares two SemVer strings: returns 1 if a > b, -1 if a < b, 0 if equal/unparseable.
+ */
+function compareSemver(aStr, bStr) {
+  const a = parseSemver(aStr);
+  const b = parseSemver(bStr);
+  if (!a || !b) return 0;
+
+  for (const key of ['major', 'minor', 'patch']) {
+    if (a[key] > b[key]) return 1;
+    if (a[key] < b[key]) return -1;
+  }
+
+  const aPre = a.prerelease;
+  const bPre = b.prerelease;
+  if (aPre.length === 0 && bPre.length === 0) return 0;
+  if (aPre.length === 0 && bPre.length > 0) return 1;
+  if (aPre.length > 0 && bPre.length === 0) return -1;
+
+  const maxLen = Math.max(aPre.length, bPre.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (i >= aPre.length) return -1;
+    if (i >= bPre.length) return 1;
+    const x = aPre[i];
+    const y = bPre[i];
+    if (x === y) continue;
+    const xNum = typeof x === 'number';
+    const yNum = typeof y === 'number';
+    if (xNum && !yNum) return -1;
+    if (!xNum && yNum) return 1;
+    if (x > y) return 1;
+    if (x < y) return -1;
+  }
+  return 0;
+}
+
+/**
+ * Chooses the highest semantic version release matching the requested channel ('stable' | 'beta').
+ */
+function selectReleaseForChannel(releases, channel = 'stable') {
+  if (!Array.isArray(releases)) return null;
+  const allowPrerelease = channel === 'beta';
+  const candidates = [];
+
+  for (const rel of releases) {
+    if (!rel || rel.draft) continue;
+    const parsed = parseSemver(rel.tag_name || rel.name);
+    if (!parsed) continue;
+    const isPre = Boolean(rel.prerelease) || parsed.prerelease.length > 0;
+    if (!allowPrerelease && isPre) continue;
+    candidates.push({ release: rel, version: parsed.normalized, isPrerelease: isPre });
+  }
+
+  candidates.sort((x, y) => compareSemver(y.version, x.version));
+  return candidates.length > 0 ? candidates[0] : null;
+}
+
+/**
+ * Selects the matching Windows NSIS installer asset for the host architecture.
+ */
+function selectWindowsInstallerAsset(assets, arch = process.arch) {
+  if (!Array.isArray(assets)) return null;
+  const exeAssets = assets.filter((a) => {
+    const name = String((a && a.name) || '').toLowerCase();
+    return name.endsWith('.exe') && a.browser_download_url;
+  });
+  if (exeAssets.length === 0) return null;
+
+  const findPreferred = (patterns) => {
+    for (const re of patterns) {
+      const setupHit = exeAssets.find((a) => re.test(a.name) && /setup/i.test(a.name));
+      if (setupHit) return setupHit;
+      const anyHit = exeAssets.find((a) => re.test(a.name));
+      if (anyHit) return anyHit;
+    }
+    return null;
+  };
+
+  if (arch === 'arm64') {
+    const hit = findPreferred([/-arm64\.exe$/i, /-arm\.exe$/i]);
+    if (hit) return hit;
+  } else if (arch === 'ia32') {
+    const hit = findPreferred([/-x32\.exe$/i, /-ia32\.exe$/i, /-x86\.exe$/i]);
+    if (hit) return hit;
+  } else {
+    const hit = findPreferred([/-x64\.exe$/i, /-amd64\.exe$/i]);
+    if (hit) return hit;
+  }
+
+  return exeAssets.find((a) => /setup/i.test(a.name) && !/(arm|x32|ia32)/i.test(a.name)) || exeAssets[0];
+}
+
+/**
+ * Parses SHA256SUMS.txt or single .sha256 file text to find hex digest for assetName.
+ */
+function parseSha256Sums(text, assetName) {
+  if (!text) return null;
+  const target = String(assetName || '').trim().toLowerCase();
+  const lines = String(text).split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const match = trimmed.match(/^([a-f0-9]{64})(?:\s+\*?(.+))?$/i);
+    if (!match) continue;
+    const hex = match[1].toLowerCase();
+    const fname = match[2] ? path.basename(match[2].trim()).toLowerCase() : '';
+    if (!fname || fname === target) {
+      return hex;
+    }
+  }
+  return null;
+}
+
+/**
+ * Extracts expected SHA-256 digest from GitHub API asset.digest or checksum manifest text.
+ */
+function extractAssetSha256(asset, shaSumsText = '') {
+  if (asset && typeof asset.digest === 'string') {
+    const m = asset.digest.trim().match(/^sha256:([a-f0-9]{64})$/i);
+    if (m) return m[1].toLowerCase();
+  }
+  if (asset && asset.name && shaSumsText) {
+    return parseSha256Sums(shaSumsText, asset.name);
+  }
+  return null;
+}
+
+/**
+ * Verifies a downloaded file starts with Windows PE 'MZ' magic bytes.
+ */
+function verifyPeExecutableHeader(filePath) {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(2);
+    const read = fs.readSync(fd, buf, 0, 2, 0);
+    return read === 2 && buf[0] === 0x4d && buf[1] === 0x5a;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function computeFileSha256(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex').toLowerCase()));
+    stream.on('error', reject);
+  });
+}
+
+function httpRequestWithRedirects(urlStr, options = {}, redirectCount = 0) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch (e) {
+      return reject(e);
+    }
+    const client = parsed.protocol === 'http:' ? http : https;
+    const reqOpts = {
+      protocol: parsed.protocol,
+      hostname: parsed.hostname,
+      port: parsed.port || undefined,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: 'GET',
+      timeout: options.timeout || CHECK_TIMEOUT_MS,
+      headers: options.headers || {},
+    };
+
+    const req = client.request(reqOpts, (res) => {
+      const code = res.statusCode || 0;
+      if ([301, 302, 303, 307, 308].includes(code) && res.headers.location) {
+        res.resume();
+        if (redirectCount >= MAX_REDIRECTS) {
+          return reject(new Error('Too many redirects while contacting update server.'));
+        }
+        const nextUrl = new URL(res.headers.location, urlStr).toString();
+        const nextHeaders = { ...(options.headers || {}) };
+        // Drop API-specific headers across CDN redirects
+        if (nextUrl && new URL(nextUrl).hostname !== parsed.hostname) {
+          delete nextHeaders.Authorization;
+        }
+        httpRequestWithRedirects(nextUrl, { ...options, headers: nextHeaders }, redirectCount + 1)
+          .then(resolve)
+          .catch(reject);
+        return;
+      }
+      resolve({ req, res });
+    });
+
+    req.on('timeout', () => {
+      req.destroy(new Error('Update server request timed out.'));
+    });
+    req.on('error', reject);
+    if (options.onRequest) options.onRequest(req);
+    req.end();
+  });
+}
+
+async function fetchJson(urlStr, userAgent) {
+  const { res } = await httpRequestWithRedirects(urlStr, {
+    timeout: CHECK_TIMEOUT_MS,
+    headers: {
+      'Accept': 'application/vnd.github+json',
+      'User-Agent': userAgent,
+      'X-GitHub-Api-Version': '2022-11-28',
+    },
+  });
+  return await new Promise((resolve, reject) => {
+    let raw = '';
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => {
+      if (raw.length < 2 * 1024 * 1024) raw += chunk;
+    });
+    res.on('end', () => {
+      if ((res.statusCode || 0) >= 400) {
+        let msg = `GitHub API HTTP ${res.statusCode}`;
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.message) msg = parsed.message;
+        } catch (_) {}
+        return reject(new Error(msg));
+      }
+      try {
+        resolve(JSON.parse(raw));
+      } catch (e) {
+        reject(new Error(`Invalid JSON from update server: ${e.message}`));
+      }
+    });
+    res.on('error', reject);
+  });
+}
+
+async function fetchText(urlStr, userAgent) {
+  const { res } = await httpRequestWithRedirects(urlStr, {
+    timeout: CHECK_TIMEOUT_MS,
+    headers: { 'User-Agent': userAgent },
+  });
+  return await new Promise((resolve, reject) => {
+    let raw = '';
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => {
+      if (raw.length < 256 * 1024) raw += chunk;
+    });
+    res.on('end', () => {
+      if ((res.statusCode || 0) >= 400) return resolve('');
+      resolve(raw);
+    });
+    res.on('error', () => resolve(''));
+  });
+}
+
+function createUpdater({
+  app,
+  Notification,
+  shell,
+  iconPath,
+  pkgMeta,
+  readConfig,
+  updateConfig,
+  onOpenUpdateUi,
+  onShutdownForInstall,
+}) {
+  const currentVersion = (pkgMeta && pkgMeta.version) || (app && typeof app.getVersion === 'function' ? app.getVersion() : '1.5.0');
+  const repoSlug = parseGithubRepo(pkgMeta && pkgMeta.repository);
+  const userAgent = `AntigravityFlow/${currentVersion} (${process.platform}; ${process.arch})`;
+  const updatesDir = path.join(app.getPath('temp'), 'AntigravityFlowUpdates');
+
+  const initCfg = typeof readConfig === 'function' ? readConfig() : {};
+
+  let state = {
+    status: 'idle',
+    currentVersion,
+    isPackaged: Boolean(app && app.isPackaged),
+    platform: process.platform,
+    arch: process.arch,
+    repo: repoSlug,
+    channel: initCfg.update_channel === 'beta' ? 'beta' : 'stable',
+    lastCheckedAt: null,
+    availableVersion: null,
+    releaseName: null,
+    releaseNotes: '',
+    publishedAt: null,
+    releaseUrl: null,
+    prerelease: false,
+    assetName: null,
+    assetUrl: null,
+    assetSize: 0,
+    expectedSha256: null,
+    verifiedSha256: null,
+    downloadedFilePath: null,
+    progress: null,
+    error: null,
+    skippedVersion: initCfg.skipped_update_version || '',
+    installOnQuitPending: false,
+  };
+
+  let activeCheckPromise = null;
+  let activeDownloadPromise = null;
+  let activeDownloadReq = null;
+  let activeDownloadAborted = false;
+  let activeReleaseAssets = [];
+  let checkTimer = null;
+  let startupTimer = null;
+  const notifiedAvailableVersions = new Set();
+  const notifiedDownloadedVersions = new Set();
+  let lastProgressEmitMs = 0;
+
+  const listeners = new Set();
+
+  function getState() {
+    return {
+      ...state,
+      progress: state.progress ? { ...state.progress } : null,
+    };
+  }
+
+  function broadcast(patch = {}) {
+    Object.assign(state, patch);
+    const snapshot = getState();
+    for (const cb of listeners) {
+      try { cb(snapshot); } catch (_) {}
+    }
+    return snapshot;
+  }
+
+  function subscribe(cb) {
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  }
+
+  function showOsNotification(title, body) {
+    const cfg = typeof readConfig === 'function' ? readConfig() : {};
+    if (cfg.update_notifications === false) return;
+    if (!Notification || (typeof Notification.isSupported === 'function' && !Notification.isSupported())) return;
+    try {
+      const note = new Notification({
+        title,
+        body,
+        icon: iconPath && fs.existsSync(iconPath) ? iconPath : undefined,
+        silent: false,
+      });
+      note.on('click', () => {
+        if (typeof onOpenUpdateUi === 'function') {
+          onOpenUpdateUi(getState());
+        }
+      });
+      note.show();
+    } catch (_) {}
+  }
+
+  function cleanupOldUpdateFiles(keepFileName = null) {
+    try {
+      if (!fs.existsSync(updatesDir)) return;
+      for (const entry of fs.readdirSync(updatesDir)) {
+        if (keepFileName && entry === keepFileName) continue;
+        if (entry === 'apply_update.ps1') continue;
+        if (entry.endsWith('.part') || entry.endsWith('.exe')) {
+          try { fs.unlinkSync(path.join(updatesDir, entry)); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function resolveShaForSelectedAsset(asset, assetsList) {
+    let sha = extractAssetSha256(asset, '');
+    if (sha) return sha;
+    if (!Array.isArray(assetsList)) return null;
+
+    const exactShaAsset = assetsList.find(
+      (a) => a && a.name && a.name.toLowerCase() === `${asset.name.toLowerCase()}.sha256`
+    );
+    const sumsAsset = assetsList.find(
+      (a) => a && a.name && /^sha256sums(\.txt)?$/i.test(a.name)
+    );
+    const checksumAsset = exactShaAsset || sumsAsset;
+    if (checksumAsset && checksumAsset.browser_download_url) {
+      const txt = await fetchText(checksumAsset.browser_download_url, userAgent);
+      sha = extractAssetSha256(asset, txt);
+    }
+    return sha;
+  }
+
+  async function checkForUpdates({ manual = false, channel } = {}) {
+    if (activeCheckPromise) return activeCheckPromise;
+    if (state.status === 'downloading' || state.status === 'installing') {
+      return getState();
+    }
+
+    activeCheckPromise = (async () => {
+      const cfg = typeof readConfig === 'function' ? readConfig() : {};
+      const activeChannel = channel || (cfg.update_channel === 'beta' ? 'beta' : 'stable');
+      const skippedVer = String(cfg.skipped_update_version || '').trim();
+
+      broadcast({
+        status: 'checking',
+        channel: activeChannel,
+        skippedVersion: skippedVer,
+        error: null,
+        progress: null,
+      });
+
+      try {
+        let releases = await fetchJson(
+          `https://api.github.com/repos/${repoSlug}/releases?per_page=15`,
+          userAgent
+        );
+        let picked = selectReleaseForChannel(releases, activeChannel);
+        if (!picked && activeChannel === 'stable') {
+          try {
+            const latestRel = await fetchJson(
+              `https://api.github.com/repos/${repoSlug}/releases/latest`,
+              userAgent
+            );
+            picked = selectReleaseForChannel([latestRel], 'stable');
+          } catch (_) {}
+        }
+
+        const checkedAt = new Date().toISOString();
+        if (!picked || compareSemver(picked.version, currentVersion) <= 0) {
+          cleanupOldUpdateFiles(null);
+          return broadcast({
+            status: 'up-to-date',
+            lastCheckedAt: checkedAt,
+            availableVersion: null,
+            releaseName: picked && picked.release ? (picked.release.name || picked.release.tag_name) : null,
+            releaseNotes: picked && picked.release ? (picked.release.body || '') : '',
+            publishedAt: picked && picked.release ? (picked.release.published_at || null) : null,
+            releaseUrl: picked && picked.release ? (picked.release.html_url || null) : `https://github.com/${repoSlug}/releases`,
+            prerelease: false,
+            assetName: null,
+            assetUrl: null,
+            assetSize: 0,
+            expectedSha256: null,
+            verifiedSha256: null,
+            downloadedFilePath: null,
+            installOnQuitPending: false,
+            error: null,
+          });
+        }
+
+        const rel = picked.release;
+        activeReleaseAssets = Array.isArray(rel.assets) ? rel.assets : [];
+        const asset = selectWindowsInstallerAsset(activeReleaseAssets, process.arch);
+
+        // Background auto-checks respect user's Skipped Version choice
+        const isSkipped = Boolean(skippedVer && compareSemver(picked.version, skippedVer) === 0);
+        if (isSkipped && !manual) {
+          return broadcast({
+            status: 'up-to-date',
+            lastCheckedAt: checkedAt,
+            availableVersion: picked.version,
+            releaseName: rel.name || rel.tag_name,
+            releaseNotes: rel.body || '',
+            publishedAt: rel.published_at || null,
+            releaseUrl: rel.html_url || `https://github.com/${repoSlug}/releases`,
+            prerelease: picked.isPrerelease,
+            assetName: asset ? asset.name : null,
+            assetUrl: asset ? asset.browser_download_url : null,
+            assetSize: asset ? Number(asset.size || 0) : 0,
+            skippedVersion: skippedVer,
+            error: null,
+          });
+        }
+
+        let expectedSha = state.expectedSha256;
+        if (asset) {
+          expectedSha = await resolveShaForSelectedAsset(asset, activeReleaseAssets);
+        }
+
+        // Reuse verified cached installer if already downloaded cleanly
+        if (asset) {
+          const cachedPath = path.join(updatesDir, asset.name);
+          if (fs.existsSync(cachedPath)) {
+            try {
+              const st = fs.statSync(cachedPath);
+              const sizeOk = st.size > 0 && (!asset.size || st.size === Number(asset.size));
+              if (sizeOk && verifyPeExecutableHeader(cachedPath)) {
+                const actualSha = await computeFileSha256(cachedPath);
+                if (!expectedSha || actualSha === expectedSha) {
+                  const nextState = broadcast({
+                    status: 'downloaded',
+                    lastCheckedAt: checkedAt,
+                    availableVersion: picked.version,
+                    releaseName: rel.name || rel.tag_name,
+                    releaseNotes: rel.body || '',
+                    publishedAt: rel.published_at || null,
+                    releaseUrl: rel.html_url || `https://github.com/${repoSlug}/releases`,
+                    prerelease: picked.isPrerelease,
+                    assetName: asset.name,
+                    assetUrl: asset.browser_download_url,
+                    assetSize: Number(asset.size || st.size),
+                    expectedSha256: expectedSha,
+                    verifiedSha256: actualSha,
+                    downloadedFilePath: cachedPath,
+                    installOnQuitPending: Boolean(cfg.auto_install_on_quit),
+                    progress: { percent: 100, transferred: st.size, total: st.size, bytesPerSecond: 0 },
+                    error: null,
+                  });
+                  if (!notifiedDownloadedVersions.has(picked.version)) {
+                    notifiedDownloadedVersions.add(picked.version);
+                    showOsNotification(
+                      `AntigravityFlow v${picked.version} Ready to Install`,
+                      'Update installer is verified and ready. Click to restart & update.'
+                    );
+                  }
+                  return nextState;
+                }
+              }
+            } catch (_) {}
+          }
+        }
+
+        const availState = broadcast({
+          status: 'available',
+          lastCheckedAt: checkedAt,
+          availableVersion: picked.version,
+          releaseName: rel.name || rel.tag_name,
+          releaseNotes: rel.body || '',
+          publishedAt: rel.published_at || null,
+          releaseUrl: rel.html_url || `https://github.com/${repoSlug}/releases`,
+          prerelease: picked.isPrerelease,
+          assetName: asset ? asset.name : null,
+          assetUrl: asset ? asset.browser_download_url : null,
+          assetSize: asset ? Number(asset.size || 0) : 0,
+          expectedSha256: expectedSha || null,
+          verifiedSha256: null,
+          downloadedFilePath: null,
+          installOnQuitPending: false,
+          progress: null,
+          error: asset ? null : `Release v${picked.version} does not have a matching ${process.arch} Windows installer asset yet.`,
+        });
+
+        // Auto-download silently in background if enabled & asset exists
+        if (asset && !manual && cfg.auto_download_updates === true && !isSkipped) {
+          setImmediate(() => {
+            downloadUpdate().catch(() => {});
+          });
+          return availState;
+        }
+
+        if (asset && !isSkipped && !notifiedAvailableVersions.has(picked.version)) {
+          notifiedAvailableVersions.add(picked.version);
+          showOsNotification(
+            `AntigravityFlow v${picked.version} Available`,
+            `A new ${picked.isPrerelease ? 'pre-release' : 'release'} update is available (you have v${currentVersion}). Click to view release notes & install.`
+          );
+        }
+
+        return availState;
+      } catch (err) {
+        return broadcast({
+          status: 'error',
+          lastCheckedAt: new Date().toISOString(),
+          error: err && err.message ? err.message : 'Unable to check for updates.',
+        });
+      } finally {
+        activeCheckPromise = null;
+      }
+    })();
+
+    return activeCheckPromise;
+  }
+
+  async function downloadUpdate() {
+    if (activeDownloadPromise) return activeDownloadPromise;
+    if (!state.assetUrl || !state.assetName) {
+      if (state.releaseUrl && shell && shell.openExternal) {
+        shell.openExternal(state.releaseUrl).catch(() => {});
+      }
+      return broadcast({
+        status: 'error',
+        error: 'No Windows installer asset found for this release architecture.',
+      });
+    }
+
+    if (!fs.existsSync(updatesDir)) {
+      fs.mkdirSync(updatesDir, { recursive: true });
+    }
+    const finalPath = path.join(updatesDir, state.assetName);
+    const partPath = `${finalPath}.part`;
+
+    activeDownloadAborted = false;
+    activeDownloadPromise = (async () => {
+      broadcast({
+        status: 'downloading',
+        error: null,
+        progress: {
+          percent: 0,
+          transferred: 0,
+          total: state.assetSize || 0,
+          bytesPerSecond: 0,
+        },
+      });
+
+      let writeStream = null;
+      try {
+        try { if (fs.existsSync(partPath)) fs.unlinkSync(partPath); } catch (_) {}
+
+        const expectedSha = state.expectedSha256 || await resolveShaForSelectedAsset(
+          { name: state.assetName, digest: null },
+          activeReleaseAssets
+        );
+
+        const { res } = await httpRequestWithRedirects(state.assetUrl, {
+          timeout: DOWNLOAD_TIMEOUT_MS,
+          headers: {
+            'Accept': 'application/octet-stream',
+            'User-Agent': userAgent,
+          },
+          onRequest: (req) => {
+            activeDownloadReq = req;
+          },
+        });
+
+        if ((res.statusCode || 0) >= 400) {
+          res.resume();
+          throw new Error(`Download failed with HTTP status ${res.statusCode}.`);
+        }
+
+        const headerLen = Number(res.headers['content-length'] || 0);
+        const totalBytes = headerLen || state.assetSize || 0;
+        let transferred = 0;
+        const startTime = Date.now();
+        writeStream = fs.createWriteStream(partPath);
+
+        await new Promise((resolve, reject) => {
+          let settled = false;
+          const fail = (err) => {
+            if (settled) return;
+            settled = true;
+            try { writeStream.destroy(); } catch (_) {}
+            reject(err);
+          };
+
+          res.on('data', (chunk) => {
+            if (activeDownloadAborted) {
+              res.destroy();
+              return fail(new Error('Download cancelled by user.'));
+            }
+            transferred += chunk.length;
+            const now = Date.now();
+            if (now - lastProgressEmitMs >= 150 || (totalBytes > 0 && transferred >= totalBytes)) {
+              lastProgressEmitMs = now;
+              const elapsedSec = Math.max(0.1, (now - startTime) / 1000);
+              const pct = totalBytes > 0 ? Math.min(99, Math.round((transferred / totalBytes) * 100)) : 0;
+              broadcast({
+                progress: {
+                  percent: pct,
+                  transferred,
+                  total: totalBytes,
+                  bytesPerSecond: Math.round(transferred / elapsedSec),
+                },
+              });
+            }
+          });
+
+          res.on('error', fail);
+          writeStream.on('error', fail);
+          res.pipe(writeStream);
+          writeStream.on('finish', () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          });
+        });
+
+        if (activeDownloadAborted) {
+          throw new Error('Download cancelled by user.');
+        }
+
+        const st = fs.statSync(partPath);
+        if (st.size <= 0 || (totalBytes > 0 && st.size !== totalBytes)) {
+          throw new Error(`Incomplete installer download (${st.size} of ${totalBytes} bytes).`);
+        }
+        if (!verifyPeExecutableHeader(partPath)) {
+          throw new Error('Downloaded file is not a valid Windows executable (failed MZ header check).');
+        }
+
+        const actualSha = await computeFileSha256(partPath);
+        if (expectedSha && actualSha !== expectedSha) {
+          throw new Error(`Checksum mismatch (expected ${expectedSha.slice(0, 12)}..., got ${actualSha.slice(0, 12)}...).`);
+        }
+
+        try { if (fs.existsSync(finalPath)) fs.unlinkSync(finalPath); } catch (_) {}
+        fs.renameSync(partPath, finalPath);
+        cleanupOldUpdateFiles(state.assetName);
+
+        const cfg = typeof readConfig === 'function' ? readConfig() : {};
+        const doneState = broadcast({
+          status: 'downloaded',
+          downloadedFilePath: finalPath,
+          expectedSha256: expectedSha || null,
+          verifiedSha256: actualSha,
+          assetSize: st.size,
+          installOnQuitPending: Boolean(cfg.auto_install_on_quit),
+          progress: {
+            percent: 100,
+            transferred: st.size,
+            total: st.size,
+            bytesPerSecond: 0,
+          },
+          error: null,
+        });
+
+        const ver = state.availableVersion || 'latest';
+        if (!notifiedDownloadedVersions.has(ver)) {
+          notifiedDownloadedVersions.add(ver);
+          const mb = (st.size / (1024 * 1024)).toFixed(1);
+          showOsNotification(
+            `AntigravityFlow v${ver} Ready to Install`,
+            `Verified installer (${mb} MB) downloaded. Click to install & restart AntigravityFlow.`
+          );
+        }
+
+        return doneState;
+      } catch (err) {
+        try { if (writeStream) writeStream.destroy(); } catch (_) {}
+        try { if (fs.existsSync(partPath)) fs.unlinkSync(partPath); } catch (_) {}
+        if (activeDownloadAborted) {
+          return broadcast({
+            status: 'available',
+            progress: null,
+            error: null,
+          });
+        }
+        return broadcast({
+          status: 'error',
+          progress: null,
+          error: err && err.message ? err.message : 'Update download failed.',
+        });
+      } finally {
+        activeDownloadReq = null;
+        activeDownloadPromise = null;
+      }
+    })();
+
+    return activeDownloadPromise;
+  }
+
+  function cancelDownload() {
+    if (state.status !== 'downloading') return getState();
+    activeDownloadAborted = true;
+    if (activeDownloadReq) {
+      try { activeDownloadReq.destroy(); } catch (_) {}
+    }
+    return broadcast({
+      status: 'available',
+      progress: null,
+      error: null,
+    });
+  }
+
+  function skipVersion(versionStr) {
+    const cleanVer = String(versionStr || state.availableVersion || '').trim().replace(/^v/i, '');
+    if (typeof updateConfig === 'function') {
+      updateConfig({ skipped_update_version: cleanVer });
+    }
+    if (!cleanVer) {
+      return broadcast({ skippedVersion: '' });
+    }
+    return broadcast({
+      skippedVersion: cleanVer,
+      status: state.availableVersion === cleanVer && state.status === 'available' ? 'up-to-date' : state.status,
+    });
+  }
+
+  function spawnDetachedWindowsUpdateHelper({ installerPath, appExePath, relaunch }) {
+    if (!fs.existsSync(updatesDir)) {
+      fs.mkdirSync(updatesDir, { recursive: true });
+    }
+    const helperPath = path.join(updatesDir, 'apply_update.ps1');
+    const psScript = [
+      'param(',
+      '  [Parameter(Mandatory=$true)][string]$Installer,',
+      '  [Parameter(Mandatory=$true)][int]$ParentPid,',
+      '  [string]$AppExe = "",',
+      '  [int]$Relaunch = 1',
+      ')',
+      '$ErrorActionPreference = "SilentlyContinue"',
+      '$deadline = (Get-Date).AddSeconds(15)',
+      'while ((Get-Date) -lt $deadline) {',
+      '  $pMain = Get-Process -Id $ParentPid -ErrorAction SilentlyContinue',
+      '  $pDaemon = Get-Process -Name "AntigravityFlowDaemon" -ErrorAction SilentlyContinue',
+      '  if (-not $pMain -and -not $pDaemon) { break }',
+      '  Start-Sleep -Milliseconds 250',
+      '}',
+      'Start-Sleep -Milliseconds 400',
+      '$proc = Start-Process -FilePath $Installer -ArgumentList "/S" -Wait -PassThru',
+      'if (-not $proc -or $proc.ExitCode -ne 0) {',
+      '  Start-Process -FilePath $Installer',
+      '  exit 0',
+      '}',
+      'if ($Relaunch -eq 1 -and $AppExe) {',
+      '  $targetExe = $AppExe',
+      '  if (-not (Test-Path $targetExe)) {',
+      '    $candidate = Join-Path $env:LOCALAPPDATA "Programs\\AntigravityFlow\\AntigravityFlow.exe"',
+      '    if (Test-Path $candidate) { $targetExe = $candidate }',
+      '  }',
+      '  if (Test-Path $targetExe) {',
+      '    Start-Sleep -Milliseconds 350',
+      '    Start-Process -FilePath $targetExe',
+      '  }',
+      '}',
+    ].join('\r\n');
+
+    fs.writeFileSync(helperPath, psScript, 'utf8');
+    const child = spawn(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-File',
+        helperPath,
+        '-Installer',
+        installerPath,
+        '-ParentPid',
+        String(process.pid),
+        '-AppExe',
+        appExePath || '',
+        '-Relaunch',
+        relaunch ? '1' : '0',
+      ],
+      {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      }
+    );
+    child.unref();
+  }
+
+  async function installUpdate({ interactive = false, relaunch = true } = {}) {
+    const filePath = state.downloadedFilePath;
+    if (!filePath || !fs.existsSync(filePath)) {
+      return { success: false, error: 'Downloaded installer file is missing. Please download the update again.' };
+    }
+
+    try {
+      if (!verifyPeExecutableHeader(filePath)) {
+        return { success: false, error: 'Installer verification failed (invalid PE executable).' };
+      }
+      if (state.expectedSha256) {
+        const actualSha = await computeFileSha256(filePath);
+        if (actualSha !== state.expectedSha256) {
+          return { success: false, error: 'Installer SHA-256 verification failed. Please re-download.' };
+        }
+      }
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+
+    if (typeof updateConfig === 'function') {
+      updateConfig({ skipped_update_version: '' });
+    }
+
+    // In unpackaged dev checkouts, launch interactive installer without tearing down source workspace
+    if (!app.isPackaged || interactive) {
+      if (interactive && app.isPackaged) {
+        broadcast({ status: 'installing', installOnQuitPending: false });
+        try {
+          const child = spawn(filePath, [], { detached: true, stdio: 'ignore' });
+          child.unref();
+        } catch (err) {
+          return { success: false, error: err.message };
+        }
+        if (typeof onShutdownForInstall === 'function') {
+          onShutdownForInstall();
+        }
+        return { success: true, mode: 'interactive' };
+      }
+
+      try {
+        const openErr = await shell.openPath(filePath);
+        if (openErr) return { success: false, error: openErr };
+        return {
+          success: true,
+          mode: 'interactive-dev',
+          message: 'Launched installer wizard (running from source checkout; silent in-place self-replace applies to packaged builds).',
+        };
+      } catch (err) {
+        return { success: false, error: err.message };
+      }
+    }
+
+    // Packaged production build: silent NSIS in-place upgrade + optional relaunch after daemon exit
+    broadcast({ status: 'installing', installOnQuitPending: false });
+    try {
+      const exePath = app.getPath('exe');
+      spawnDetachedWindowsUpdateHelper({
+        installerPath: filePath,
+        appExePath: exePath,
+        relaunch,
+      });
+    } catch (err) {
+      return broadcast({ status: 'error', error: `Failed to start update installer: ${err.message}` });
+    }
+
+    if (typeof onShutdownForInstall === 'function') {
+      onShutdownForInstall();
+    }
+    return { success: true, mode: relaunch ? 'silent-relaunch' : 'silent-quit' };
+  }
+
+  function maybeInstallOnQuit() {
+    if (!app.isPackaged) return false;
+    if (state.status !== 'downloaded' || !state.downloadedFilePath) return false;
+    const cfg = typeof readConfig === 'function' ? readConfig() : {};
+    if (!cfg.auto_install_on_quit) return false;
+    try {
+      if (!fs.existsSync(state.downloadedFilePath) || !verifyPeExecutableHeader(state.downloadedFilePath)) {
+        return false;
+      }
+      spawnDetachedWindowsUpdateHelper({
+        installerPath: state.downloadedFilePath,
+        appExePath: app.getPath('exe'),
+        relaunch: false,
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function scheduleNextRecurringCheck(delayMs) {
+    if (checkTimer) {
+      clearTimeout(checkTimer);
+      checkTimer = null;
+    }
+    // Cap individual setTimeout delay at 24 days to avoid 32-bit signed int overflow
+    const MAX_CHUNK_MS = 20 * 24 * 3600 * 1000;
+    if (delayMs > MAX_CHUNK_MS) {
+      checkTimer = setTimeout(() => scheduleNextRecurringCheck(delayMs - MAX_CHUNK_MS), MAX_CHUNK_MS);
+      return;
+    }
+    checkTimer = setTimeout(() => {
+      checkForUpdates({ manual: false }).catch(() => {}).finally(() => {
+        const latestCfg = typeof readConfig === 'function' ? readConfig() : {};
+        configureScheduler(latestCfg, { runStartupCheck: false });
+      });
+    }, delayMs);
+  }
+
+  function configureScheduler(cfg = {}, { runStartupCheck = false } = {}) {
+    if (checkTimer) {
+      clearTimeout(checkTimer);
+      checkTimer = null;
+    }
+    if (startupTimer) {
+      clearTimeout(startupTimer);
+      startupTimer = null;
+    }
+
+    const activeChannel = cfg.update_channel === 'beta' ? 'beta' : 'stable';
+    const nextSkipped = cfg.skipped_update_version !== undefined ? String(cfg.skipped_update_version || '') : state.skippedVersion;
+    broadcast({
+      channel: activeChannel,
+      skippedVersion: nextSkipped,
+      installOnQuitPending: state.status === 'downloaded' && Boolean(cfg.auto_install_on_quit),
+    });
+
+    const autoCheck = cfg.auto_check_updates !== false;
+    const hoursRaw = cfg.update_check_interval_hours !== undefined ? Number(cfg.update_check_interval_hours) : 24;
+    if (!autoCheck || hoursRaw === 0) return;
+
+    const intervalMs = Math.max(1, Number.isFinite(hoursRaw) ? hoursRaw : 24) * 3600 * 1000;
+    if (runStartupCheck) {
+      startupTimer = setTimeout(() => {
+        checkForUpdates({ manual: false }).catch(() => {});
+      }, 8000);
+    }
+    scheduleNextRecurringCheck(intervalMs);
+  }
+
+  function dispose() {
+    if (checkTimer) clearTimeout(checkTimer);
+    if (startupTimer) clearTimeout(startupTimer);
+    checkTimer = null;
+    startupTimer = null;
+    if (activeDownloadReq) {
+      activeDownloadAborted = true;
+      try { activeDownloadReq.destroy(); } catch (_) {}
+    }
+  }
+
+  return {
+    getState,
+    subscribe,
+    checkForUpdates,
+    downloadUpdate,
+    cancelDownload,
+    skipVersion,
+    installUpdate,
+    maybeInstallOnQuit,
+    configureScheduler,
+    dispose,
+  };
+}
+
+module.exports = {
+  DEFAULT_REPO,
+  parseGithubRepo,
+  parseSemver,
+  compareSemver,
+  selectReleaseForChannel,
+  selectWindowsInstallerAsset,
+  parseSha256Sums,
+  extractAssetSha256,
+  verifyPeExecutableHeader,
+  computeFileSha256,
+  createUpdater,
+};

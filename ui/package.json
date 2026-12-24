@@ -42,12 +42,13 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "AntigravityFlow",
+      "include": "installer.nsh",
       "artifactName": "${productName}-Setup-${version}-${arch}.${ext}"
     },
     "extraResources": [
       {
-        "from": "../dist/AntigravityFlowDaemon.exe",
-        "to": "bin/AntigravityFlowDaemon.exe"
+        "from": "../dist/AntigravityFlowDaemon",
+        "to": "bin/AntigravityFlowDaemon"
       }
     ]
   },

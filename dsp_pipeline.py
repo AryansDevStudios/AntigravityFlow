@@ -23,15 +23,24 @@ class AudioDSP:
     def reset(self):
         pass
 
-    def process(self, mono_48k: np.ndarray) -> bytes:
-        if len(mono_48k) == 0:
+    def process(self, mono_samples: np.ndarray, input_rate: int = 48000) -> bytes:
+        if len(mono_samples) == 0:
             return b""
 
         # 1. Zero-bias DC Offset centering
-        mono = mono_48k - np.mean(mono_48k)
+        mono = mono_samples.astype(np.float32, copy=False) - np.mean(mono_samples)
 
-        # 2. Clean 15-tap FIR Anti-Aliasing Decimation (48kHz -> 16kHz)
-        downsampled = np.convolve(mono, self.fir_kernel, mode='same')[::3]
+        # 2. Anti-Aliasing Decimation / Resampling to 16kHz
+        if input_rate == 48000:
+            downsampled = np.convolve(mono, self.fir_kernel, mode='same')[::3]
+        elif input_rate == 16000:
+            downsampled = mono
+        elif input_rate > 0:
+            target_len = max(1, int(round(len(mono) * 16000.0 / float(input_rate))))
+            src_idx = np.linspace(0.0, len(mono) - 1, num=target_len, dtype=np.float32)
+            downsampled = np.interp(src_idx, np.arange(len(mono), dtype=np.float32), mono).astype(np.float32)
+        else:
+            downsampled = mono
 
         # 3. Transparent linear scaling to 16-bit PCM (clean human vocal spectrum)
         scaled = downsampled * self.gain
