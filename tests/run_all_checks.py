@@ -368,12 +368,300 @@ def test_voice_equalizer_pill_and_hotkey_vk_checks():
     print("[PASS] Linear Voice Bands + Hotkey VK Mapping + FloatingPill Render & Config")
 
 
+def test_fast_discovery_and_uia_timeout():
+    import time
+    import llm_refiner
+    import system_context
+
+    # 1. Sub-millisecond Win32 foreground info lookup
+    t0 = time.monotonic()
+    app_name, win_title = system_context.get_fast_foreground_app_info()
+    dt_ms = (time.monotonic() - t0) * 1000.0
+    assert isinstance(app_name, str) and len(app_name) > 0 and isinstance(win_title, str)
+    assert dt_ms < 250.0, f"Fast Win32 foreground lookup took unexpected {dt_ms:.1f}ms"
+
+    # 2. Bounded-timeout UIA context helper never blocks beyond configured ceiling
+    t1 = time.monotonic()
+    ctx = system_context.get_active_system_context(timeout_ms=120.0)
+    assert isinstance(ctx, dict) and "app_name" in ctx and "field_content" in ctx
+    assert (time.monotonic() - t1) < 0.8
+
+    # 3. Hub stat signature + parallel live auth probe aggregation
+    sig1 = llm_refiner._get_hub_daemon_stat_sig()
+    sig2 = llm_refiner._get_hub_daemon_stat_sig()
+    assert isinstance(sig1, tuple) and sig1 == sig2
+
+    orig_post = llm_refiner._post_grpc_json
+    orig_tcp = llm_refiner._is_loopback_tcp_open
+    try:
+        def _mock_post(port, csrf_token, method, payload=None, timeout=1.5):
+            if method == "GetUserStatus":
+                return True, "0", {"userStatus": {"email": "fast@example.com", "name": "Fast User"}}
+            if method == "GetAuthStatus":
+                return True, "0", {"authResult": {"hasValidAuth": True}}
+            if method == "HasAuthToken":
+                return True, "0", {"hasToken": True, "supportsUnifiedLogin": True}
+            return False, "unimplemented", {}
+
+        llm_refiner._post_grpc_json = _mock_post
+        auth_res = llm_refiner._probe_live_auth_on_server(61001, "tok-fast", timeout=1.0)
+        assert auth_res["authenticated"] is True
+        assert auth_res["email"] == "fast@example.com"
+        assert auth_res["supports_unified_login"] is True
+
+        llm_refiner._is_loopback_tcp_open = lambda p, timeout=0.08: int(p) == 61002
+        matched = llm_refiner._probe_first_reachable_port([61000, 61001, 61002], "tok-fast", timeout=0.5)
+        assert matched == 61002, f"Expected concurrent port match 61002, got {matched}"
+    finally:
+        llm_refiner._post_grpc_json = orig_post
+        llm_refiner._is_loopback_tcp_open = orig_tcp
+
+    # 4. Cached Antigravity install metadata consistency
+    i1 = llm_refiner.detect_antigravity_installation(check_running_process=False)
+    i2 = llm_refiner.detect_antigravity_installation(check_running_process=False)
+    assert isinstance(i1, dict) and i1.get("installed") == i2.get("installed")
+    print("[PASS] Fast Win32/UIA Bounded Probe + Parallel Auth/Port Discovery + Install Cache")
+
+
+def test_dsp_accumulator_profiles_and_offline():
+    import base64
+    import numpy as np
+    from dsp_pipeline import AudioDSP
+    from accumulator import TranscriptAccumulator
+    import batch_transcriber
+    import db
+    import offline_fallback
+    import pill
+    import system_context
+
+    # 1. Stateful AudioDSP: continuous DC + phase-continuous FIR decimation + soft limiter
+    dsp = AudioDSP(gain=1.35)
+    t1 = (np.sin(2.0 * np.pi * 300.0 * np.arange(1920) / 48000.0) * 0.25 + 0.1).astype(np.float32)
+    b1 = dsp.process(t1, input_rate=48000)
+    b2 = dsp.process(t1, input_rate=48000)
+    assert len(b1) > 1200 and len(b2) == 1280, f"Unexpected decimated byte sizes: {len(b1)}, {len(b2)}"
+    spike = np.full(1920, 4.0, dtype=np.float32)
+    b_clip = np.frombuffer(dsp.process(spike, input_rate=48000), dtype=np.int16)
+    assert len(b_clip) > 0 and int(np.max(np.abs(b_clip))) <= 32767
+    dsp.reset()
+    assert dsp._dc_est is None and dsp._decim_phase == 0
+
+    # 2. TranscriptAccumulator clause-overlap deduplication
+    assert TranscriptAccumulator.merge_segments(["check the backend logs", "backend logs and restart"]) == "check the backend logs and restart"
+    assert TranscriptAccumulator.merge_segments(["inspect configuration", "configuration settings now"]) == "inspect configuration settings now"
+    acc = TranscriptAccumulator()
+    acc.process_message({"transcription": {"text": "open the project", "isFinal": True}})
+    acc.process_message({"transcription": {"text": "the project tomorrow", "isFinal": False}})
+    assert acc.get_full_text() == "open the project tomorrow"
+
+    # 3. Cursor-aware spacing & case formatting
+    ctx_mid = {"pre_cursor_tail": "we are writing"}
+    assert system_context.adjust_text_for_cursor_context("Python code", ctx_mid, True) == " python code"
+    assert system_context.adjust_text_for_cursor_context("Today", {"pre_cursor_tail": "Hello, "}, True) == "today"
+    assert system_context.adjust_text_for_cursor_context("API ready.", {"pre_cursor_tail": "Use "}, True) == "API ready."
+    assert system_context.adjust_text_for_cursor_context("Next line.", {"pre_cursor_tail": "Done. "}, True) == "Next line."
+
+    # 4. Per-App Auto-Profile resolution
+    cfg = {
+        "enable_ai_polish": True,
+        "ai_preset_mode": "flow",
+        "enable_app_profiles": True,
+        "app_profile_rules": [
+            {"id": "coding", "name": "Code", "match": "code.exe,wt.exe", "ai_preset_mode": "generative", "ai_polish": "off", "enabled": True},
+            {"id": "writing", "name": "Mail", "match": "outlook.exe", "ai_preset_mode": "flow", "ai_polish": "on", "enabled": True},
+        ],
+    }
+    p_code = db.resolve_app_profile("Code.exe", "main.py - VS Code", cfg)
+    assert p_code["matched"] and p_code["enable_ai_polish"] is False and p_code["ai_preset_mode"] == "generative"
+    p_mail = db.resolve_app_profile("OUTLOOK.EXE", "Re: Update", cfg)
+    assert p_mail["matched"] and p_mail["enable_ai_polish"] is True
+
+    # 5. Parallel multi-segment batch recovery + offline ASR/TTS fallback
+    import threading
+    long_pcm = b"\x10\x00" * (16000 * 32)  # 32s (> 28s split threshold)
+    orig_seg = batch_transcriber._transcribe_single_segment
+    try:
+        cnt_lock = threading.Lock()
+        idx_counter = [0]
+        def _fake_seg(pcm_data, port, csrf_token, cascade_id="", pre_cursor_text="", timeout=8.0):
+            with cnt_lock:
+                n = idx_counter[0]
+                idx_counter[0] += 1
+            return "part 0 complete" if n == 0 else "complete next phrase"
+
+        batch_transcriber._transcribe_single_segment = _fake_seg
+        merged_long = batch_transcriber.transcribe_audio_batch(long_pcm, port=57071, csrf_token="tok")
+        assert merged_long == "part 0 complete next phrase", f"Got unexpected parallel merge: {merged_long}"
+    finally:
+        batch_transcriber._transcribe_single_segment = orig_seg
+
+    caps = offline_fallback.get_offline_capabilities()
+    assert caps["offline_tts_available"] is True and caps["offline_asr_available"] is True
+    wav_fb = offline_fallback.synthesize_wav_offline("Ready", rate="+0%")
+    assert wav_fb["success"] is True and wav_fb["format"] == "audio/wav"
+    assert base64.b64decode(wav_fb["audio_b64"])[:4] == b"RIFF"
+
+    # 6. Pill live caption rendering state
+    p = pill.FloatingPill(is_recording_fn=lambda: False)
+    try:
+        p.state = "recording"
+        p.set_live_text("streaming live caption test")
+        p.root.update()
+        assert "..." in p.live_caption and p._status_label_text() == p.live_caption
+    finally:
+        try:
+            p.root.destroy()
+        except Exception:
+            pass
+    print("[PASS] Stateful DSP + Overlap Merge + Cursor Case + App Profiles + Parallel Batch + Offline TTS/ASR + Live Caption")
+
+
+def test_vault_text_redaction_voice_cmds_and_unicode():
+    import sqlite3
+    import numpy as np
+    import crypto_audio
+    import db
+    import formatter
+    import system_context
+    import daemon as daemon_mod
+
+    # 1. Text encryption at rest round-trip (AFV2T:) & plain pass-through
+    sample_secret = "Meet at 5pm regarding project X"
+    enc_text = crypto_audio.protect_text(sample_secret)
+    assert enc_text.startswith("AFV2T:") and sample_secret not in enc_text
+    assert crypto_audio.unprotect_text(enc_text) == sample_secret
+    assert crypto_audio.unprotect_text("plain text row") == "plain text row"
+
+    # 2. Pre-flight secret & token redaction
+    raw_msg = (
+        "Authorization: Bearer super_secret_token_999\n"
+        "OPENAI_API_KEY=sk-proj-AbCdEfGhIjKlMnOpQrStUvWx123456\n"
+        "ghp_1234567890abcdef1234567890abcdef1234\n"
+        "AIzaSyD-9876543210abcdefghijklmnopqr\n"
+        "x-codeium-csrf-token: csrf-secret-xyz"
+    )
+    redacted = crypto_audio.redact_secrets(raw_msg)
+    assert "super_secret_token_999" not in redacted
+    assert "sk-proj-AbCdEfGhIjKlMnOpQrStUvWx123456" not in redacted
+    assert "ghp_1234567890abcdef1234567890abcdef1234" not in redacted
+    assert "AIzaSyD-9876543210abcdefghijklmnopqr" not in redacted
+    assert "csrf-secret-xyz" not in redacted
+
+    # 3. Encrypted SQLite storage + search decryption fallback + assistant vault
+    tmp_dir = tempfile.mkdtemp(prefix="af_text_vault_")
+    orig_data = db.DATA_DIR
+    orig_rec = db.RECORDINGS_DIR
+    orig_hist = db.HISTORY_PATH
+    orig_cfg = db.CONFIG_PATH
+    orig_db_path = db.DB_PATH
+    orig_init = db._DB_INITIALIZED
+    orig_appdata = os.environ.get("APPDATA")
+    try:
+        os.environ["APPDATA"] = tmp_dir
+        crypto_audio.reset_vault_key_cache()
+        db.close_cached_db()
+        db.DATA_DIR = os.path.join(tmp_dir, "AntigravityFlow")
+        db.RECORDINGS_DIR = os.path.join(db.DATA_DIR, "recordings")
+        db.HISTORY_PATH = os.path.join(db.DATA_DIR, "history.json")
+        db.CONFIG_PATH = os.path.join(db.DATA_DIR, "config.json")
+        db.DB_PATH = os.path.join(db.DATA_DIR, "flow.db")
+        db._DB_INITIALIZED = False
+        db.init_db(force=True)
+        cfg = db.load_config()
+        cfg["encrypt_text_history"] = True
+        db.save_config(cfg)
+
+        entry = db.save_dictation(
+            "Confidential deployment notes for cluster alpha",
+            1.5,
+            app_name="Code.exe",
+        )
+        did = entry["id"]
+        conn = sqlite3.connect(db.DB_PATH)
+        stored_row = conn.execute("SELECT text FROM dictations WHERE id = ?", (did,)).fetchone()
+        conn.close()
+        assert stored_row and str(stored_row[0]).startswith("AFV2T:"), "Expected encrypted DB text row"
+
+        fetched = db.get_dictation_by_id(did)
+        assert fetched and fetched["text"] == "Confidential deployment notes for cluster alpha"
+        hits = db.search_history("cluster alpha", limit=10)
+        assert any(h["id"] == did for h in hits), "Encrypted row search decryption failed"
+
+        turn_res = db.save_assistant_turn(
+            conversation_id="conv-vault-test",
+            user_text="Check quarterly numbers",
+            assistant_text="Quarterly margin improved by 12 percent.",
+            thinking="Secret chain of thought note",
+            model_id="gemini-test",
+        )
+        conv_id = turn_res["conversation_id"]
+        conv_list = db.list_assistant_conversations(limit=10)
+        assert any(c["id"] == conv_id and "Quarterly" in c["last_preview"] for c in conv_list)
+        full_conv = db.get_assistant_conversation(conv_id)
+        assert full_conv and len(full_conv["messages"]) == 2
+        assert full_conv["messages"][1]["content"] == "Quarterly margin improved by 12 percent."
+        assert full_conv["messages"][1]["thinking"] == "Secret chain of thought note"
+    finally:
+        db.close_cached_db()
+        db.DATA_DIR = orig_data
+        db.RECORDINGS_DIR = orig_rec
+        db.HISTORY_PATH = orig_hist
+        db.CONFIG_PATH = orig_cfg
+        db.DB_PATH = orig_db_path
+        db._DB_INITIALIZED = orig_init
+        crypto_audio.reset_vault_key_cache()
+        if orig_appdata is None:
+            os.environ.pop("APPDATA", None)
+        else:
+            os.environ["APPDATA"] = orig_appdata
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    # 4. Spoken formatting & editing commands
+    cmd_out = formatter.apply_voice_commands(
+        "Keep opening line. Wrong draft scratch that corrected sentence new line bullet point item one new paragraph next block",
+        enabled=True,
+    )
+    assert "Wrong draft" not in cmd_out and "corrected sentence" in cmd_out
+    assert "• item one" in cmd_out
+    assert "\n\nnext block" in cmd_out
+
+    # 5. Zero-clipboard SendInput Unicode INPUT structure count (down+up per UTF-16LE code unit)
+    arr, item_sz = system_context.build_unicode_sendinput_batch("Hi 😀")
+    assert len(arr) == 10 and item_sz > 0, f"Expected 10 INPUT events for 'Hi 😀' (5 UTF-16LE code units), got {len(arr)}"
+    assert arr[0].union.ki.dwFlags == 0x0004  # KEYEVENTF_UNICODE
+
+    # 6. Noise-gate threshold sensitivity in band extractor
+    t_arr = np.arange(1024, dtype=np.float32) / 16000.0
+    quiet_tone = (0.010 * np.sin(2.0 * np.pi * 440.0 * t_arr)).astype(np.float32)
+    lvl_sensitive, bands_sensitive = daemon_mod.DictationDaemon._compute_voice_bands(quiet_tone, 16000, noise_floor=0.002)
+    lvl_strict, bands_strict = daemon_mod.DictationDaemon._compute_voice_bands(quiet_tone, 16000, noise_floor=0.020)
+    assert lvl_sensitive > 0.0 and lvl_strict == 0.0 and sum(bands_strict) == 0.0
+
+    # 7. Onboarding default flag & production config defaults completeness
+    assert db.DEFAULT_CONFIG.get("onboarding_completed") is False
+    for expected_key in (
+        "paste_insertion_mode",
+        "enable_voice_commands",
+        "mic_noise_floor",
+        "enable_secret_redaction",
+        "encrypt_text_history",
+        "assistant_pinned_prompts",
+        "onboarding_completed",
+    ):
+        assert expected_key in db.DEFAULT_CONFIG, f"Missing DEFAULT_CONFIG key: {expected_key}"
+
+    print("[PASS] Vault Text Encryption + Secret Redaction + Voice Directives + Unicode SendInput + Mic Noise Gate")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
     test_local_bridge_authentication_and_log_rotation()
     test_sendinput_and_pill_geometry()
     test_voice_equalizer_pill_and_hotkey_vk_checks()
+    test_fast_discovery_and_uia_timeout()
+    test_dsp_accumulator_profiles_and_offline()
+    test_vault_text_redaction_voice_cmds_and_unicode()
     print("\nAll automated security & architecture checks PASSED!")
 
 

@@ -241,17 +241,45 @@ def apply_vocabulary(text: str, vocab: dict = None) -> str:
         return text
     return combined.sub(lambda m: lookup.get(m.group(0).lower(), m.group(0)), text)
 
-def format_transcript(raw_text: str, category: str = "Other Tasks") -> str:
-    """Formats raw ASR transcript by applying custom vocabulary & technical acronyms
-    while preserving spacing and structure.
-    """
+def apply_voice_commands(text: str, enabled: bool = True) -> str:
+    """Applies spoken editing and formatting directives ('scratch that', 'new line', 'new paragraph', 'bullet point')."""
+    if not enabled or not text or not text.strip():
+        return text
+
+    out = text
+    # 1. 'scratch that' / 'delete last sentence': removes the preceding clause/sentence cleanly
+    scratch_pat = re.compile(
+        r"(?:^|(?<=[.!?\n]))\s*[^.!?\n]*?\b(?:scratch that|delete (?:the )?last sentence)\b[.,;:\s]*",
+        flags=re.IGNORECASE,
+    )
+    for _ in range(4):
+        new_out = scratch_pat.sub(" ", out)
+        if new_out == out:
+            break
+        out = new_out
+
+    # 2. Spoken paragraphs, line breaks, and bullets across all applications
+    out = re.sub(r"[ \t]*\b(?:new paragraph|next paragraph)\b[.,;:\s]*", "\n\n", out, flags=re.IGNORECASE)
+    out = re.sub(r"[ \t]*\b(?:new line|next line)\b[.,;:\s]*", "\n", out, flags=re.IGNORECASE)
+    out = re.sub(r"(?:^|(?<=\s)|(?<=\n))\bbullet point\b[:,\s]+", lambda m: "\n• ", out, flags=re.IGNORECASE)
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    out = re.sub(r"[ \t]+\n", "\n", out)
+    out = re.sub(r"\n[ \t]+", "\n", out)
+    return out.strip()
+
+
+def format_transcript(raw_text: str, category: str = "Other Tasks", voice_commands: bool = True) -> str:
+    """Formats raw ASR transcript by applying custom vocabulary, acronyms, and voice structure commands."""
     if not raw_text or not raw_text.strip():
         return raw_text
     clean_text = raw_text.strip()
-    return apply_vocabulary(clean_text)
+    formatted = apply_vocabulary(clean_text)
+    if voice_commands:
+        formatted = apply_voice_commands(formatted, enabled=True)
+    return formatted
 
 
-def cleanup_transcript(raw_text: str, category: str = "Other Tasks") -> str:
+def cleanup_transcript(raw_text: str, category: str = "Other Tasks", voice_commands: bool = True) -> str:
     """Deterministic local cleanup fallback used whenever AI enhancement fails or is unavailable.
 
     Removes verbal hesitation fillers, stutters, duplicated function words, ASR spacing/pause
@@ -287,6 +315,8 @@ def cleanup_transcript(raw_text: str, category: str = "Other Tasks") -> str:
     text = normalize_numbers_and_metrics(text)
     if category:
         text = apply_app_profile(text, category)
+    if voice_commands:
+        text = apply_voice_commands(text, enabled=True)
     text = apply_vocabulary(text)
     text = re.sub(r'[ \t]+', ' ', text).strip()
 

@@ -2,6 +2,7 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:*">
   <title>AntigravityFlow AI</title>
   <!-- KaTeX for LaTeX Math & Chemistry -->
   <link rel="stylesheet" href="node_modules/katex/dist/katex.min.css">
@@ -888,6 +889,28 @@
             </div>
             <input id="policy-tts-autospeak" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0" checked>
           </label>
+
+          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="min-w-0">
+              <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
+                <span data-icon="shield-check" data-icon-class="w-3 h-3 text-emerald-400"></span>
+                <span class="truncate">Pre-Flight Secret Redaction</span>
+              </div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Masks API keys, JWTs &amp; tokens</div>
+            </div>
+            <input id="policy-secret-redaction" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer shrink-0" checked>
+          </label>
+
+          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="min-w-0">
+              <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
+                <span data-icon="monitor" data-icon-class="w-3 h-3 text-cyan-400"></span>
+                <span class="truncate">Native 1080p Snapshots</span>
+              </div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Sharp 1:1 text for dense UI/code</div>
+            </div>
+            <input id="policy-native-res" type="checkbox" class="w-3.5 h-3.5 accent-cyan-500 rounded cursor-pointer shrink-0" checked>
+          </label>
         </div>
 
         <div class="flex items-center justify-between gap-2 pt-1 flex-wrap">
@@ -1222,7 +1245,14 @@
     </div>
 
     <!-- Bottom Input Composer -->
-    <div class="px-2.5 py-2 pr-3.5 border-t shrink-0 min-w-0" style="background: var(--header-bg); border-color: var(--card-border);">
+    <div class="px-2.5 py-2 pr-3.5 border-t shrink-0 min-w-0 relative" style="background: var(--header-bg); border-color: var(--card-border);">
+      <div id="pinned-snippets-popover" class="hidden absolute bottom-full left-2.5 right-3.5 mb-1.5 p-2 rounded-xl border shadow-2xl space-y-1.5 z-30 max-h-56 overflow-y-auto custom-scroll" style="background: var(--panel-bg); border-color: var(--card-border);">
+        <div class="flex items-center justify-between text-[9.5px] font-mono uppercase px-1" style="color: var(--text-muted);">
+          <span>Pinned Prompt Snippets</span>
+          <button id="btn-close-pinned-popover" type="button" class="hover:text-rose-400 cursor-pointer">×</button>
+        </div>
+        <div id="pinned-snippets-popover-list" class="space-y-1"></div>
+      </div>
       <div class="composer-shell flex items-end gap-1 border rounded-2xl p-1 shadow-inner min-w-0" style="background: var(--input-bg); border-color: var(--input-border);">
         <div class="flex items-center gap-0.5 shrink-0 pb-0.5 pl-0.5">
           <!-- Mic Button (Hold to Talk OR Quick-Tap to Toggle) -->
@@ -1243,6 +1273,16 @@
           <!-- Live Web Search Toggle -->
           <button id="btn-web-search" type="button" class="w-7 h-7 rounded-xl border flex items-center justify-center transition cursor-pointer shrink-0 opacity-80 hover:opacity-100" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Force Live Web Search (Off)">
             <span data-icon="globe" data-icon-class="w-3.5 h-3.5"></span>
+          </button>
+
+          <!-- Pinned Prompt Quick-Insert Popover -->
+          <button id="btn-pinned-menu" type="button" class="w-7 h-7 rounded-xl border flex items-center justify-center transition cursor-pointer shrink-0 opacity-80 hover:opacity-100" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Insert saved prompt snippet">
+            <span data-icon="layers" data-icon-class="w-3.5 h-3.5"></span>
+          </button>
+
+          <!-- Pin Prompt Snippet -->
+          <button id="btn-pin-prompt" type="button" class="w-7 h-7 rounded-xl border flex items-center justify-center transition cursor-pointer shrink-0 opacity-80 hover:opacity-100" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Pin typed message as a quick starter snippet">
+            <span data-icon="pin" data-icon-class="w-3.5 h-3.5"></span>
           </button>
         </div>
 
@@ -1377,6 +1417,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const btnPromptMic = document.getElementById('btn-prompt-mic');
     const btnSnap = document.getElementById('btn-snap-screen');
     const btnWebSearch = document.getElementById('btn-web-search');
+    const btnPinPrompt = document.getElementById('btn-pin-prompt');
     const screenshotTray = document.getElementById('screenshot-tray');
     const screenshotThumb = document.getElementById('screenshot-thumb');
     const screenshotRes = document.getElementById('screenshot-res');
@@ -2854,6 +2895,130 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     }
 
+    const DEFAULT_PINNED_PROMPTS = [
+      'Look at my screen and explain what is shown.',
+      'Inspect the active directory files and summarize the project status.',
+      'Explain and improve the text currently on my clipboard.'
+    ];
+    let pinnedPrompts = [...DEFAULT_PINNED_PROMPTS];
+
+    function formatPinnedChipLabel(promptText, idx) {
+      if (typeof promptText === 'object' && promptText !== null) {
+        return String(promptText.title || promptText.prompt || `Snippet ${idx + 1}`).trim();
+      }
+      const text = String(promptText || '').trim();
+      if (text === DEFAULT_PINNED_PROMPTS[0]) return 'Summarize screen';
+      if (text === DEFAULT_PINNED_PROMPTS[1]) return 'Inspect project';
+      if (text === DEFAULT_PINNED_PROMPTS[2]) return 'Improve clipboard';
+      return text.length > 26 ? `${text.slice(0, 25)}…` : text;
+    }
+
+    function getPinnedPromptValue(item) {
+      if (typeof item === 'object' && item !== null) return String(item.prompt || '').trim();
+      return String(item || '').trim();
+    }
+
+    function renderStarterChipsHtml() {
+      const list = (Array.isArray(pinnedPrompts) && pinnedPrompts.length > 0) ? pinnedPrompts : DEFAULT_PINNED_PROMPTS;
+      return list.map((item, idx) => {
+        const promptText = getPinnedPromptValue(item);
+        const label = formatPinnedChipLabel(item, idx);
+        return `
+          <div class="inline-flex items-center rounded-lg border overflow-hidden transition hover:border-amber-500/40" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <button type="button" class="btn-starter-chip px-2 py-1 text-[9.5px] font-medium transition cursor-pointer" style="color: var(--text-main);" data-starter-prompt="${escapeHtml(promptText)}" title="${escapeHtml(promptText)}">${escapeHtml(label)}</button>
+            <button type="button" class="btn-unpin-chip px-1 py-1 text-[9px] opacity-55 hover:opacity-100 hover:text-rose-400 cursor-pointer border-l" style="border-color: var(--ctrl-border); color: var(--text-muted);" data-pin-idx="${idx}" title="Remove snippet">×</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function refreshStarterChipsRows() {
+      const html = renderStarterChipsHtml();
+      document.querySelectorAll('.starter-chips-row').forEach((row) => {
+        row.innerHTML = html;
+      });
+      const popList = document.getElementById('pinned-snippets-popover-list');
+      if (popList) {
+        const list = (Array.isArray(pinnedPrompts) && pinnedPrompts.length > 0) ? pinnedPrompts : DEFAULT_PINNED_PROMPTS;
+        popList.innerHTML = list.map((item, idx) => {
+          const promptText = getPinnedPromptValue(item);
+          const label = formatPinnedChipLabel(item, idx);
+          return `
+            <div class="flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-[10.5px]" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+              <button type="button" class="btn-pop-insert flex-1 text-left truncate cursor-pointer hover:text-amber-300" style="color: var(--text-main);" data-starter-prompt="${escapeHtml(promptText)}" title="${escapeHtml(promptText)}">${escapeHtml(label)} <span class="opacity-50 font-mono text-[9px]">— ${escapeHtml(promptText)}</span></button>
+              <button type="button" class="btn-unpin-chip px-1 opacity-60 hover:opacity-100 hover:text-rose-400 cursor-pointer shrink-0" data-pin-idx="${idx}" title="Remove snippet">×</button>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    const btnPinnedMenu = document.getElementById('btn-pinned-menu');
+    const pinnedPopover = document.getElementById('pinned-snippets-popover');
+    if (btnPinnedMenu && pinnedPopover) {
+      btnPinnedMenu.addEventListener('click', (e) => {
+        e.stopPropagation();
+        refreshStarterChipsRows();
+        pinnedPopover.classList.toggle('hidden');
+      });
+      document.getElementById('btn-close-pinned-popover')?.addEventListener('click', () => {
+        pinnedPopover.classList.add('hidden');
+      });
+      pinnedPopover.addEventListener('click', (e) => {
+        const unpin = e.target.closest('.btn-unpin-chip');
+        if (unpin) {
+          const idx = parseInt(unpin.dataset.pinIdx || '-1', 10);
+          if (idx >= 0 && idx < pinnedPrompts.length) {
+            pinnedPrompts.splice(idx, 1);
+            refreshStarterChipsRows();
+            window.api?.saveConfig?.({ assistant_pinned_prompts: pinnedPrompts }).catch(() => {});
+          }
+          return;
+        }
+        const pick = e.target.closest('.btn-pop-insert');
+        if (pick && inputField) {
+          const txt = pick.dataset.starterPrompt || '';
+          if (txt) {
+            inputField.value = txt;
+            inputField.dispatchEvent(new Event('input'));
+            inputField.focus();
+          }
+          pinnedPopover.classList.add('hidden');
+        }
+      });
+      document.addEventListener('click', (e) => {
+        if (!pinnedPopover.contains(e.target) && !btnPinnedMenu.contains(e.target)) {
+          pinnedPopover.classList.add('hidden');
+        }
+      });
+    }
+
+    if (btnPinPrompt) {
+      btnPinPrompt.addEventListener('click', async () => {
+        const raw = (inputField?.value || '').trim();
+        if (!raw) {
+          if (inputField) {
+            inputField.placeholder = 'Type a prompt first, then click Pin...';
+            inputField.focus();
+            setTimeout(() => {
+              if (!currentScreenshot) inputField.placeholder = 'Ask AI (Shift+Enter for newline)...';
+            }, 2200);
+          }
+          return;
+        }
+        const existing = pinnedPrompts.filter((p) => getPinnedPromptValue(p) !== raw);
+        pinnedPrompts = [raw, ...existing].slice(0, 8);
+        refreshStarterChipsRows();
+        if (window.api?.saveConfig) {
+          await window.api.saveConfig({ assistant_pinned_prompts: pinnedPrompts }).catch(() => {});
+        }
+        btnPinPrompt.classList.add('border-emerald-500/60', 'text-emerald-300');
+        setTimeout(() => {
+          btnPinPrompt.classList.remove('border-emerald-500/60', 'text-emerald-300');
+        }, 1200);
+      });
+    }
+
     btnRemoveScreenshot.addEventListener('click', () => {
       currentScreenshot = null;
       screenshotTray.classList.add('hidden');
@@ -3076,9 +3241,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             ${uiIcon(execMeta.icon, 'w-3 h-3')}<span>${escapeHtml(execMeta.summary)}</span>
           </div>
           <div class="starter-chips-row flex items-center justify-center gap-1.5 flex-wrap max-w-[340px] pt-0.5">
-            <button type="button" class="btn-starter-chip px-2 py-1 rounded-lg border text-[9.5px] font-medium transition cursor-pointer hover:border-amber-500/40" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" data-starter-prompt="Look at my screen and explain what is shown.">Summarize screen</button>
-            <button type="button" class="btn-starter-chip px-2 py-1 rounded-lg border text-[9.5px] font-medium transition cursor-pointer hover:border-amber-500/40" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" data-starter-prompt="Inspect the active directory files and summarize the project status.">Inspect project</button>
-            <button type="button" class="btn-starter-chip px-2 py-1 rounded-lg border text-[9.5px] font-medium transition cursor-pointer hover:border-amber-500/40" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" data-starter-prompt="Explain and improve the text currently on my clipboard.">Improve clipboard</button>
+            ${renderStarterChipsHtml()}
           </div>
           <div id="empty-recent-chats" class="hidden w-full max-w-[330px] pt-1 space-y-1 text-left"></div>
         </div>
@@ -3099,6 +3262,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     chatStream.addEventListener('click', (e) => {
+      const unpin = e.target.closest('.btn-unpin-chip');
+      if (unpin) {
+        const idx = parseInt(unpin.dataset.pinIdx || '-1', 10);
+        if (idx >= 0 && idx < pinnedPrompts.length) {
+          pinnedPrompts.splice(idx, 1);
+          refreshStarterChipsRows();
+          window.api?.saveConfig?.({ assistant_pinned_prompts: pinnedPrompts }).catch(() => {});
+        }
+        return;
+      }
       const chip = e.target.closest('.btn-starter-chip');
       if (!chip || !inputField) return;
       const promptText = chip.dataset.starterPrompt || '';
@@ -3581,23 +3754,30 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     }
 
-    // Real-time vocal intensity stream from daemon
+    // Real-time vocal intensity + live partial caption stream from daemon
     if (window.api && window.api.onAssistantVoiceLevel) {
       window.api.onAssistantVoiceLevel((evt) => {
         if (!evt) return;
         const rec = Boolean(evt.recording);
         const isAi = evt.session_type === 'ai';
+        const lbl = document.getElementById('voice-indicator-label');
         if (rec && isAi && !assistantIsRecording) {
           assistantIsRecording = true;
           ttsQueue.cancel();
           voiceIndicator.classList.remove('hidden');
           geminiCard.classList.add('listening');
           btnPromptMic.classList.add('ring-2', 'ring-amber-400');
+          if (lbl) lbl.textContent = 'Listening...';
         } else if (!rec && assistantIsRecording) {
           assistantIsRecording = false;
           voiceIndicator.classList.add('hidden');
           geminiCard.classList.remove('listening');
           btnPromptMic.classList.remove('ring-2', 'ring-amber-400');
+          if (lbl) lbl.textContent = 'Listening...';
+        }
+        if (rec && isAi && lbl && typeof evt.partial_text === 'string' && evt.partial_text.trim()) {
+          const cap = evt.partial_text.trim();
+          lbl.textContent = cap.length > 56 ? `...${cap.slice(-53)}` : cap;
         }
         renderAssistantVoiceBands(evt.bands, rec && isAi, evt.level);
       });
@@ -3698,6 +3878,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const policyEnableVision = document.getElementById('policy-enable-vision');
     const policyTtsEnabled = document.getElementById('policy-tts-enabled');
     const policyTtsAutoSpeak = document.getElementById('policy-tts-autospeak');
+    const policySecretRedaction = document.getElementById('policy-secret-redaction');
+    const policyNativeRes = document.getElementById('policy-native-res');
     const policyThemeSelect = document.getElementById('policy-theme');
 
     function getExecModeMeta(mode, enabled = true) {
@@ -3750,6 +3932,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       ttsAutoSpeakVoice = cfg.tts_auto_speak_voice !== false;
       if (policyTtsEnabled) policyTtsEnabled.checked = cfg.tts_enabled !== false;
       if (policyTtsAutoSpeak) policyTtsAutoSpeak.checked = cfg.tts_auto_speak_voice !== false;
+      if (policySecretRedaction) policySecretRedaction.checked = cfg.enable_secret_redaction !== false;
+      if (policyNativeRes) policyNativeRes.checked = cfg.screen_native_resolution !== false;
 
       isScreenVisionEnabled = cfg.enable_screen_vision !== false;
       if (policyEnableVision) policyEnableVision.checked = isScreenVisionEnabled;
@@ -3767,6 +3951,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       applyAssistantAppearanceStyle(cfg);
       syncCustomizationControls(cfg);
+
+      if (Array.isArray(cfg.assistant_pinned_prompts)) {
+        pinnedPrompts = cfg.assistant_pinned_prompts.filter(Boolean);
+      }
+      refreshStarterChipsRows();
 
       applyModelSelectionFromConfig(cfg);
 
@@ -4257,6 +4446,20 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         ttsAutoSpeakVoice = policyTtsAutoSpeak.checked;
         if (window.api && window.api.saveConfig) {
           await window.api.saveConfig({ tts_auto_speak_voice: policyTtsAutoSpeak.checked });
+        }
+      });
+    }
+    if (policySecretRedaction) {
+      policySecretRedaction.addEventListener('change', async () => {
+        if (window.api && window.api.saveConfig) {
+          await window.api.saveConfig({ enable_secret_redaction: policySecretRedaction.checked });
+        }
+      });
+    }
+    if (policyNativeRes) {
+      policyNativeRes.addEventListener('change', async () => {
+        if (window.api && window.api.saveConfig) {
+          await window.api.saveConfig({ screen_native_resolution: policyNativeRes.checked });
         }
       });
     }

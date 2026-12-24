@@ -1,6 +1,8 @@
+import base64
 import ctypes
 import hashlib
 import os
+import re
 import struct
 import tempfile
 import threading
@@ -264,3 +266,55 @@ def load_decrypted_pcm(file_path: str) -> bytes:
     """Reads encrypted audio file and returns raw PCM bytes for re-transcription."""
     wav_bytes = load_decrypted_wav(file_path)
     return wav_to_pcm_bytes(wav_bytes)
+
+
+_TEXT_ENC_PREFIX = "AFV2T:"
+_TEXT_AAD = b"AntigravityFlow.TextVault.v2"
+
+
+def protect_text(plaintext: str) -> str:
+    """Encrypts non-empty UTF-8 text with the DPAPI-sealed AES-256-GCM master key."""
+    s = str(plaintext or "")
+    if not s:
+        return ""
+    if s.startswith(_TEXT_ENC_PREFIX):
+        return s
+    master_key = get_or_create_vault_key()
+    nonce = os.urandom(12)
+    ct = AESGCM(master_key).encrypt(nonce, s.encode("utf-8"), _TEXT_AAD)
+    return _TEXT_ENC_PREFIX + base64.b64encode(nonce + ct).decode("ascii")
+
+
+def unprotect_text(stored: str) -> str:
+    """Transparently decrypts AFV2T-sealed text or returns legacy plaintext unchanged."""
+    s = str(stored or "")
+    if not s or not s.startswith(_TEXT_ENC_PREFIX):
+        return s
+    try:
+        blob = base64.b64decode(s[len(_TEXT_ENC_PREFIX):])
+        if len(blob) < 12 + 16:
+            return ""
+        nonce, ct = blob[:12], blob[12:]
+        master_key = get_or_create_vault_key()
+        return AESGCM(master_key).decrypt(nonce, ct, _TEXT_AAD).decode("utf-8")
+    except Exception:
+        return "[Encrypted with unavailable DPAPI user key]"
+
+
+_SECRET_PATTERNS = (
+    (re.compile(r"(?i)(authorization\s*:\s*bearer\s+)[A-Za-z0-9._\-+/=]{12,}"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(x-(?:codeium-csrf|antigravityflow)-token\s*[:=]\s*)[A-Za-z0-9._\-+/=]{8,}"), r"\1[REDACTED]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{6,}\b"), "[REDACTED_JWT]"),
+    (re.compile(r"\b(?:sk-(?:proj-|ant-)?|ghp_|gho_|github_pat_|AIza|AKIA)[A-Za-z0-9_-]{14,}\b"), "[REDACTED_KEY]"),
+    (re.compile(r"(?i)\b([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_KEY|AUTH_TOKEN|PRIVATE_KEY|ACCESS_TOKEN|ACCESS_KEY))\s*=\s*([\"']?)([^\s\"'`\r\n]{6,})\2"), r"\1=[REDACTED]"),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Masks tokens, JWTs, API keys, and .env secrets before external LLM or diagnostic export."""
+    out = str(text or "")
+    if not out:
+        return out
+    for pat, repl in _SECRET_PATTERNS:
+        out = pat.sub(repl, out)
+    return out

@@ -494,10 +494,19 @@ def execute_system_command(
         try:
             res = subprocess.run([py_bin, "-c", clean_cmd], **run_kwargs)
             dur = round(time.time() - start_time, 2)
+            out_txt = _truncate_output(res.stdout)
+            err_txt = _truncate_output(res.stderr)
+            if cfg.get("enable_secret_redaction", True):
+                try:
+                    import crypto_audio
+                    out_txt = crypto_audio.redact_secrets(out_txt)
+                    err_txt = crypto_audio.redact_secrets(err_txt)
+                except Exception:
+                    pass
             return {
                 "success": res.returncode == 0,
-                "stdout": _truncate_output(res.stdout),
-                "stderr": _truncate_output(res.stderr),
+                "stdout": out_txt,
+                "stderr": err_txt,
                 "exit_code": res.returncode,
                 "duration": dur,
                 "command": clean_cmd,
@@ -577,10 +586,19 @@ def execute_system_command(
             ]
         res = subprocess.run(shell_cmd, **run_kwargs)
         dur = round(time.time() - start_time, 2)
+        out_txt = _truncate_output(res.stdout)
+        err_txt = _truncate_output(res.stderr)
+        if cfg.get("enable_secret_redaction", True):
+            try:
+                import crypto_audio
+                out_txt = crypto_audio.redact_secrets(out_txt)
+                err_txt = crypto_audio.redact_secrets(err_txt)
+            except Exception:
+                pass
         return {
             "success": res.returncode == 0,
-            "stdout": _truncate_output(res.stdout),
-            "stderr": _truncate_output(res.stderr),
+            "stdout": out_txt,
+            "stderr": err_txt,
             "exit_code": res.returncode,
             "duration": dur,
             "command": clean_cmd,

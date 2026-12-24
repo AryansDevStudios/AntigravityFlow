@@ -256,6 +256,7 @@ class FloatingPill:
         self.anim_job = None
         self._pump_job = None
         self.text = ""
+        self.live_caption = ""
         self._last_active_time = time.time()
         self._show_time = time.time()
 
@@ -347,6 +348,8 @@ class FloatingPill:
         if self.state == "processing":
             return "AI..." if self.session_type == "ai" else "Working..."
         if self.state == "recording":
+            if self.live_caption:
+                return self.live_caption
             return "Listening"
         if self.state == "idle":
             return "Ready"
@@ -590,6 +593,8 @@ class FloatingPill:
             self.state = state
             self._last_active_time = time.time()
             self._non_recording_ticks = 0
+            if state != "recording":
+                self.live_caption = ""
             if state == "idle":
                 self.hover_cancel = False
                 self.hover_confirm = False
@@ -597,6 +602,20 @@ class FloatingPill:
                     self.volume_level = 0.0
                     self._raw_bands = [0.0] * 7
             if self.is_visible:
+                self._sync_geometry_for_active_monitor(recenter_if_unpositioned=not self._user_dragged)
+        self._run_on_ui(_do)
+
+    def set_live_text(self, text: str = ""):
+        """Updates trailing live caption shown on the pill while recording (when text label is visible)."""
+        clean = " ".join(str(text or "").strip().split())
+        if len(clean) > 24:
+            clean = "..." + clean[-21:].lstrip()
+
+        def _do():
+            if clean == self.live_caption:
+                return
+            self.live_caption = clean
+            if self.is_visible and self.state == "recording" and self._should_render_label():
                 self._sync_geometry_for_active_monitor(recenter_if_unpositioned=not self._user_dragged)
         self._run_on_ui(_do)
 

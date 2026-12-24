@@ -21,10 +21,20 @@ for btn_id in [
     "cfg-asst-font-size", "cfg-asst-bg-opacity", "cfg-asst-window-opacity",
     "cfg-asst-blur", "cfg-asst-corner-radius", "cfg-asst-always-on-top", "cfg-asst-hide-capture",
     "cfg-pill-visibility", "cfg-pill-layout", "cfg-pill-scale", "cfg-pill-text-size",
-    "cfg-pill-opacity", "cfg-pill-blur", "cfg-pill-sensitivity", "btn-dash-preview-pill"
+    "cfg-pill-opacity", "cfg-pill-blur", "cfg-pill-sensitivity", "btn-dash-preview-pill",
+    "cfg-undo-paste-hotkey", "btn-record-undo-paste",
+    "cfg-smart-cursor-formatting", "cfg-offline-fallback", "cfg-app-profiles-enabled",
+    "cfg-paste-insertion-mode", "cfg-voice-commands", "cfg-mic-noise-floor", "btn-test-mic",
+    "cfg-secret-redaction", "cfg-encrypt-text-history",
+    "btn-export-transcripts-csv", "btn-export-transcripts-md", "btn-export-diagnostics",
+    "btn-open-onboarding", "btn-open-onboarding-maint", "onboarding-modal",
+    "ob-user-name", "ob-mic-device", "ob-btn-test-mic", "ob-ptt-hotkey", "ob-paste-mode",
+    "macros-mirror-voice-commands", "gen-mirror-app-profiles", "ai-mirror-secret-redaction",
+    "ai-pinned-prompts-list", "ai-new-pinned-input", "btn-ai-add-pinned"
 ]:
     assert f'id="{btn_id}"' in html, f"Missing element #{btn_id}"
     print(f"[OK] Found element #{btn_id}")
+assert 'http-equiv="Content-Security-Policy"' in html, "Missing Content-Security-Policy meta tag in index.html"
 
 # Check assistant.html customization controls & zero fake sine-wave keyframes
 ASST_PATH = os.path.join(BASE_DIR, "ui", "assistant.html")
@@ -36,9 +46,11 @@ for asst_id in [
     "asst-cust-font-size", "asst-cust-bg-opacity", "asst-cust-win-opacity", "asst-cust-blur",
     "pill-cust-visibility", "pill-cust-layout", "pill-cust-scale", "pill-cust-text-size",
     "pill-cust-opacity", "pill-cust-blur", "pill-cust-sensitivity", "btn-preview-pill",
-    "btn-voice-finish", "btn-voice-cancel"
+    "btn-voice-finish", "btn-voice-cancel", "btn-pin-prompt",
+    "btn-pinned-menu", "pinned-snippets-popover", "policy-secret-redaction", "policy-native-res"
 ]:
     assert f'id="{asst_id}"' in asst_html, f"Missing assistant element #{asst_id}"
+assert 'http-equiv="Content-Security-Policy"' in asst_html, "Missing Content-Security-Policy meta tag in assistant.html"
 print("[OK] Verified assistant.html customization controls and linear equalizer markup")
 
 # Check tag balance for <section>, <aside>, <main>, <script>, <div>

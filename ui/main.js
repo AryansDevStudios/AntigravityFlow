@@ -749,7 +749,27 @@ const DEFAULT_APP_CONFIG = {
   pill_sensitivity: 1.2,
   pill_accent: 'gold',
   pill_position: 'right',
-  pill_hide_from_capture: false
+  pill_hide_from_capture: false,
+  undo_paste_hotkey: 'alt+z',
+  smart_cursor_formatting: true,
+  enable_offline_fallback: true,
+  enable_app_profiles: true,
+  app_profile_rules: [
+    { id: 'coding', name: 'Code & Terminal', match: 'code.exe,cursor.exe,antigravity.exe,windowsterminal.exe,wt.exe,powershell.exe,pwsh.exe,cmd.exe', ai_preset_mode: 'flow', ai_polish: 'inherit', enabled: true },
+    { id: 'writing', name: 'Docs & Email', match: 'outlook.exe,olk.exe,winword.exe,thunderbird.exe,gmail,notion', ai_preset_mode: 'flow', ai_polish: 'inherit', enabled: true },
+    { id: 'chat', name: 'Chat & Messaging', match: 'slack.exe,teams.exe,ms-teams.exe,discord.exe,whatsapp.exe,telegram.exe', ai_preset_mode: 'flow', ai_polish: 'inherit', enabled: true }
+  ],
+  paste_insertion_mode: 'auto',
+  enable_voice_commands: true,
+  mic_noise_floor: 0.0065,
+  enable_secret_redaction: true,
+  encrypt_text_history: true,
+  onboarding_completed: false,
+  assistant_pinned_prompts: [
+    'Look at my screen and explain what is shown.',
+    'Inspect the active directory files and summarize the project status.',
+    'Explain and improve the text currently on my clipboard.'
+  ]
 };
 
 function sendToAllWindows(channel, payload) {
@@ -967,6 +987,13 @@ if (!gotTheLock) {
       console.error('[Updater] Initialization error:', updErr.message);
     }
 
+    try {
+      const { session } = require('electron');
+      session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+        callback(false);
+      });
+    } catch (_) {}
+
     app.on('activate', () => {
       showMainWindow();
     });
@@ -995,12 +1022,22 @@ function createWindow(showOnReady = !process.argv.includes('--hidden')) {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       backgroundThrottling: !showOnReady,
       spellcheck: false
     }
   });
 
   mainWindow.loadFile('index.html');
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!url || !url.startsWith('file://')) {
+      event.preventDefault();
+      if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
+        shell.openExternal(url).catch(() => {});
+      }
+    }
+  });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
@@ -1236,6 +1273,7 @@ function createAssistantWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       backgroundThrottling: false,
       spellcheck: false
     }
@@ -1260,6 +1298,15 @@ function createAssistantWindow() {
   applyAssistantWindowAppearance(savedCfg);
 
   assistantWindow.loadFile('assistant.html');
+
+  assistantWindow.webContents.on('will-navigate', (event, url) => {
+    if (!url || !url.startsWith('file://')) {
+      event.preventDefault();
+      if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
+        shell.openExternal(url).catch(() => {});
+      }
+    }
+  });
 
   assistantWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
@@ -2945,6 +2992,31 @@ ipcMain.handle('trigger-dictation', async (event, params) => {
   }
 });
 
+ipcMain.handle('undo-last-paste', async () => {
+  try {
+    return await callDaemonControl('/dictation/undo-last', {}, 2500);
+  } catch (_) {
+    return { success: false, error: 'Daemon not reachable' };
+  }
+});
+
+ipcMain.handle('start-mic-test', async (event, opts) => {
+  try {
+    const duration = Number((opts && opts.duration) || 20.0);
+    return await callDaemonControl('/audio/mic-test/start', { duration }, 3000);
+  } catch (_) {
+    return { success: false, error: 'Daemon not reachable' };
+  }
+});
+
+ipcMain.handle('stop-mic-test', async () => {
+  try {
+    return await callDaemonControl('/audio/mic-test/stop', {}, 2000);
+  } catch (_) {
+    return { success: false, error: 'Daemon not reachable' };
+  }
+});
+
 ipcMain.handle('get-system-theme', () => {
   return {
     shouldUseDarkColors: nativeTheme.shouldUseDarkColors,
@@ -3087,6 +3159,137 @@ ipcMain.handle('export-settings-bundle', async () => {
     return { success: true, filePath: dlg.filePath };
   } catch (e) {
     return { success: false, error: e.message };
+  }
+});
+
+function redactDiagText(raw) {
+  return String(raw || '')
+    .replace(/(authorization\s*:\s*bearer\s+)[A-Za-z0-9._\-+/=]{12,}/gi, '$1[REDACTED]')
+    .replace(/(x-(?:codeium-csrf|antigravityflow)-token\s*[:=]\s*)[A-Za-z0-9._\-+/=]{8,}/gi, '$1[REDACTED]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{6,}\b/g, '[REDACTED_JWT]')
+    .replace(/\b(?:sk-(?:proj-|ant-)?|ghp_|gho_|github_pat_|AIza|AKIA)[A-Za-z0-9_-]{14,}\b/g, '[REDACTED_KEY]')
+    .replace(/\b([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_KEY|AUTH_TOKEN|PRIVATE_KEY|ACCESS_TOKEN|ACCESS_KEY))\s*=\s*(["']?)([^\s"'`\r\n]{6,})\2/gi, '$1=[REDACTED]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[REDACTED_EMAIL]');
+}
+
+ipcMain.handle('export-transcripts', async (event, opts) => {
+  try {
+    const fmt = (opts && opts.format === 'md') ? 'md' : 'csv';
+    const parentWin = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow : undefined;
+    const stamp = new Date().toISOString().slice(0, 10);
+    const dlg = await dialog.showSaveDialog(parentWin, {
+      title: `Export Dictations as ${fmt.toUpperCase()}`,
+      defaultPath: `AntigravityFlow-Transcripts-${stamp}.${fmt}`,
+      filters: [
+        fmt === 'md'
+          ? { name: 'Markdown Document', extensions: ['md'] }
+          : { name: 'CSV Spreadsheet', extensions: ['csv'] }
+      ]
+    });
+    if (dlg.canceled || !dlg.filePath) return { success: false, canceled: true };
+
+    let items = [];
+    try {
+      const dRes = await callDaemonControl('/assistant/history', {}, 5000);
+      if (dRes && dRes.success && Array.isArray(dRes.data)) items = dRes.data;
+    } catch (_) {}
+
+    let outStr = '';
+    if (fmt === 'md') {
+      const lines = [`# AntigravityFlow Transcript Export (${stamp})`, '', `Total entries: ${items.length}`, ''];
+      for (const it of items) {
+        lines.push(`## ${it.timestamp || ''} — ${it.app_name || 'Desktop'} (${it.session_type || 'dictate'})`);
+        if (it.window_title) lines.push(`*Window: ${it.window_title}*`);
+        lines.push('', String(it.text || '').trim(), '');
+      }
+      outStr = lines.join('\n');
+    } else {
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const rows = [['id', 'timestamp', 'session_type', 'app_name', 'window_title', 'duration_seconds', 'word_count', 'wpm', 'category', 'text'].map(esc).join(',')];
+      for (const it of items) {
+        rows.push([it.id, it.timestamp, it.session_type, it.app_name, it.window_title, it.duration_seconds, it.word_count, it.wpm, it.category, it.text].map(esc).join(','));
+      }
+      outStr = '\uFEFF' + rows.join('\r\n');
+    }
+    writeFileAtomicSync(dlg.filePath, outStr);
+    return { success: true, filePath: dlg.filePath, count: items.length };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+});
+
+ipcMain.handle('export-diagnostics-bundle', async () => {
+  const osMod = require('os');
+  const stageDir = fs.mkdtempSync(path.join(osMod.tmpdir(), 'agf-diag-'));
+  try {
+    const parentWin = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow : undefined;
+    const stamp = new Date().toISOString().slice(0, 10);
+    const dlg = await dialog.showSaveDialog(parentWin, {
+      title: 'Export Redacted Diagnostics Bundle',
+      defaultPath: `AntigravityFlow-Diagnostics-${stamp}.zip`,
+      filters: [{ name: 'ZIP Archive', extensions: ['zip'] }]
+    });
+    if (dlg.canceled || !dlg.filePath) return { success: false, canceled: true };
+
+    const cfgCopy = { ...DEFAULT_APP_CONFIG, ...readMainConfigSync() };
+    delete cfgCopy.user_name;
+    delete cfgCopy.ai_system_prompt;
+    delete cfgCopy.ai_custom_prompt;
+    delete cfgCopy.ai_assistant_system_prompt;
+    delete cfgCopy.ai_assistant_custom_prompt;
+    delete cfgCopy.ai_flow_presets;
+    delete cfgCopy.ai_assistant_presets;
+    delete cfgCopy.assistant_pinned_prompts;
+
+    let daemonStatus = null;
+    let audioDevs = null;
+    try { daemonStatus = await callDaemonControlGet('/status', 1500); } catch (_) {}
+    try { audioDevs = await callDaemonControlGet('/assistant/audio-devices?refresh=0', 1800); } catch (_) {}
+
+    const summary = {
+      generated_at: new Date().toISOString(),
+      app_version: app.getVersion(),
+      electron: process.versions.electron,
+      node: process.versions.node,
+      arch: process.arch,
+      platform: process.platform,
+      os_release: osMod.release(),
+      daemon_status: daemonStatus,
+      audio_devices: audioDevs,
+      sanitized_config: JSON.parse(redactDiagText(JSON.stringify(cfgCopy))),
+    };
+    fs.writeFileSync(path.join(stageDir, 'diagnostics_summary.json'), JSON.stringify(summary, null, 2), 'utf-8');
+
+    for (const logName of ['daemon_stdout.log', 'daemon_crash.log', 'ui_crash.log']) {
+      const lp = path.join(DATA_DIR, logName);
+      if (fs.existsSync(lp)) {
+        try {
+          const rawLog = fs.readFileSync(lp, 'utf-8');
+          const tail = rawLog.slice(-150000);
+          fs.writeFileSync(path.join(stageDir, logName), redactDiagText(tail), 'utf-8');
+        } catch (_) {}
+      }
+    }
+
+    if (fs.existsSync(dlg.filePath)) {
+      try { fs.unlinkSync(dlg.filePath); } catch (_) {}
+    }
+    const zipPs = `
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory('${stageDir.replace(/'/g, "''")}', '${dlg.filePath.replace(/'/g, "''")}')
+`;
+    const encCmd = Buffer.from(zipPs, 'utf16le').toString('base64');
+    await new Promise((resolve, reject) => {
+      const { execFile } = require('child_process');
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encCmd], { windowsHide: true, timeout: 15000 }, (err) => {
+        if (err) reject(err); else resolve();
+      });
+    });
+    return { success: true, filePath: dlg.filePath };
+  } catch (e) {
+    return { success: false, error: e.message };
+  } finally {
+    try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch (_) {}
   }
 });
 

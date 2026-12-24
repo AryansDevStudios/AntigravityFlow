@@ -88,6 +88,7 @@ a = Analysis(
         'quota_service',
         'uiautomation',
         'retranscribe',
+        'offline_fallback',
         'winrt',
     ] + winrt_hidden,
     hookspath=[],

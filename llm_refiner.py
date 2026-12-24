@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import http.client
 import io
@@ -5,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import ssl
 import subprocess
@@ -45,6 +47,10 @@ _TLS_ALL_CONNS = []
 _TLS_MAX_IDLE_SEC = 45.0
 _AUTH_STATE_CACHE_LOCK = threading.Lock()
 _AUTH_STATE_CACHE = {"sig": None, "result": None}
+_INSTALL_LOC_LOCK = threading.Lock()
+_INSTALL_LOC_CACHE = {"ts": 0.0, "data": None}
+# Long-lived worker pool preserves per-thread keep-alive TLS connections across concurrent RPC probes
+_PROBE_POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="AGProbe")
 
 
 def reset_tls_connections(port: int = None):
@@ -239,6 +245,35 @@ def _clear_server_caches():
                 os.remove(cache_file)
         except Exception:
             pass
+
+
+def _get_hub_daemon_stat_sig() -> tuple:
+    """Fast mtime/size signature over Antigravity hub_*.json files (zero process walking)."""
+    user_prof = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    daemon_dirs = (
+        os.path.join(user_prof, ".gemini", "antigravity", "daemon"),
+        os.path.join(user_prof, ".gemini", "antigravity-ide", "daemon"),
+    )
+    sig_parts = []
+    for ddir in daemon_dirs:
+        if not ddir or not os.path.isdir(ddir):
+            sig_parts.append((ddir, None))
+            continue
+        try:
+            st_dir = os.stat(ddir)
+            entries = sorted(f for f in os.listdir(ddir) if f.startswith("hub_") and f.endswith(".json"))
+            file_sigs = []
+            for fname in entries[:12]:
+                fp = os.path.join(ddir, fname)
+                try:
+                    fst = os.stat(fp)
+                    file_sigs.append((fname, fst.st_mtime_ns, fst.st_size))
+                except OSError:
+                    file_sigs.append((fname, None, None))
+            sig_parts.append((ddir, st_dir.st_mtime_ns, tuple(file_sigs)))
+        except OSError:
+            sig_parts.append((ddir, None))
+    return tuple(sig_parts)
 
 
 def _vscdb_stat_sig(candidates: list) -> tuple:
@@ -475,89 +510,132 @@ def _find_antigravity_registry_install():
     return None, None
 
 
-def detect_antigravity_installation(check_running_process: bool = True) -> dict:
+def detect_antigravity_installation(check_running_process: bool = True, refresh: bool = False) -> dict:
     """Detects whether Google Antigravity (App, IDE, CLI, or Language Server) is installed on the system."""
     local_app = os.environ.get('LOCALAPPDATA', '')
     prog_files = os.environ.get('PROGRAMFILES', '')
     prog_x86 = os.environ.get('PROGRAMFILES(X86)', '')
 
-    ls_path = find_language_server_binary()
-    app_path = None
-    cli_path = None
-    install_dir = None
-    source = None
-    running = False
+    now = time.monotonic()
+    static_hit = None
+    with _INSTALL_LOC_LOCK:
+        cached = _INSTALL_LOC_CACHE.get("data")
+        if cached and not refresh and (now - float(_INSTALL_LOC_CACHE.get("ts") or 0.0)) < 30.0:
+            probe_path = cached.get("app_path") or cached.get("language_server_path") or cached.get("cli_path")
+            if not probe_path or os.path.exists(probe_path):
+                static_hit = dict(cached)
 
-    app_candidates = []
-    for base, exe in (
-        (os.path.join(local_app, 'Programs', 'Antigravity'), 'Antigravity.exe'),
-        (os.path.join(local_app, 'Programs', 'Antigravity IDE'), 'Antigravity IDE.exe'),
-        (os.path.join(local_app, 'Programs', 'Google', 'Antigravity'), 'Antigravity.exe'),
-        (os.path.join(prog_files, 'Antigravity'), 'Antigravity.exe'),
-        (os.path.join(prog_files, 'Antigravity IDE'), 'Antigravity IDE.exe'),
-        (os.path.join(prog_files, 'Google', 'Antigravity'), 'Antigravity.exe'),
-        (os.path.join(prog_x86, 'Antigravity'), 'Antigravity.exe'),
-        (os.path.join(prog_x86, 'Antigravity IDE'), 'Antigravity IDE.exe'),
-    ):
-        if base and not base.startswith('\\'):
-            app_candidates.append(os.path.join(base, exe))
+    if static_hit is not None:
+        ls_path = static_hit.get("language_server_path")
+        app_path = static_hit.get("app_path")
+        cli_path = static_hit.get("cli_path")
+        install_dir = static_hit.get("install_dir")
+        source = static_hit.get("source")
+    else:
+        ls_path = find_language_server_binary()
+        app_path = None
+        cli_path = None
+        install_dir = None
+        source = None
 
-    for cand in app_candidates:
-        if cand and os.path.isfile(cand):
-            app_path = cand
-            install_dir = os.path.dirname(cand)
-            source = "ide" if "antigravity ide" in cand.lower() else "desktop_app"
-            break
+        app_candidates = []
+        for base, exe in (
+            (os.path.join(local_app, 'Programs', 'Antigravity'), 'Antigravity.exe'),
+            (os.path.join(local_app, 'Programs', 'Antigravity IDE'), 'Antigravity IDE.exe'),
+            (os.path.join(local_app, 'Programs', 'Google', 'Antigravity'), 'Antigravity.exe'),
+            (os.path.join(prog_files, 'Antigravity'), 'Antigravity.exe'),
+            (os.path.join(prog_files, 'Antigravity IDE'), 'Antigravity IDE.exe'),
+            (os.path.join(prog_files, 'Google', 'Antigravity'), 'Antigravity.exe'),
+            (os.path.join(prog_x86, 'Antigravity'), 'Antigravity.exe'),
+            (os.path.join(prog_x86, 'Antigravity IDE'), 'Antigravity IDE.exe'),
+        ):
+            if base and not base.startswith('\\'):
+                app_candidates.append(os.path.join(base, exe))
 
-    cli_candidates = [
-        shutil.which("agy"),
-        shutil.which("antigravity"),
-        shutil.which("antigravity-ide"),
-        os.path.join(local_app, "agy", "bin", "agy.exe") if local_app else "",
-        os.path.join(local_app, "Microsoft", "WindowsApps", "agy.exe") if local_app else "",
-        os.path.join(local_app, "Microsoft", "WindowsApps", "antigravity.exe") if local_app else "",
-    ]
-    for cand in cli_candidates:
-        if cand and os.path.isfile(cand) and "antigravityflow" not in cand.lower():
-            cli_path = cand
-            if not install_dir:
+        for cand in app_candidates:
+            if cand and os.path.isfile(cand):
+                app_path = cand
                 install_dir = os.path.dirname(cand)
-            if not source:
-                source = "cli"
-            break
+                source = "ide" if "antigravity ide" in cand.lower() else "desktop_app"
+                break
 
-    if ls_path and not source:
-        source = "language_server"
-        if not install_dir:
-            install_dir = os.path.dirname(ls_path)
+        cli_candidates = [
+            shutil.which("agy"),
+            shutil.which("antigravity"),
+            shutil.which("antigravity-ide"),
+            os.path.join(local_app, "agy", "bin", "agy.exe") if local_app else "",
+            os.path.join(local_app, "Microsoft", "WindowsApps", "agy.exe") if local_app else "",
+            os.path.join(local_app, "Microsoft", "WindowsApps", "antigravity.exe") if local_app else "",
+        ]
+        for cand in cli_candidates:
+            if cand and os.path.isfile(cand) and "antigravityflow" not in cand.lower():
+                cli_path = cand
+                if not install_dir:
+                    install_dir = os.path.dirname(cand)
+                if not source:
+                    source = "cli"
+                break
 
-    if not (app_path or ls_path or cli_path):
-        reg_exe, reg_dir = _find_antigravity_registry_install()
-        if reg_exe:
-            app_path = reg_exe
-            install_dir = reg_dir
-            source = "registry"
+        if ls_path and not source:
+            source = "language_server"
+            if not install_dir:
+                install_dir = os.path.dirname(ls_path)
 
+        if not (app_path or ls_path or cli_path):
+            reg_exe, reg_dir = _find_antigravity_registry_install()
+            if reg_exe:
+                app_path = reg_exe
+                install_dir = reg_dir
+                source = "registry"
+
+        if app_path or ls_path or cli_path:
+            with _INSTALL_LOC_LOCK:
+                _INSTALL_LOC_CACHE["ts"] = time.monotonic()
+                _INSTALL_LOC_CACHE["data"] = {
+                    "language_server_path": ls_path,
+                    "app_path": app_path,
+                    "cli_path": cli_path,
+                    "install_dir": install_dir,
+                    "source": source,
+                }
+
+    running = False
     if check_running_process:
+        # Fast path: check PIDs in hub_*.json before scanning the full OS process table
         try:
-            for p in psutil.process_iter(['name', 'exe']):
-                pname = (p.info.get('name') or '').lower()
-                pexe = (p.info.get('exe') or '')
-                if 'antigravityflow' in pname or 'antigravityflow' in pexe.lower():
-                    continue
-                if pname in ('antigravity.exe', 'antigravity ide.exe', 'agy.exe') or 'language_server' in pname:
-                    running = True
-                    if not source:
-                        source = "running_process"
-                    if not app_path and pexe and os.path.isfile(pexe):
-                        if 'language_server' in pname:
-                            ls_path = ls_path or pexe
-                        else:
-                            app_path = pexe
-                        install_dir = install_dir or os.path.dirname(pexe)
-                    break
+            for hub in _find_running_hub_servers():
+                running = True
+                if not source:
+                    source = "running_process"
+                break
         except Exception:
             pass
+        if not running:
+            try:
+                for p in psutil.process_iter(['name']):
+                    pname = (p.info.get('name') or '').lower()
+                    if 'antigravityflow' in pname:
+                        continue
+                    if pname in ('antigravity.exe', 'antigravity ide.exe', 'agy.exe') or 'language_server' in pname:
+                        pexe = ''
+                        try:
+                            pexe = p.exe() or ''
+                        except Exception:
+                            pass
+                        if 'antigravityflow' in pexe.lower():
+                            continue
+                        running = True
+                        if not source:
+                            source = "running_process"
+                        if not app_path and pexe and os.path.isfile(pexe):
+                            if 'language_server' in pname:
+                                ls_path = ls_path or pexe
+                            else:
+                                app_path = pexe
+                            install_dir = install_dir or os.path.dirname(pexe)
+                        break
+            except Exception:
+                pass
 
     installed = bool(app_path or ls_path or cli_path or running)
     return {
@@ -756,10 +834,22 @@ def _probe_https_port(port: int, csrf_token: str, timeout: float = 0.6) -> bool:
 
 
 def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5) -> dict:
-    """Queries live HasAuthToken, GetAuthStatus, and GetUserStatus on an active language server."""
-    ok_us, gs_us, us_data = _post_grpc_json(port, csrf_token, "GetUserStatus", {}, timeout=timeout)
-    ok_as, _gs_as, as_data = _post_grpc_json(port, csrf_token, "GetAuthStatus", {}, timeout=timeout)
-    ok_ht, _gs_ht, ht_data = _post_grpc_json(port, csrf_token, "HasAuthToken", {}, timeout=timeout)
+    """Queries live HasAuthToken, GetAuthStatus, and GetUserStatus concurrently on pooled keep-alive TLS sockets."""
+    fut_us = _PROBE_POOL.submit(_post_grpc_json, port, csrf_token, "GetUserStatus", {}, timeout)
+    fut_as = _PROBE_POOL.submit(_post_grpc_json, port, csrf_token, "GetAuthStatus", {}, timeout)
+    fut_ht = _PROBE_POOL.submit(_post_grpc_json, port, csrf_token, "HasAuthToken", {}, timeout)
+    try:
+        ok_us, gs_us, us_data = fut_us.result(timeout=timeout + 0.5)
+    except Exception:
+        ok_us, gs_us, us_data = False, "timeout", {}
+    try:
+        ok_as, _gs_as, as_data = fut_as.result(timeout=timeout + 0.5)
+    except Exception:
+        ok_as, as_data = False, {}
+    try:
+        ok_ht, _gs_ht, ht_data = fut_ht.result(timeout=timeout + 0.5)
+    except Exception:
+        ok_ht, ht_data = False, {}
 
     user_status = (us_data.get("userStatus") or {}) if (ok_us and isinstance(us_data, dict)) else {}
     auth_res = (as_data.get("authResult") or {}) if (ok_as and isinstance(as_data, dict)) else {}
@@ -789,22 +879,12 @@ def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5)
 
 
 def _find_running_hub_servers():
-    """Finds live Antigravity Desktop/IDE Hub language_server instances via daemon hub_*.json discovery files."""
+    """Finds live Antigravity Desktop/IDE Hub language_server instances by reading hub_*.json FIRST (zero process_iter)."""
     user_prof = os.environ.get("USERPROFILE") or os.path.expanduser("~")
-    daemon_dirs = [
+    daemon_dirs = (
         os.path.join(user_prof, ".gemini", "antigravity", "daemon"),
         os.path.join(user_prof, ".gemini", "antigravity-ide", "daemon"),
-    ]
-    live_ls_procs = {}
-    for p in psutil.process_iter(["pid", "name", "cmdline"]):
-        try:
-            pname = (p.info.get("name") or "").lower()
-            if "language_server" in pname:
-                cmd = " ".join(p.info.get("cmdline") or [])
-                live_ls_procs[int(p.info["pid"])] = ("--host_bridge_url" in cmd.lower(), cmd)
-        except Exception:
-            continue
-
+    )
     hub_candidates = []
     for ddir in daemon_dirs:
         if not ddir or not os.path.isdir(ddir):
@@ -821,9 +901,17 @@ def _find_running_hub_servers():
                     pid = int(data.get("pid") or 0)
                     https_port = int(data.get("httpsPort") or 0)
                     csrf_token = str(data.get("csrfToken") or "").strip()
-                    if pid not in live_ls_procs or not https_port or not csrf_token:
+                    if pid <= 0 or https_port <= 0 or not csrf_token:
                         continue
-                    is_host_bridge, _cmd = live_ls_procs[pid]
+                    try:
+                        proc = psutil.Process(pid)
+                        pname = (proc.name() or "").lower()
+                        if "language_server" not in pname:
+                            continue
+                        cmd = " ".join(proc.cmdline() or [])
+                    except Exception:
+                        continue
+                    is_host_bridge = "--host_bridge_url" in cmd.lower()
                     hub_candidates.append({
                         "pid": pid,
                         "port": https_port,
@@ -841,7 +929,60 @@ def _find_running_hub_servers():
     return hub_candidates
 
 
-def _probe_running_servers():
+def _is_loopback_tcp_open(port: int, timeout: float = 0.08) -> bool:
+    """Sub-millisecond TCP loopback check before doing a full TLS handshake."""
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _probe_first_reachable_port(ports: list, csrf_token: str, timeout: float = 0.45):
+    """Concurrently filters open loopback ports and verifies CSRF auth, preserving port priority order."""
+    if not ports:
+        return None
+    unique_ports = []
+    seen = set()
+    for p in ports:
+        try:
+            pi = int(p)
+        except Exception:
+            continue
+        if pi > 0 and pi not in seen:
+            seen.add(pi)
+            unique_ports.append(pi)
+    if not unique_ports:
+        return None
+    if len(unique_ports) == 1:
+        p = unique_ports[0]
+        return p if _probe_https_port(p, csrf_token, timeout=timeout) else None
+
+    tcp_futures = {p: _PROBE_POOL.submit(_is_loopback_tcp_open, p, 0.08) for p in unique_ports}
+    open_ports = []
+    for p in unique_ports:
+        try:
+            if tcp_futures[p].result(timeout=0.15):
+                open_ports.append(p)
+        except Exception:
+            pass
+    if not open_ports:
+        return None
+    if len(open_ports) == 1:
+        p = open_ports[0]
+        return p if _probe_https_port(p, csrf_token, timeout=timeout) else None
+
+    tls_futures = {p: _PROBE_POOL.submit(_probe_https_port, p, csrf_token, timeout) for p in open_ports}
+    for p in open_ports:
+        try:
+            if tls_futures[p].result(timeout=timeout + 0.2):
+                return p
+        except Exception:
+            pass
+    return None
+
+
+def _probe_running_servers(return_meta: bool = False):
     """Finds the authoritative live Antigravity language_server (Hub first, standalone second),
     automatically invalidating stale standalone processes after account switches or sign-out."""
     local_auth = get_antigravity_local_auth_state()
@@ -849,11 +990,14 @@ def _probe_running_servers():
     local_fp = local_auth.get("fingerprint") or ""
     local_email = (local_auth.get("email") or "").strip().lower()
 
+    def _ret(p, tok, meta=None):
+        if return_meta:
+            return p, tok, (meta or {})
+        return p, tok
+
     # 1. Check live Antigravity Desktop / IDE Hub servers first (hub_*.json)
-    # Real Hubs receive live login/logout & account-switch updates directly from Antigravity.
     for hub in _find_running_hub_servers():
-        if _probe_https_port(hub["port"], hub["csrf_token"], timeout=0.55):
-            # Retire any redundant detached standalone server if live Desktop Hub is active
+        if _probe_https_port(hub["port"], hub["csrf_token"], timeout=0.45):
             if hub["is_host_bridge"]:
                 terminate_spawned_language_server()
             _save_server_cache(
@@ -863,16 +1007,14 @@ def _probe_running_servers():
                 is_hub=hub["is_host_bridge"],
                 auth_fingerprint=local_fp,
             )
-            return hub["port"], hub["csrf_token"]
+            return _ret(hub["port"], hub["csrf_token"], {"is_hub": bool(hub["is_host_bridge"]), "live_auth": None})
 
-    # If user explicitly signed out of Antigravity Desktop and no live Hub is running,
-    # retire any detached standalone server so stale OAuth creds in RAM are never reused.
     if local_signed_out:
         terminate_spawned_language_server()
         _clear_server_caches()
-        return None, None
+        return _ret(None, None)
 
-    # 2. Fast Cache Check: Only reuse cached server if fingerprint & auth match current account
+    # 2. Fast Cache Check: single parallel auth+reachability probe instead of serial probes
     for cache_path in _get_cache_paths():
         if os.path.exists(cache_path):
             try:
@@ -887,14 +1029,19 @@ def _probe_running_servers():
                     except Exception:
                         pass
                     continue
-                if cached_port and cached_token and _probe_https_port(cached_port, cached_token, timeout=0.5):
-                    live_auth = _probe_live_auth_on_server(cached_port, cached_token, timeout=0.8)
-                    live_email = (live_auth.get("email") or "").strip().lower()
-                    if local_email and live_email and live_email != local_email:
-                        terminate_spawned_language_server()
-                        _clear_server_caches()
-                        continue
-                    return cached_port, cached_token
+                if cached_port and cached_token and _is_loopback_tcp_open(cached_port, timeout=0.06):
+                    live_auth = _probe_live_auth_on_server(cached_port, cached_token, timeout=0.75)
+                    if live_auth.get("reachable"):
+                        live_email = (live_auth.get("email") or "").strip().lower()
+                        if local_email and live_email and live_email != local_email:
+                            terminate_spawned_language_server()
+                            _clear_server_caches()
+                            continue
+                        return _ret(
+                            cached_port,
+                            cached_token,
+                            {"is_hub": bool(c.get("is_hub")), "live_auth": live_auth},
+                        )
                 try:
                     os.remove(cache_path)
                 except Exception:
@@ -902,22 +1049,21 @@ def _probe_running_servers():
             except Exception:
                 pass
 
-    # 3. Check all running language_server processes on the system via psutil (standalone fallback)
+    # 3. Check running language_server processes via cheap name filter before reading cmdline
     candidates = []
-    for p in psutil.process_iter(['name', 'cmdline', 'pid']):
+    for p in psutil.process_iter(['pid', 'name']):
         try:
             name = (p.info.get('name') or '').lower()
             if 'language_server' in name:
-                cmd = ' '.join(p.info.get('cmdline') or [])
-                candidates.append((0 if '--host_bridge_url' in cmd.lower() else 1, p))
+                cmd_list = p.cmdline() or []
+                cmd = ' '.join(cmd_list)
+                candidates.append((0 if '--host_bridge_url' in cmd.lower() else 1, p, cmd))
         except Exception:
             continue
     candidates.sort(key=lambda item: item[0])
 
-    for _prio, server_proc in candidates:
+    for _prio, server_proc, cmd in candidates:
         try:
-            cmd_list = server_proc.info.get('cmdline') or []
-            cmd = ' '.join(cmd_list)
             token_match = re.search(r'--csrf_token[=\s]+([^\s"\']+)', cmd, re.IGNORECASE)
             csrf_token = token_match.group(1) if token_match else None
             if not csrf_token:
@@ -942,21 +1088,6 @@ def _probe_running_servers():
             except Exception:
                 pass
 
-            if not ports:
-                try:
-                    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000) if os.name == 'nt' else 0
-                    out = subprocess.check_output(['netstat', '-ano'], text=True, timeout=2.0, creationflags=flags)
-                    pid_str = str(server_proc.pid)
-                    for line in out.splitlines():
-                        if pid_str in line and 'LISTENING' in line:
-                            m = re.search(r'(?:127\.0\.0\.1|0\.0\.0\.0):(\d+)', line)
-                            if m:
-                                p_val = int(m.group(1))
-                                if p_val not in ports:
-                                    ports.append(p_val)
-                except Exception:
-                    pass
-
             hb_match = re.search(r'--host_bridge_url=https?://127\.0\.0\.1:(\d+)', cmd)
             if hb_match:
                 try:
@@ -972,28 +1103,49 @@ def _probe_running_servers():
                     ports.append(candidate)
 
             is_standalone = '--host_bridge_url' not in cmd.lower()
-            for port in ports:
-                if _probe_https_port(port, csrf_token, timeout=0.5):
-                    # Verify standalone process doesn't belong to a stale/different account
-                    if is_standalone and local_email:
-                        live_auth = _probe_live_auth_on_server(port, csrf_token, timeout=0.8)
-                        live_email = (live_auth.get("email") or "").strip().lower()
-                        if live_email and live_email != local_email:
-                            _kill_pid_tree_if_standalone(server_proc.pid)
-                            _clear_server_caches()
-                            break
-                    _save_server_cache(
-                        port,
-                        csrf_token,
-                        spawned_pid=server_proc.pid if is_standalone else None,
-                        is_hub=not is_standalone,
-                        auth_fingerprint=local_fp,
-                    )
-                    return port, csrf_token
+            matched_port = _probe_first_reachable_port(ports, csrf_token, timeout=0.45)
+            if not matched_port:
+                try:
+                    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000) if os.name == 'nt' else 0
+                    out = subprocess.check_output(['netstat', '-ano'], text=True, timeout=1.5, creationflags=flags)
+                    pid_str = str(server_proc.pid)
+                    extra_ports = []
+                    for line in out.splitlines():
+                        if pid_str in line and 'LISTENING' in line:
+                            m = re.search(r'(?:127\.0\.0\.1|0\.0\.0\.0):(\d+)', line)
+                            if m:
+                                p_val = int(m.group(1))
+                                if p_val not in ports and p_val not in extra_ports:
+                                    extra_ports.append(p_val)
+                    matched_port = _probe_first_reachable_port(extra_ports, csrf_token, timeout=0.45)
+                except Exception:
+                    matched_port = None
+
+            if matched_port:
+                live_auth = None
+                if is_standalone and local_email:
+                    live_auth = _probe_live_auth_on_server(matched_port, csrf_token, timeout=0.75)
+                    live_email = (live_auth.get("email") or "").strip().lower()
+                    if live_email and live_email != local_email:
+                        _kill_pid_tree_if_standalone(server_proc.pid)
+                        _clear_server_caches()
+                        continue
+                _save_server_cache(
+                    matched_port,
+                    csrf_token,
+                    spawned_pid=server_proc.pid if is_standalone else None,
+                    is_hub=not is_standalone,
+                    auth_fingerprint=local_fp,
+                )
+                return _ret(
+                    matched_port,
+                    csrf_token,
+                    {"is_hub": not is_standalone, "live_auth": live_auth},
+                )
         except Exception:
             continue
 
-    return None, None
+    return _ret(None, None)
 
 
 def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_start: bool = False) -> dict:
@@ -1076,38 +1228,36 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
     }
 
 
-def discover_server(raise_on_error=True, auto_start=True):
+def discover_server_with_meta(raise_on_error=True, auto_start=True):
+    """Discovers live Antigravity Language Server and returns (port, csrf_token, meta_dict)."""
     local_auth = get_antigravity_local_auth_state()
-    port, csrf_token = _probe_running_servers()
+    port, csrf_token, meta = _probe_running_servers(return_meta=True)
     if port and csrf_token:
-        return port, csrf_token
+        return port, csrf_token, meta
 
-    # Do not spawn a fresh detached standalone LS when user is explicitly signed out in Antigravity
     if local_auth.get("vscdb_present") and local_auth.get("signed_in") is False:
         if raise_on_error:
             raise RuntimeError(
                 "You are signed out of Google Antigravity. Sign in inside the Antigravity app to use AI models and dictation."
             )
-        return None, None
+        return None, None, {}
 
-    # 4. Not running or unresponsive: Auto-launch standalone process safely under lock
     if auto_start:
         with _LS_START_LOCK:
-            port, csrf_token = _probe_running_servers()
+            port, csrf_token, meta = _probe_running_servers(return_meta=True)
             if port and csrf_token:
-                return port, csrf_token
+                return port, csrf_token, meta
 
             proc = start_language_server_process()
             if proc and _SPAWNED_LS_PORT and _SPAWNED_LS_TOKEN:
                 port = _SPAWNED_LS_PORT
                 csrf_token = _SPAWNED_LS_TOKEN
-                # Poll port for up to 8.0s with 0.8s TLS handshake allowance
                 start_poll = time.time()
                 while time.time() - start_poll < 8.0:
                     if proc.poll() is not None:
                         break
-                    time.sleep(0.25)
-                    if _probe_https_port(port, csrf_token, timeout=0.8):
+                    time.sleep(0.12)
+                    if _is_loopback_tcp_open(port, timeout=0.06) and _probe_https_port(port, csrf_token, timeout=0.6):
                         _save_server_cache(
                             port,
                             csrf_token,
@@ -1116,7 +1266,7 @@ def discover_server(raise_on_error=True, auto_start=True):
                             auth_fingerprint=local_auth.get("fingerprint") or "",
                         )
                         _log(f"[LLM Refiner] Connected to standalone language_server on port {port} in {time.time() - start_poll:.2f}s")
-                        return port, csrf_token
+                        return port, csrf_token, {"is_hub": False, "live_auth": None}
                 try:
                     if proc.poll() is None:
                         _kill_pid_tree_if_standalone(proc.pid)
@@ -1131,7 +1281,12 @@ def discover_server(raise_on_error=True, auto_start=True):
                 f"Install Antigravity from {ANTIGRAVITY_DOWNLOAD_URL}"
             )
         raise RuntimeError("Antigravity language_server.exe is not running or responsive.")
-    return None, None
+    return None, None, {}
+
+
+def discover_server(raise_on_error=True, auto_start=True):
+    port, csrf_token, _meta = discover_server_with_meta(raise_on_error=raise_on_error, auto_start=auto_start)
+    return port, csrf_token
 
 def make_grpc_web_frame(payload_bytes: bytes, flag: int = 0) -> bytes:
     return bytes([flag]) + len(payload_bytes).to_bytes(4, byteorder="big") + payload_bytes

@@ -50,6 +50,9 @@ contextBridge.exposeInMainWorld('api', {
   refinePrompt: (params) => ipcRenderer.invoke('refine-prompt', params),
   webSearch: (query) => ipcRenderer.invoke('web-search', query),
   triggerDictation: (params) => ipcRenderer.invoke('trigger-dictation', params),
+  undoLastPaste: () => ipcRenderer.invoke('undo-last-paste'),
+  startMicTest: (opts) => ipcRenderer.invoke('start-mic-test', opts),
+  stopMicTest: () => ipcRenderer.invoke('stop-mic-test'),
   queryAssistant: (params) => ipcRenderer.invoke('query-assistant', params),
   resolveAssistantApproval: (params) => ipcRenderer.invoke('resolve-assistant-approval', params),
   getAssistantConversations: (params) => ipcRenderer.invoke('get-assistant-conversations', params),
@@ -84,6 +87,8 @@ contextBridge.exposeInMainWorld('api', {
   openLogsFolder: () => ipcRenderer.invoke('open-logs-folder'),
   exportSettingsBundle: () => ipcRenderer.invoke('export-settings-bundle'),
   importSettingsBundle: () => ipcRenderer.invoke('import-settings-bundle'),
+  exportTranscripts: (opts) => ipcRenderer.invoke('export-transcripts', opts),
+  exportDiagnosticsBundle: () => ipcRenderer.invoke('export-diagnostics-bundle'),
   resetDefaultSettings: () => ipcRenderer.invoke('reset-default-settings'),
 
   // Event Listeners

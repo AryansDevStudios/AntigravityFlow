@@ -46,10 +46,38 @@ from prompts import (
     PROMPT_ASSISTANT_GENERAL, PROMPT_ASSISTANT_CUSTOM
 )
 
+DEFAULT_APP_PROFILE_RULES = [
+    {
+        "id": "coding",
+        "name": "Code & Terminal",
+        "match": "code.exe,cursor.exe,antigravity.exe,windowsterminal.exe,wt.exe,powershell.exe,pwsh.exe,cmd.exe",
+        "ai_preset_mode": "flow",
+        "ai_polish": "inherit",
+        "enabled": True,
+    },
+    {
+        "id": "writing",
+        "name": "Docs & Email",
+        "match": "outlook.exe,olk.exe,winword.exe,thunderbird.exe,gmail,notion",
+        "ai_preset_mode": "flow",
+        "ai_polish": "inherit",
+        "enabled": True,
+    },
+    {
+        "id": "chat",
+        "name": "Chat & Messaging",
+        "match": "slack.exe,teams.exe,ms-teams.exe,discord.exe,whatsapp.exe,telegram.exe",
+        "ai_preset_mode": "flow",
+        "ai_polish": "inherit",
+        "enabled": True,
+    },
+]
+
 DEFAULT_CONFIG = {
     "toggle_hotkey": "windows+alt+h",
     "push_to_talk_hotkey": "windows+alt",
     "paste_last_hotkey": "alt+v",
+    "undo_paste_hotkey": "alt+z",
     "hotkey": "windows+alt+h",
     "dictation_mode": "both",
     "enable_sound": True,
@@ -123,7 +151,22 @@ DEFAULT_CONFIG = {
     "auto_download_updates": False,
     "auto_install_on_quit": False,
     "update_notifications": True,
-    "skipped_update_version": ""
+    "skipped_update_version": "",
+    "smart_cursor_formatting": True,
+    "enable_offline_fallback": True,
+    "enable_app_profiles": True,
+    "app_profile_rules": DEFAULT_APP_PROFILE_RULES,
+    "paste_insertion_mode": "auto",
+    "enable_voice_commands": True,
+    "mic_noise_floor": 0.0065,
+    "enable_secret_redaction": True,
+    "encrypt_text_history": True,
+    "onboarding_completed": False,
+    "assistant_pinned_prompts": [
+        "Look at my screen and explain what is shown.",
+        "Inspect the active directory files and summarize the project status.",
+        "Explain and improve the text currently on my clipboard.",
+    ]
 }
 
 class _PooledConnProxy:
@@ -466,6 +509,38 @@ _DICTATION_COLUMNS = (
 )
 
 
+def _unprotect_row_fields(d: dict, fields=("text",)) -> dict:
+    if not isinstance(d, dict):
+        return d
+    try:
+        import crypto_audio
+        for k in fields:
+            v = d.get(k)
+            if isinstance(v, str) and v.startswith("AFV2T:"):
+                d[k] = crypto_audio.unprotect_text(v)
+    except Exception:
+        pass
+    return d
+
+
+def _should_encrypt_text_history() -> bool:
+    try:
+        return bool(load_config().get("encrypt_text_history", True))
+    except Exception:
+        return True
+
+
+def _protect_if_enabled(value: str, encrypt_on: bool) -> str:
+    s = str(value or "")
+    if not s or not encrypt_on:
+        return s
+    try:
+        import crypto_audio
+        return crypto_audio.protect_text(s)
+    except Exception:
+        return s
+
+
 def _query_history_rows(limit=500) -> list:
     conn = get_db()
     try:
@@ -477,7 +552,7 @@ def _query_history_rows(limit=500) -> list:
         LIMIT ?
         """, (limit,))
         rows = cursor.fetchall()
-        return [dict(r) for r in rows]
+        return [_unprotect_row_fields(dict(r), ("text",)) for r in rows]
     finally:
         conn.close()
 
@@ -492,7 +567,7 @@ def get_dictation_by_id(item_id: int) -> dict | None:
                 f"SELECT {_DICTATION_COLUMNS} FROM dictations WHERE id = ? LIMIT 1",
                 (int(item_id),),
             ).fetchone()
-            return dict(row) if row else None
+            return _unprotect_row_fields(dict(row), ("text",)) if row else None
         finally:
             conn.close()
 
@@ -535,14 +610,16 @@ def _build_fts5_match_expr(query: str) -> str:
 
 
 def search_history(query: str = "", limit: int = 200) -> list:
-    """Fast FTS5 full-text dictation search (falls back to LIKE when FTS5 unavailable)."""
+    """Searches dictations across both plaintext FTS5 rows and DPAPI-encrypted rows."""
     q = (query or "").strip()
     if not q:
         return get_history(limit=limit)
+    q_low = q.lower()
     with _DB_LOCK:
         init_db()
         conn = get_db()
         try:
+            results_by_id = {}
             match_expr = _build_fts5_match_expr(q)
             if match_expr:
                 try:
@@ -559,22 +636,21 @@ def search_history(query: str = "", limit: int = 200) -> list:
                         """,
                         (match_expr, int(limit)),
                     ).fetchall()
-                    return [dict(r) for r in rows]
+                    for r in rows:
+                        item = _unprotect_row_fields(dict(r), ("text",))
+                        results_by_id[item["id"]] = item
                 except Exception:
                     pass
-            like = f"%{q}%"
-            rows = conn.execute(
-                """
-                SELECT id, timestamp, time_str, date_str, text, duration_seconds, word_count, wpm,
-                       app_name, window_title, category, session_type, audio_file, words_corrected, dictionary_fixes
-                FROM dictations
-                WHERE text LIKE ? OR app_name LIKE ? OR window_title LIKE ?
-                ORDER BY id DESC
-                LIMIT ?
-                """,
-                (like, like, like, int(limit)),
-            ).fetchall()
-            return [dict(r) for r in rows]
+
+            # Also match encrypted rows and substring queries across decrypted records
+            scan_rows = _query_history_rows(limit=max(1000, int(limit) * 5))
+            for item in scan_rows:
+                hay = f"{item.get('text', '')}\n{item.get('app_name', '')}\n{item.get('window_title', '')}".lower()
+                if q_low in hay:
+                    results_by_id[item["id"]] = item
+
+            ordered = sorted(results_by_id.values(), key=lambda x: x.get("id", 0), reverse=True)
+            return ordered[: int(limit)]
         finally:
             conn.close()
 
@@ -841,6 +917,9 @@ def save_dictation(text: str, duration: float, app_name: str = "", pcm_bytes: by
                 "dictionary_fixes": fixes["dictionary_fixes"]
             }
 
+            encrypt_on = _should_encrypt_text_history()
+            stored_text = _protect_if_enabled(clean_text, encrypt_on)
+
             with conn:
                 conn.execute("""
                 INSERT INTO dictations (
@@ -848,7 +927,7 @@ def save_dictation(text: str, duration: float, app_name: str = "", pcm_bytes: by
                     app_name, window_title, category, session_type, audio_file, words_corrected, dictionary_fixes
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
-                    entry["id"], entry["timestamp"], entry["time_str"], entry["date_str"], entry["text"],
+                    entry["id"], entry["timestamp"], entry["time_str"], entry["date_str"], stored_text,
                     entry["duration_seconds"], entry["word_count"], entry["wpm"], entry["app_name"],
                     entry["window_title"], entry["category"], entry["session_type"], entry["audio_file"],
                     entry["words_corrected"], entry["dictionary_fixes"]
@@ -882,6 +961,9 @@ def update_dictation_text(item_id: int, new_text: str) -> dict:
             dur = row[0] or 1.0
             wpm = round((words / (dur / 60.0))) if dur > 0.5 else 90
 
+            encrypt_on = _should_encrypt_text_history()
+            stored_text = _protect_if_enabled(clean_text, encrypt_on)
+
             with conn:
                 conn.execute("""
                 UPDATE dictations SET
@@ -891,14 +973,14 @@ def update_dictation_text(item_id: int, new_text: str) -> dict:
                     words_corrected = ?,
                     dictionary_fixes = ?
                 WHERE id = ?
-                """, (clean_text, words, wpm, fixes["words_corrected"], fixes["dictionary_fixes"], item_id))
+                """, (stored_text, words, wpm, fixes["words_corrected"], fixes["dictionary_fixes"], item_id))
             cursor.execute("""
             SELECT id, timestamp, time_str, date_str, text, duration_seconds, word_count, wpm,
                    app_name, window_title, category, session_type, audio_file, words_corrected, dictionary_fixes
             FROM dictations WHERE id = ?
             """, (item_id,))
             updated_row = cursor.fetchone()
-            result = dict(updated_row) if updated_row else {"id": item_id, "text": clean_text, "word_count": words, "wpm": wpm}
+            result = _unprotect_row_fields(dict(updated_row), ("text",)) if updated_row else {"id": item_id, "text": clean_text, "word_count": words, "wpm": wpm}
         finally:
             conn.close()
 
@@ -1427,6 +1509,8 @@ def save_assistant_turn(
 
                 preview_src = (assistant_text or user_text or "").strip()
                 last_preview = re.sub(r"\s+", " ", preview_src)[:140]
+                encrypt_on = _should_encrypt_text_history()
+                stored_preview = _protect_if_enabled(last_preview, encrypt_on)
 
                 conn.execute(
                     """
@@ -1451,7 +1535,7 @@ def save_assistant_turn(
                         execution_mode or "review_dangerous",
                         account_email or "",
                         conv_id,
-                        last_preview,
+                        stored_preview,
                         created_at,
                         now_ms,
                     ),
@@ -1473,7 +1557,7 @@ def save_assistant_turn(
                         (
                             conv_id,
                             next_seq,
-                            user_text.strip(),
+                            _protect_if_enabled(user_text.strip(), encrypt_on),
                             json.dumps(user_attachments or [], ensure_ascii=False),
                             now_ms,
                         ),
@@ -1504,6 +1588,8 @@ def save_assistant_turn(
                     msg_content = tm.get("content") if tm.get("content") is not None else (tm.get("text") or "")
                     if is_final_asst and assistant_text and not msg_content:
                         msg_content = assistant_text
+                    raw_msg_text = str(msg_content or "")
+                    raw_thinking_text = str((tm.get("thinking") or (thinking if is_final_asst else "")) or "")
                     conn.execute(
                         """
                         INSERT INTO assistant_messages (
@@ -1516,8 +1602,8 @@ def save_assistant_turn(
                             conv_id,
                             next_seq,
                             role_val,
-                            str(msg_content or ""),
-                            str((tm.get("thinking") or (thinking if is_final_asst else "")) or ""),
+                            _protect_if_enabled(raw_msg_text, encrypt_on),
+                            _protect_if_enabled(raw_thinking_text, encrypt_on),
                             str((tm.get("thinking_signature") or tm.get("thinkingSignature") or (thinking_signature if is_final_asst else "")) or ""),
                             json.dumps(tm.get("tool_calls") or tm.get("toolCalls") or [], ensure_ascii=False),
                             str(tm.get("tool_call_id") or tm.get("toolCallId") or ""),
@@ -1606,9 +1692,43 @@ def list_assistant_conversations(limit: int = 100, search: str = "") -> list:
                     """,
                     (int(limit),),
                 )
-            rows = [dict(r) for r in cur.fetchall()]
+            rows = [_unprotect_row_fields(dict(r), ("last_preview",)) for r in cur.fetchall()]
             for r in rows:
                 r["pinned"] = bool(r.get("pinned"))
+            if q:
+                # Ensure encrypted conversations & message previews also match search in Python
+                q_low = q.lower()
+                existing_ids = {r["id"] for r in rows}
+                cur.execute(
+                    """
+                    SELECT id, title, model_id, mode, execution_mode, account_email,
+                           pinned, message_count, last_preview, created_at, updated_at
+                    FROM assistant_conversations
+                    ORDER BY pinned DESC, updated_at DESC
+                    LIMIT ?
+                    """,
+                    (max(200, int(limit)),),
+                )
+                all_rows = [_unprotect_row_fields(dict(r), ("last_preview",)) for r in cur.fetchall()]
+                for r in all_rows:
+                    r["pinned"] = bool(r.get("pinned"))
+                    if r["id"] in existing_ids:
+                        continue
+                    if q_low in f"{r.get('title', '')}\n{r.get('last_preview', '')}".lower():
+                        rows.append(r)
+                        existing_ids.add(r["id"])
+                        continue
+                    m_rows = cur.execute(
+                        "SELECT content FROM assistant_messages WHERE conversation_id = ?",
+                        (r["id"],),
+                    ).fetchall()
+                    for mr in m_rows:
+                        txt_dec = _unprotect_row_fields({"content": mr["content"] or ""}, ("content",)).get("content", "")
+                        if q_low in txt_dec.lower():
+                            rows.append(r)
+                            existing_ids.add(r["id"])
+                            break
+                rows = rows[: int(limit)]
             return rows
         except Exception as e:
             print(f"[DB] list_assistant_conversations error: {e}")
@@ -1637,7 +1757,7 @@ def get_assistant_conversation(conversation_id: str, include_media_data_urls: bo
             if not conv_row:
                 return None
 
-            conv = dict(conv_row)
+            conv = _unprotect_row_fields(dict(conv_row), ("last_preview",))
             conv["pinned"] = bool(conv.get("pinned"))
 
             msg_rows = conn.execute(
@@ -1670,7 +1790,7 @@ def get_assistant_conversation(conversation_id: str, include_media_data_urls: bo
                 cites = _json_loads_safe(mr["citations_json"], [])
                 s_intel = _json_loads_safe(mr["screen_intel_json"], None)
 
-                msg_obj = {
+                msg_obj = _unprotect_row_fields({
                     "id": mr["id"],
                     "seq": mr["seq"],
                     "role": mr["role"],
@@ -1685,7 +1805,7 @@ def get_assistant_conversation(conversation_id: str, include_media_data_urls: bo
                     "screen_intel": s_intel if isinstance(s_intel, dict) else None,
                     "attachments": atts if isinstance(atts, list) else [],
                     "created_at": mr["created_at"] or 0,
-                }
+                }, ("content", "thinking"))
                 messages.append(msg_obj)
 
             conv["messages"] = messages
@@ -1915,6 +2035,52 @@ def save_config(cfg: dict):
             with _CONFIG_CACHE_LOCK:
                 _CONFIG_CACHE["key"] = None
                 _CONFIG_CACHE["cfg"] = None
+
+def resolve_app_profile(app_name: str = "", window_title: str = "", cfg: dict = None) -> dict:
+    """Resolves matching per-application dictation formatting/AI profile overrides."""
+    config = cfg if isinstance(cfg, dict) else load_config()
+    base_polish = config.get("enable_ai_polish", False) is True
+    base_mode = str(config.get("ai_preset_mode") or "flow")
+    result = {
+        "matched": False,
+        "rule_id": "",
+        "rule_name": "",
+        "enable_ai_polish": base_polish,
+        "ai_preset_mode": base_mode,
+    }
+    if not config.get("enable_app_profiles", True):
+        return result
+
+    rules = config.get("app_profile_rules")
+    if not isinstance(rules, list):
+        rules = DEFAULT_APP_PROFILE_RULES
+
+    app_low = str(app_name or "").strip().lower()
+    title_low = str(window_title or "").strip().lower()
+    haystack = f"{app_low} {title_low}".strip()
+    if not haystack:
+        return result
+
+    for rule in rules:
+        if not isinstance(rule, dict) or not rule.get("enabled", True):
+            continue
+        raw_match = str(rule.get("match") or "").strip().lower()
+        if not raw_match:
+            continue
+        tokens = [t.strip() for t in re.split(r"[,;\n]+", raw_match) if t.strip()]
+        if any((tok == app_low) or (tok in haystack) for tok in tokens):
+            polish_pref = str(rule.get("ai_polish") or "inherit").strip().lower()
+            eff_polish = base_polish if polish_pref == "inherit" else (polish_pref in ("on", "true", "1", "yes"))
+            eff_mode = str(rule.get("ai_preset_mode") or base_mode).strip() or base_mode
+            return {
+                "matched": True,
+                "rule_id": str(rule.get("id") or ""),
+                "rule_name": str(rule.get("name") or ""),
+                "enable_ai_polish": eff_polish,
+                "ai_preset_mode": eff_mode,
+            }
+    return result
+
 
 if __name__ == "__main__":
     init_db()

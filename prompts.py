@@ -242,16 +242,28 @@ def build_context_envelope(
             field_text = system_ctx.get("field_content") if system_ctx else ""
             if field_text and field_text.strip():
                 snippet = field_text.strip()
-                # Max field chars safely capped around ~3000 chars or word limit
+                if cfg.get("enable_secret_redaction", True):
+                    try:
+                        import crypto_audio
+                        snippet = crypto_audio.redact_secrets(snippet)
+                    except Exception:
+                        pass
                 context_lines.append("- Active Text Field Contents (What is already written in the field):\n\"\"\"\n" + snippet + "\n\"\"\"")
 
         # 4. Past Conversation & Dictation History (Session Memory)
         if cfg.get("ctx_include_history", True) and recent_history and len(recent_history) > 0:
             hist_depth = int(cfg.get("ctx_history_limit", 5))
             context_lines.append("- Recent Past Dictation History in this Session (Version of the Past):")
+            redact_on = bool(cfg.get("enable_secret_redaction", True))
             for item in recent_history[:hist_depth]:
                 text = (item.get("text") or "").strip()
                 if text:
+                    if redact_on:
+                        try:
+                            import crypto_audio
+                            text = crypto_audio.redact_secrets(text)
+                        except Exception:
+                            pass
                     snippet = text if len(text) <= 220 else text[:217] + "..."
                     context_lines.append(f"  * \"{snippet}\"")
 

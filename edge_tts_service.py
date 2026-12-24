@@ -9,6 +9,9 @@ import threading
 import time
 import edge_tts
 
+import db
+import offline_fallback
+
 EDGE_VOICES = [
     {
         "id": "en-IN-NeerjaNeural",
@@ -284,6 +287,26 @@ def synthesize_text(
             "duration_sec": round(time.time() - t0, 2)
         }
     except Exception as e:
+        try:
+            cfg = db.load_config()
+            if allow_fallback and cfg.get("enable_offline_fallback", True):
+                spoken_fb = clean_text_for_speech(clean_text) or clean_text
+                fb = offline_fallback.synthesize_wav_offline(spoken_fb, rate=norm_rate)
+                if fb.get("success"):
+                    if len(clean_text) <= _MAX_TTS_CACHE_CHARS:
+                        with _CACHE_LOCK:
+                            while len(_AUDIO_CACHE) >= _MAX_TTS_CACHE_ITEMS:
+                                _AUDIO_CACHE.popitem(last=False)
+                            _AUDIO_CACHE[cache_key] = {
+                                "voice": fb.get("voice"),
+                                "data_url": fb.get("data_url", ""),
+                                "audio_b64": fb.get("audio_b64", ""),
+                                "format": "audio/wav",
+                            }
+                            _AUDIO_CACHE.move_to_end(cache_key)
+                    return fb
+        except Exception:
+            pass
         return {"success": False, "error": str(e)}
 
 

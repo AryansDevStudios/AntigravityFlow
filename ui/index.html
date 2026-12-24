@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:*">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AntigravityFlow</title>
   <link rel="icon" type="image/png" href="icon.png">
@@ -521,12 +522,20 @@
                 <button type="button" data-lane="ai" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-purple-300 cursor-pointer transition inline-flex items-center gap-1"><span data-icon="sparkles" data-icon-class="w-2.5 h-2.5"></span><span>AI Queries</span></button>
               </div>
             </div>
-            <div class="relative flex items-center">
-              <span class="text-slate-400 absolute left-2.5 pointer-events-none inline-flex items-center" data-icon="search" data-icon-class="w-3 h-3"></span>
-              <input id="search-input" type="text" placeholder="Search dictations &amp; AI queries..." 
-                class="bg-[#15161d] border border-[#232632] rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition w-52 focus:w-72">
-              <button id="btn-clear-search" type="button" class="hidden absolute right-2 text-slate-400 hover:text-white p-0.5 rounded cursor-pointer inline-flex items-center justify-center" title="Clear search">
-                <span data-icon="x" data-icon-class="w-3 h-3"></span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <div class="relative flex items-center">
+                <span class="text-slate-400 absolute left-2.5 pointer-events-none inline-flex items-center" data-icon="search" data-icon-class="w-3 h-3"></span>
+                <input id="search-input" type="text" placeholder="Search dictations &amp; AI queries..." 
+                  class="bg-[#15161d] border border-[#232632] rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition w-52 focus:w-72">
+                <button id="btn-clear-search" type="button" class="hidden absolute right-2 text-slate-400 hover:text-white p-0.5 rounded cursor-pointer inline-flex items-center justify-center" title="Clear search">
+                  <span data-icon="x" data-icon-class="w-3 h-3"></span>
+                </button>
+              </div>
+              <button id="btn-export-transcripts-csv" type="button" class="px-2.5 py-1.5 rounded-xl bg-[#15161d] hover:bg-[#1e212b] border border-[#232632] text-emerald-300 text-[11px] font-medium transition cursor-pointer inline-flex items-center gap-1" title="Export dictation history to CSV">
+                <span data-icon="download" data-icon-class="w-3 h-3"></span><span>CSV</span>
+              </button>
+              <button id="btn-export-transcripts-md" type="button" class="px-2.5 py-1.5 rounded-xl bg-[#15161d] hover:bg-[#1e212b] border border-[#232632] text-amber-300 text-[11px] font-medium transition cursor-pointer inline-flex items-center gap-1" title="Export dictation history to Markdown">
+                <span data-icon="file-text" data-icon-class="w-3 h-3"></span><span>Markdown</span>
               </button>
             </div>
           </div>
@@ -1034,6 +1043,26 @@
           </button>
         </div>
 
+        <!-- Dynamic Variables & Voice Formatting Legend Card -->
+        <div class="p-4 rounded-2xl bg-[#14161f] border border-[#212534] space-y-3 text-xs">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2 font-semibold text-slate-200">
+              <span class="text-emerald-400 inline-flex items-center" data-icon="audio-lines" data-icon-class="w-3.5 h-3.5"></span>
+              <span>Spoken Structure &amp; Editing Directives</span>
+            </div>
+            <label class="inline-flex items-center gap-2 cursor-pointer text-[11px] font-medium text-slate-200">
+              <input id="macros-mirror-voice-commands" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" checked>
+              <span>Enable Voice Directives</span>
+            </label>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap text-[11px] font-mono">
+            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-emerald-500/25 text-emerald-300">"new line" → Line break</span>
+            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-emerald-500/25 text-emerald-300">"new paragraph" → Blank line</span>
+            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-emerald-500/25 text-emerald-300">"bullet point" → • Item</span>
+            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-amber-500/25 text-amber-300">"scratch that" → Remove last sentence</span>
+          </div>
+        </div>
+
         <!-- Dynamic Variables Legend Card -->
         <div class="p-4 rounded-2xl bg-[#14161f] border border-[#212534] flex flex-col space-y-2 text-xs">
           <div class="flex items-center gap-2 font-semibold text-slate-200">
@@ -1241,6 +1270,21 @@
             </div>
             <textarea id="cfg-ai-prompt" rows="7" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-xl p-3.5 text-slate-200 focus:outline-none focus:border-emerald-500 font-mono text-xs leading-relaxed resize-none"></textarea>
           </div>
+
+          <!-- Per-Application Auto-Profiles -->
+          <div class="pt-3 border-t border-[#1f222d] space-y-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <div class="text-xs font-semibold text-slate-200">Per-Application Auto-Profiles</div>
+                <div class="text-[11px] text-slate-400">Automatically adapt AI post-processing &amp; tone preset based on the active target app or window title.</div>
+              </div>
+              <label class="flex items-center gap-2 text-xs text-slate-200 font-medium cursor-pointer">
+                <input id="cfg-app-profiles-enabled" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" checked>
+                <span>Enable Auto-Profiles</span>
+              </label>
+            </div>
+            <div id="app-profiles-list" class="grid grid-cols-1 gap-2 text-xs"></div>
+          </div>
         </div>
 
         <!-- AntigravityFlow AI Policy & Intelligence Deck -->
@@ -1392,6 +1436,33 @@
                 <div class="text-[11px] text-slate-500 mt-0.5">Feed active Antigravity IDE files and cascade context to dictation</div>
               </div>
             </label>
+
+            <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <input id="ai-mirror-secret-redaction" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Pre-Flight Secret &amp; Token Redaction</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Masks Bearer tokens, JWTs &amp; API keys before AI sees screen context or tool output</div>
+              </div>
+            </label>
+          </div>
+
+          <!-- Pinned Prompt Snippets Manager -->
+          <div class="pt-3 border-t border-[#1f222d] space-y-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <div class="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <span class="text-amber-400 inline-flex items-center" data-icon="pin" data-icon-class="w-3.5 h-3.5"></span>
+                  <span>Pinned Assistant Prompt Snippets</span>
+                </div>
+                <div class="text-[11px] text-slate-400">One-click prompt starters shown in AntigravityFlow AI empty state and quick-insert menu.</div>
+              </div>
+              <button id="btn-ai-reset-pinned" type="button" class="text-[11px] text-slate-400 hover:text-amber-400 underline cursor-pointer">Reset Defaults</button>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="ai-new-pinned-input" type="text" placeholder="Add a reusable prompt snippet (e.g. Review git diff for edge cases)..." class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-500">
+              <button id="btn-ai-add-pinned" type="button" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold transition cursor-pointer shrink-0">Add Snippet</button>
+            </div>
+            <div id="ai-pinned-prompts-list" class="flex flex-col gap-1.5 text-xs"></div>
           </div>
         </div>
 
@@ -1506,10 +1577,14 @@
               Cleanly organized controls for shortcuts, audio &amp; voice output, AI permissions, software updates, and backups.
             </p>
           </div>
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2.5 flex-wrap">
             <span id="general-status-msg" class="text-xs text-emerald-400 font-medium hidden">
               <span class="inline-flex items-center gap-1"><span data-icon="check" data-icon-class="w-3.5 h-3.5"></span><span>Settings saved</span></span>
             </span>
+            <button id="btn-open-onboarding" type="button" class="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold text-xs transition inline-flex items-center gap-1.5 cursor-pointer" title="Launch 6-step guided setup workflow">
+              <span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span>
+              <span>Quick Setup Wizard</span>
+            </button>
             <button id="btn-save-settings" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs px-5 py-2 rounded-xl transition shadow-lg shadow-emerald-600/20 cursor-pointer">
               Save Settings
             </button>
@@ -1522,6 +1597,7 @@
           <button type="button" data-stab="hotkeys" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Hotkeys &amp; Identity</span></button>
           <button type="button" data-stab="audio" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Audio &amp; Neural Voice</span></button>
           <button type="button" data-stab="ai" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>AI &amp; Permissions</span></button>
+          <button type="button" data-stab="privacy" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="lock" data-icon-class="w-3.5 h-3.5"></span><span>Privacy &amp; Vault</span></button>
           <button type="button" data-stab="updates" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Software Updates</span></button>
           <button type="button" data-stab="system" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>System &amp; Backup</span></button>
         </div>
@@ -1616,6 +1692,28 @@
               <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'alt+v')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-amber-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+V (Default)</button>
               <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'ctrl+alt+v')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Alt+V</button>
               <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'f9')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F9</button>
+            </div>
+          </div>
+
+          <!-- Undo Last Dictation Paste Shortcut -->
+          <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
+            <div class="flex items-center justify-between text-xs">
+              <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center gap-1.5"><span class="text-rose-400 inline-flex items-center" data-icon="rotate-ccw" data-icon-class="w-3.5 h-3.5"></span><span>Undo Last Pasted Dictation Shortcut</span></span>
+                <span class="text-[10px] text-rose-300 bg-rose-500/10 px-2 py-0.5 rounded-full border border-rose-500/20 font-medium">Instant rollback (Ctrl+Z)</span>
+              </label>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="cfg-undo-paste-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-rose-500" value="alt+z">
+              <button id="btn-record-undo-paste" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
+              </button>
+            </div>
+            <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
+              <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
+              <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'alt+z')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-rose-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+Z (Default)</button>
+              <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'ctrl+alt+z')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Alt+Z</button>
+              <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'f11')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F11</button>
             </div>
           </div>
 
@@ -1722,6 +1820,94 @@
                 <option value="400">400 ms (Relaxed)</option>
                 <option value="500">500 ms (Extra Trailing Safety)</option>
               </select>
+            </div>
+
+            <label class="flex items-start gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <input id="cfg-smart-cursor-formatting" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Cursor-Aware Spacing &amp; Case</div>
+                <div class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">Prevents glued words and mid-sentence accidental capitals based on text right before your cursor.</div>
+              </div>
+            </label>
+
+            <label class="flex items-start gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <input id="cfg-offline-fallback" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Offline Local ASR &amp; Speech Fallback</div>
+                <div class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">Automatically uses local Whisper or Windows System.Speech when Cloud ASR or Edge TTS is unreachable.</div>
+              </div>
+            </label>
+
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <label for="cfg-paste-insertion-mode" class="text-slate-200 font-medium flex items-center gap-1.5">
+                <span class="text-cyan-400 inline-flex items-center" data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span> Text Insertion Engine
+              </label>
+              <select id="cfg-paste-insertion-mode" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="auto">Auto (Zero-Clipboard Unicode / Snapshotted Paste)</option>
+                <option value="unicode">Zero-Clipboard SendInput Unicode (Leaves Clipboard Untouched)</option>
+                <option value="clipboard">Clipboard Snapshot &amp; Paste (Restores Text/Images/HTML)</option>
+              </select>
+              <div class="text-[11px] text-slate-500">Preserves copied screenshots, files &amp; formatting while pasting cleanly into terminals and editors.</div>
+            </div>
+
+            <label class="flex items-start gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <input id="cfg-voice-commands" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Spoken Formatting &amp; Editing Directives</div>
+                <div class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">Converts spoken cues like <span class="font-mono text-slate-300">new line</span>, <span class="font-mono text-slate-300">new paragraph</span>, <span class="font-mono text-slate-300">bullet point</span>, and <span class="font-mono text-slate-300">scratch that</span>.</div>
+              </div>
+            </label>
+
+            <div class="md:col-span-2 p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="text-slate-200 font-medium flex items-center gap-1.5">
+                    <span class="text-emerald-400 inline-flex items-center" data-icon="audio-lines" data-icon-class="w-3.5 h-3.5"></span> Live Microphone Meter &amp; Noise-Gate Calibration
+                  </div>
+                  <div id="mic-test-status" class="text-[11px] text-slate-500 mt-0.5 font-mono">Click Test Microphone to inspect real-time room noise and adjust noise floor.</div>
+                </div>
+                <div class="flex items-center gap-3">
+                  <div id="mic-test-bars" class="h-7 px-2.5 rounded-lg bg-[#14151b] border border-[#2b2e3b] flex items-center gap-1" aria-label="Live microphone meter">
+                    <span data-mic-bar="0" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                    <span data-mic-bar="1" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                    <span data-mic-bar="2" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                    <span data-mic-bar="3" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                    <span data-mic-bar="4" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                    <span data-mic-bar="5" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                    <span data-mic-bar="6" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                  </div>
+                  <button id="btn-test-mic" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5">
+                    <span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Test Microphone</span>
+                  </button>
+                </div>
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <label for="cfg-mic-noise-floor" class="text-slate-300 font-medium">Voice Noise-Gate Threshold (RMS Floor)</label>
+                  <span id="badge-mic-noise-floor" class="font-mono text-emerald-400">0.0065</span>
+                </div>
+                <input id="cfg-mic-noise-floor" type="range" min="0.002" max="0.025" step="0.0005" value="0.0065" class="w-full accent-emerald-500 cursor-pointer">
+                <div class="text-[10px] text-slate-500 flex justify-between"><span>0.0020 (Whisper / Quiet Room)</span><span>0.0250 (Fan / Mechanical Keyboard Filter)</span></div>
+              </div>
+            </div>
+
+            <label class="flex items-start justify-between gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <div class="flex items-start gap-3">
+                <input id="gen-mirror-app-profiles" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+                <div>
+                  <div class="text-slate-200 font-medium">Per-Application Auto-Profiles</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Automatically switches dictation tone between Code, Docs/Email, and Chat apps.</div>
+                </div>
+              </div>
+              <button id="btn-jump-app-profiles" type="button" class="text-[10px] font-semibold text-emerald-400 hover:text-emerald-300 underline shrink-0 cursor-pointer">Edit Rules →</button>
+            </label>
+
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex items-center justify-between gap-3">
+              <div>
+                <div class="text-slate-200 font-medium flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span><span>Speech Macros &amp; Snippets</span></div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Configure spoken phrases (<span class="font-mono text-slate-300">"macro standup"</span>) that expand with dynamic templates.</div>
+              </div>
+              <button id="btn-jump-voice-macros" type="button" class="px-2.5 py-1.5 rounded-lg bg-[#14151b] hover:bg-[#1e212b] border border-[#2b2e3b] text-amber-300 text-[11px] font-semibold transition cursor-pointer shrink-0">Configure →</button>
             </div>
           </div>
 
@@ -2037,6 +2223,32 @@
                 <div class="text-[11px] text-slate-500 mt-0.5">Instant (&lt;30ms) reopen (~150 MB RAM); disable for Low-RAM mode</div>
               </div>
             </label>
+          </div>
+        </div>
+
+        <!-- 4B. PRIVACY, ENCRYPTION & LOCAL VAULT CARD -->
+        <div data-settings-section="privacy" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-emerald-500/20 space-y-4">
+          <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center justify-between gap-2 flex-wrap">
+            <span class="flex items-center gap-2"><span class="text-emerald-400 inline-flex items-center" data-icon="lock" data-icon-class="w-4 h-4"></span> Privacy, Encryption &amp; Local Vault</span>
+            <span class="text-[9px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded">WINDOWS DPAPI AES-256-GCM</span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <input id="cfg-secret-redaction" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="shield-check" data-icon-class="w-3.5 h-3.5"></span><span>Pre-Flight Secret &amp; Token Redaction</span></div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Masks Bearer tokens, JWTs, API keys (<span class="font-mono text-slate-300">sk-</span>, <span class="font-mono text-slate-300">ghp_</span>, <span class="font-mono text-slate-300">AIza</span>, <span class="font-mono text-slate-300">AKIA</span>) and <span class="font-mono text-slate-300">.env</span> secrets before sending context or tool output to AI.</div>
+              </div>
+            </label>
+
+            <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <input id="cfg-encrypt-text-history" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="lock" data-icon-class="w-3.5 h-3.5"></span><span>DPAPI Encrypted SQLite Text Vault</span></div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Encrypts new dictations and AI chat transcripts at rest (<span class="font-mono text-slate-300">AFV2T:</span> AES-256-GCM + Windows DPAPI) inside SQLite.</div>
+              </div>
+            </label>
 
             <div class="md:col-span-2 p-3 rounded-xl bg-[#181a22] border border-[#242733] flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -2050,6 +2262,12 @@
                 <option value="90">90 Days</option>
               </select>
             </div>
+          </div>
+        </div>
+
+        <div data-settings-section="system" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
+          <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
+            <span class="text-amber-400 inline-flex items-center" data-icon="layers" data-icon-class="w-4 h-4"></span> Floating Windows, Backups &amp; Maintenance
           </div>
 
           <!-- Floating AI Window Customization -->
@@ -2213,6 +2431,8 @@
               <button id="btn-cleanup-vault" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-violet-300 border border-violet-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>Compact &amp; Clean Vault</span></button>
               <button id="btn-export-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-emerald-300 border border-emerald-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="download" data-icon-class="w-3.5 h-3.5"></span><span>Export Settings &amp; Vocab</span></button>
               <button id="btn-import-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-cyan-300 border border-cyan-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="arrow-up" data-icon-class="w-3.5 h-3.5"></span><span>Import Backup</span></button>
+              <button id="btn-export-diagnostics" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-amber-300 border border-amber-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>Export Redacted Diagnostics (.zip)</span></button>
+              <button id="btn-open-onboarding-maint" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-amber-300 border border-amber-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Re-run Quick Setup Wizard</span></button>
               <button id="btn-reset-settings" type="button" class="px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="rotate-ccw" data-icon-class="w-3.5 h-3.5"></span><span>Reset Preferences to Defaults</span></button>
             </div>
           </div>
@@ -2361,6 +2581,282 @@
           <button id="btn-modal-upd-download" type="button" class="hidden px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer">Download Update</button>
           <button id="btn-modal-upd-install" type="button" class="hidden px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer">Restart &amp; Install</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-Launch 6-Step Quick Setup Wizard Modal -->
+  <div id="onboarding-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-2xl bg-[#13141b] border border-[#282b3a] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-6 py-4 border-b border-[#1f222d] bg-[#161822] flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500/25 to-amber-500/20 border border-emerald-500/35 flex items-center justify-center text-emerald-400 shrink-0">
+            <span data-icon="rocket" data-icon-class="w-4 h-4"></span>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 id="ob-step-title" class="text-sm font-bold text-white tracking-tight">Quick Setup — Welcome to AntigravityFlow</h2>
+              <span id="ob-step-pill" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">STEP 1 OF 6</span>
+            </div>
+            <p id="ob-step-subtitle" class="text-[11px] text-slate-400 mt-0.5">Configure the essentials in under 5 minutes. Everything else is tuned to smart defaults.</p>
+          </div>
+        </div>
+        <button id="btn-ob-skip" type="button" class="text-[11px] text-slate-400 hover:text-white underline underline-offset-2 shrink-0 cursor-pointer">Skip (Use Defaults)</button>
+      </div>
+
+      <div class="h-1 w-full bg-[#191b24]">
+        <div id="ob-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-amber-400 transition-all duration-200" style="width: 16.7%;"></div>
+      </div>
+
+      <div class="p-6 overflow-y-auto custom-scroll flex-1 space-y-4 text-xs">
+        <!-- Step 1: Welcome & Antigravity Connection -->
+        <div data-ob-step="1" class="ob-pane space-y-4">
+          <div class="p-4 rounded-xl bg-[#181a24] border border-[#252836] space-y-3">
+            <label for="ob-user-name" class="block text-slate-200 font-semibold">What should we call you?</label>
+            <input id="ob-user-name" type="text" placeholder="Your name (optional, shown in greeting)" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3.5 py-2 text-white text-xs focus:outline-none focus:border-emerald-500">
+            <label class="flex items-start gap-3 pt-1 cursor-pointer">
+              <input id="ob-start-login" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Start Instantly on Windows Login</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Launches silently in the background via Registry Run so hotkeys work right after login.</div>
+              </div>
+            </label>
+          </div>
+
+          <div class="p-4 rounded-xl bg-[#181a24] border border-amber-500/25 space-y-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-slate-200 font-semibold flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>Google Antigravity Backend Status</span></span>
+              <span id="ob-ag-badge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">CHECKING...</span>
+            </div>
+            <p id="ob-ag-desc" class="text-[11px] text-slate-400 leading-relaxed">Verifying your Google Antigravity installation and login session for transcription and AI features...</p>
+            <div id="ob-ag-actions" class="hidden flex items-center gap-2 flex-wrap pt-1">
+              <button id="btn-ob-ag-download" type="button" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold transition cursor-pointer">Download Antigravity ↗</button>
+              <button id="btn-ob-ag-recheck" type="button" class="px-3 py-1.5 rounded-xl bg-[#14151b] hover:bg-[#1f2230] border border-[#2b2e3b] text-slate-200 text-[11px] font-medium transition cursor-pointer">Re-check</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: Microphone & Noise Gate Calibration -->
+        <div data-ob-step="2" class="ob-pane hidden space-y-4">
+          <div class="p-4 rounded-xl bg-[#181a24] border border-[#252836] space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <label for="ob-mic-device" class="text-slate-200 font-semibold">Select Microphone</label>
+              <button id="btn-ob-refresh-mics" type="button" class="px-2.5 py-1 rounded-lg bg-[#14151b] hover:bg-[#1e212b] border border-[#2b2e3b] text-[10px] text-slate-300 cursor-pointer">Refresh Mics</button>
+            </div>
+            <select id="ob-mic-device" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-emerald-500 cursor-pointer">
+              <option value="">System Default Microphone (Auto)</option>
+            </select>
+
+            <div class="p-3 rounded-xl bg-[#111218] border border-[#252836] flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <div class="text-slate-200 font-medium">3-Second Mic Test</div>
+                <div id="ob-mic-status" class="text-[11px] text-slate-500 font-mono mt-0.5">Speak normally to confirm input levels.</div>
+              </div>
+              <div class="flex items-center gap-3">
+                <div id="ob-mic-bars" class="h-7 px-2.5 rounded-lg bg-[#161822] border border-[#262938] flex items-center gap-1">
+                  <span data-mic-bar="0" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                  <span data-mic-bar="1" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                  <span data-mic-bar="2" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                  <span data-mic-bar="3" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                  <span data-mic-bar="4" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                  <span data-mic-bar="5" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                  <span data-mic-bar="6" class="w-1 rounded-full bg-slate-600 transition-all duration-75" style="height: 22%"></span>
+                </div>
+                <button id="ob-btn-test-mic" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold cursor-pointer">Test Microphone</button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="text-slate-300 font-medium">Room Noise Environment</div>
+              <div class="grid grid-cols-3 gap-2">
+                <button type="button" data-ob-noise="0.0040" class="ob-noise-preset p-2 rounded-xl border border-[#262936] bg-[#14151b] text-left cursor-pointer hover:border-emerald-500/40">
+                  <div class="font-semibold text-white">Quiet Room</div>
+                  <div class="text-[10px] text-slate-400">Gate 0.0040</div>
+                </button>
+                <button type="button" data-ob-noise="0.0065" class="ob-noise-preset p-2 rounded-xl border border-emerald-500/50 bg-emerald-500/10 text-left cursor-pointer">
+                  <div class="font-semibold text-emerald-300">Standard (Default)</div>
+                  <div class="text-[10px] text-slate-400">Gate 0.0065</div>
+                </button>
+                <button type="button" data-ob-noise="0.0120" class="ob-noise-preset p-2 rounded-xl border border-[#262936] bg-[#14151b] text-left cursor-pointer hover:border-amber-500/40">
+                  <div class="font-semibold text-white">Noisy / Fan</div>
+                  <div class="text-[10px] text-slate-400">Gate 0.0120</div>
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
+                <input id="ob-auto-mute-media" type="checkbox" class="w-4 h-4 accent-amber-500 rounded cursor-pointer" checked>
+                <span class="text-slate-200 font-medium">Pause music/videos while speaking</span>
+              </label>
+              <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
+                <input id="ob-sound" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" checked>
+                <span class="text-slate-200 font-medium">Play start/stop soft chimes</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 3: Hotkeys & Clipboard-Safe Insertion -->
+        <div data-ob-step="3" class="ob-pane hidden space-y-4">
+          <div class="p-4 rounded-xl bg-[#181a24] border border-[#252836] space-y-3">
+            <div>
+              <label for="ob-dictation-mode" class="block text-slate-200 font-semibold mb-1">How do you prefer to trigger dictation?</label>
+              <select id="ob-dictation-mode" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
+                <option value="both">Both Modes Active (Hold to Talk OR Tap to Toggle — Recommended)</option>
+                <option value="ptt">Push-to-Talk Only (Hold shortcut, release to paste)</option>
+                <option value="toggle">Toggle Only (Tap to start, tap again to stop)</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div class="p-2.5 rounded-xl bg-[#111218] border border-[#252836] space-y-1">
+                <div class="text-[10px] font-semibold uppercase text-slate-400">Hold Push-to-Talk Key</div>
+                <div class="flex items-center gap-2">
+                  <input id="ob-ptt-hotkey" type="text" readonly value="windows+alt" class="flex-1 bg-[#161822] border border-[#262938] rounded-lg px-2.5 py-1.5 text-emerald-300 font-mono text-xs font-semibold">
+                  <button id="ob-btn-record-ptt" type="button" class="px-2.5 py-1.5 rounded-lg bg-[#1d2030] hover:bg-[#262b40] border border-[#323648] text-slate-200 text-[11px] font-medium cursor-pointer">Record</button>
+                </div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-[#111218] border border-[#252836] space-y-1">
+                <div class="text-[10px] font-semibold uppercase text-slate-400">Built-In Quick Shortcuts</div>
+                <div class="text-[11px] text-slate-300 font-mono pt-1">AI Prompt: <span class="text-purple-300">Win+Ctrl</span> • Undo Paste: <span class="text-rose-300">Alt+Z</span></div>
+              </div>
+            </div>
+
+            <div>
+              <label for="ob-paste-mode" class="block text-slate-200 font-semibold mb-1">Text Insertion Method</label>
+              <select id="ob-paste-mode" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
+                <option value="auto">Smart Auto — Keeps your clipboard untouched when possible (Recommended)</option>
+                <option value="unicode">Zero-Clipboard Unicode Typing — Never overwrites copied items</option>
+                <option value="clipboard">Clipboard Snapshot &amp; Paste — Fastest for huge paragraphs</option>
+              </select>
+            </div>
+
+            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
+              <input id="ob-voice-commands" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Spoken Directives (<span class="font-mono text-emerald-300">new line</span>, <span class="font-mono text-emerald-300">bullet point</span>, <span class="font-mono text-amber-300">scratch that</span>)</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Step 4: Dictation Style & Offline Resilience -->
+        <div data-ob-step="4" class="ob-pane hidden space-y-4">
+          <div class="space-y-2">
+            <div class="text-slate-200 font-semibold">Choose your default dictation refinement style</div>
+            <div class="grid grid-cols-1 gap-2.5">
+              <button type="button" data-ob-style="raw" class="ob-style-card p-3.5 rounded-xl border border-emerald-500/50 bg-emerald-500/10 text-left cursor-pointer">
+                <div class="flex items-center justify-between"><span class="font-bold text-white">Fast Local Cleanup (Recommended Default)</span><span class="text-[9px] font-mono text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded">INSTANT • OFFLINE READY</span></div>
+                <div class="text-[11px] text-slate-300 mt-1">Near-zero latency. Automatically strips filler words ("um", "uh"), fixes stutters &amp; cursor spacing without waiting on cloud cleanup.</div>
+              </button>
+              <button type="button" data-ob-style="flow" class="ob-style-card p-3.5 rounded-xl border border-[#262936] bg-[#181a24] text-left cursor-pointer">
+                <div class="flex items-center justify-between"><span class="font-bold text-white">Authentic Flow AI Polish</span><span class="text-[9px] font-mono text-cyan-300 bg-cyan-500/15 px-2 py-0.5 rounded">AI GRAMMAR &amp; CONTEXT</span></div>
+                <div class="text-[11px] text-slate-400 mt-1">Polishes phrasing, punctuation, code symbols &amp; emails using your active window context via Antigravity AI.</div>
+              </button>
+              <button type="button" data-ob-style="generative" class="ob-style-card p-3.5 rounded-xl border border-[#262936] bg-[#181a24] text-left cursor-pointer">
+                <div class="flex items-center justify-between"><span class="font-bold text-white">Generative &amp; Coding Mode</span><span class="text-[9px] font-mono text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded">TASK EXECUTION</span></div>
+                <div class="text-[11px] text-slate-400 mt-1">Speak prompts like "write a Python parser" or "draft a reply" and insert finished generated content directly.</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#181a24] border border-[#252836] cursor-pointer">
+              <input id="ob-app-profiles" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" checked>
+              <span class="text-slate-200 font-medium">Auto-adapt style per app (Code/Docs/Chat)</span>
+            </label>
+            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#181a24] border border-[#252836] cursor-pointer">
+              <input id="ob-offline-fallback" type="checkbox" class="w-4 h-4 accent-amber-500 rounded cursor-pointer" checked>
+              <span class="text-slate-200 font-medium">Automatic Local Offline ASR/TTS Fallback</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Step 5: AI Assistant & Command Safety Policy -->
+        <div data-ob-step="5" class="ob-pane hidden space-y-4">
+          <div class="p-4 rounded-xl bg-[#181a24] border border-[#252836] space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <label class="flex items-center gap-2 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
+                <input id="ob-ai-hotkey-enabled" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer" checked>
+                <span class="text-slate-200 font-medium">Enable AI Hotkey (Win+Ctrl)</span>
+              </label>
+              <label class="flex items-center gap-2 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
+                <input id="ob-tts-autospeak" type="checkbox" class="w-4 h-4 accent-amber-500 rounded cursor-pointer" checked>
+                <span class="text-slate-200 font-medium">Speak Voice Replies Aloud</span>
+              </label>
+              <label class="flex items-center gap-2 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
+                <input id="ob-screen-vision" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer" checked>
+                <span class="text-slate-200 font-medium">Allow Screen Snapshots</span>
+              </label>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="text-slate-200 font-semibold">Command Approval Safety for AntigravityFlow AI</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button type="button" data-ob-exec="review_dangerous" class="ob-exec-preset p-2.5 rounded-xl border border-amber-500/50 bg-amber-500/10 text-left cursor-pointer">
+                  <div class="font-bold text-amber-300">Smart Review (Recommended)</div>
+                  <div class="text-[10px] text-slate-400 mt-0.5">Asks Allow Run only for risky commands</div>
+                </button>
+                <button type="button" data-ob-exec="always_ask" class="ob-exec-preset p-2.5 rounded-xl border border-[#262936] bg-[#111218] text-left cursor-pointer">
+                  <div class="font-bold text-white">Manual Approval</div>
+                  <div class="text-[10px] text-slate-400 mt-0.5">Confirms every single command</div>
+                </button>
+                <button type="button" data-ob-exec="unrestricted" class="ob-exec-preset p-2.5 rounded-xl border border-[#262936] bg-[#111218] text-left cursor-pointer">
+                  <div class="font-bold text-white">Full Automation</div>
+                  <div class="text-[10px] text-slate-400 mt-0.5">Silent autonomous execution</div>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 6: Theme, Privacy Vault & Ready to Launch -->
+        <div data-ob-step="6" class="ob-pane hidden space-y-4">
+          <div class="p-4 rounded-xl bg-[#181a24] border border-[#252836] space-y-3">
+            <div>
+              <label for="ob-theme" class="block text-slate-200 font-semibold mb-1">Appearance Theme</label>
+              <select id="ob-theme" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
+                <option value="auto">System Auto — Matches Windows Light/Dark (Recommended)</option>
+                <option value="dark">Warm Studio Dark</option>
+                <option value="light">Crisp Paper Light</option>
+              </select>
+            </div>
+
+            <label class="flex items-start gap-2.5 p-3 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
+              <input id="ob-secret-redaction" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Pre-Flight Secret &amp; API Key Redaction</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Masks Bearer tokens, JWTs &amp; keys before context or tool output reaches AI.</div>
+              </div>
+            </label>
+
+            <label class="flex items-start gap-2.5 p-3 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
+              <input id="ob-encrypt-text" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Encrypt Local History &amp; Recordings (Windows DPAPI AES-256-GCM)</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Stores transcripts and voice vault files encrypted at rest under your Windows account.</div>
+              </div>
+            </label>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-200 leading-relaxed">
+            All remaining power features — Edge Neural TTS voice, Live Floating Equalizer Pill styling, Deep Context sensors, Speech Macros, and Auto-Updates — are pre-tuned to balanced defaults and ready in <strong>Settings</strong> whenever you want them.
+          </div>
+        </div>
+      </div>
+
+      <div class="px-6 py-3.5 border-t border-[#1f222d] bg-[#161822] flex items-center justify-between gap-2">
+        <button id="btn-ob-prev" type="button" class="px-4 py-2 rounded-xl bg-[#1c1f2b] hover:bg-[#252938] border border-[#2c3040] text-slate-200 text-xs font-medium cursor-pointer invisible">← Back</button>
+        <div class="flex items-center gap-1.5" aria-hidden="true">
+          <span class="ob-dot w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span class="ob-dot w-2 h-2 rounded-full bg-slate-600"></span>
+          <span class="ob-dot w-2 h-2 rounded-full bg-slate-600"></span>
+          <span class="ob-dot w-2 h-2 rounded-full bg-slate-600"></span>
+          <span class="ob-dot w-2 h-2 rounded-full bg-slate-600"></span>
+          <span class="ob-dot w-2 h-2 rounded-full bg-slate-600"></span>
+        </div>
+        <button id="btn-ob-next" type="button" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shadow-lg shadow-emerald-600/20 cursor-pointer">Next →</button>
       </div>
     </div>
   </div>
@@ -2705,7 +3201,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
     }
 
-    function setupKeyRecorder(buttonId, inputId) {
+    function setupKeyRecorder(buttonId, inputId, mirrorInputId = null) {
       const btn = document.getElementById(buttonId);
       const input = document.getElementById(inputId);
       if (!btn || !input) return;
@@ -2783,6 +3279,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             const finalCombo = formatCombo(pressedSet);
             if (finalCombo) {
               input.value = finalCombo;
+              if (mirrorInputId) {
+                const mirrorEl = document.getElementById(mirrorInputId);
+                if (mirrorEl) mirrorEl.value = finalCombo;
+              }
               saveAllConfig();
             }
             cleanup();
@@ -2855,8 +3355,99 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     setupKeyRecorder('btn-record-ptt', 'cfg-ptt-hotkey');
     setupKeyRecorder('btn-record-toggle', 'cfg-toggle-hotkey');
     setupKeyRecorder('btn-record-paste-last', 'cfg-paste-last-hotkey');
+    setupKeyRecorder('btn-record-undo-paste', 'cfg-undo-paste-hotkey');
     setupKeyRecorder('btn-record-ai-hotkey', 'cfg-ai-hotkey');
     setupKeyRecorder('btn-record-ai-toggle', 'cfg-ai-toggle-hotkey');
+    setupKeyRecorder('ob-btn-record-ptt', 'ob-ptt-hotkey', 'cfg-ptt-hotkey');
+
+    const DEFAULT_PINNED_PROMPTS_LIST = [
+      'Look at my screen and explain what is shown.',
+      'Inspect the active directory files and summarize the project status.',
+      'Explain and improve the text currently on my clipboard.'
+    ];
+    let aiPinnedPromptsState = [...DEFAULT_PINNED_PROMPTS_LIST];
+
+    function renderAiPinnedPromptsUI(listInput) {
+      aiPinnedPromptsState = Array.isArray(listInput) && listInput.length
+        ? listInput.map((x) => (typeof x === 'object' && x ? String(x.prompt || x.title || '').trim() : String(x || '').trim())).filter(Boolean)
+        : [];
+      const box = document.getElementById('ai-pinned-prompts-list');
+      if (!box) return;
+      if (aiPinnedPromptsState.length === 0) {
+        box.innerHTML = '<div class="text-[11px] text-slate-500 italic p-2 rounded-xl bg-[#181a22] border border-[#242733]">No custom pinned prompts — click Reset Defaults or add one above.</div>';
+        return;
+      }
+      box.innerHTML = aiPinnedPromptsState.map((text, idx) => `
+        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#181a22] border border-[#242733]">
+          <span class="text-slate-200 truncate" title="${escapeHtml(text)}">${escapeHtml(text)}</span>
+          <button type="button" class="btn-del-ai-pinned px-2 py-0.5 rounded-lg bg-[#14151b] hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 border border-[#2b2e3b] text-[10px] cursor-pointer shrink-0" data-pinned-idx="${idx}">Remove</button>
+        </div>
+      `).join('');
+      box.querySelectorAll('.btn-del-ai-pinned').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const i = parseInt(btn.dataset.pinnedIdx || '-1', 10);
+          if (i >= 0 && i < aiPinnedPromptsState.length) {
+            aiPinnedPromptsState.splice(i, 1);
+            renderAiPinnedPromptsUI(aiPinnedPromptsState);
+            saveAllConfig();
+          }
+        });
+      });
+    }
+
+    const DEFAULT_APP_PROFILES_UI = [
+      { id: 'coding', name: 'Code & Terminal', match: 'code.exe,cursor.exe,antigravity.exe,windowsterminal.exe,wt.exe,powershell.exe,pwsh.exe,cmd.exe', ai_preset_mode: 'flow', ai_polish: 'inherit', enabled: true },
+      { id: 'writing', name: 'Docs & Email', match: 'outlook.exe,olk.exe,winword.exe,thunderbird.exe,gmail,notion', ai_preset_mode: 'flow', ai_polish: 'inherit', enabled: true },
+      { id: 'chat', name: 'Chat & Messaging', match: 'slack.exe,teams.exe,ms-teams.exe,discord.exe,whatsapp.exe,telegram.exe', ai_preset_mode: 'flow', ai_polish: 'inherit', enabled: true }
+    ];
+
+    function renderAppProfilesUI(rulesInput, enabledFlag = true) {
+      const box = document.getElementById('app-profiles-list');
+      if (!box) return;
+      const rules = Array.isArray(rulesInput) && rulesInput.length ? rulesInput : DEFAULT_APP_PROFILES_UI;
+      box.classList.toggle('opacity-45', !enabledFlag);
+      box.innerHTML = rules.map((r, idx) => `
+        <div class="p-2.5 rounded-xl bg-[#181a22] border border-[#242733] grid grid-cols-1 md:grid-cols-12 gap-2 items-center" data-profile-idx="${idx}">
+          <label class="md:col-span-3 flex items-center gap-2 text-slate-200 font-medium cursor-pointer truncate">
+            <input type="checkbox" class="app-prof-enabled w-3.5 h-3.5 accent-emerald-500 cursor-pointer" ${r.enabled !== false ? 'checked' : ''}>
+            <span class="app-prof-name truncate">${escapeHtml(r.name || r.id || 'Rule')}</span>
+          </label>
+          <input type="text" class="app-prof-match md:col-span-5 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-slate-300 font-mono text-[11px] focus:outline-none focus:border-emerald-500" value="${escapeHtml(r.match || '')}" placeholder="exe or title keyword...">
+          <select class="app-prof-mode md:col-span-2 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-[11px] cursor-pointer">
+            <option value="flow" ${r.ai_preset_mode === 'flow' ? 'selected' : ''}>Flow</option>
+            <option value="generative" ${r.ai_preset_mode === 'generative' ? 'selected' : ''}>Code</option>
+            <option value="custom" ${r.ai_preset_mode === 'custom' ? 'selected' : ''}>Custom</option>
+          </select>
+          <select class="app-prof-polish md:col-span-2 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-[11px] cursor-pointer">
+            <option value="inherit" ${(r.ai_polish || 'inherit') === 'inherit' ? 'selected' : ''}>Polish: Global</option>
+            <option value="on" ${r.ai_polish === 'on' ? 'selected' : ''}>Polish: On</option>
+            <option value="off" ${r.ai_polish === 'off' ? 'selected' : ''}>Polish: Off</option>
+          </select>
+        </div>
+      `).join('');
+
+      box.querySelectorAll('input, select').forEach((el) => {
+        el.addEventListener('change', () => saveAllConfig());
+      });
+    }
+
+    function collectAppProfilesFromUI() {
+      const box = document.getElementById('app-profiles-list');
+      if (!box) return currentConfig.app_profile_rules || DEFAULT_APP_PROFILES_UI;
+      const rows = Array.from(box.querySelectorAll('[data-profile-idx]'));
+      if (!rows.length) return currentConfig.app_profile_rules || DEFAULT_APP_PROFILES_UI;
+      const base = Array.isArray(currentConfig.app_profile_rules) && currentConfig.app_profile_rules.length
+        ? currentConfig.app_profile_rules
+        : DEFAULT_APP_PROFILES_UI;
+      return rows.map((row, i) => ({
+        id: (base[i] && base[i].id) || `rule_${i}`,
+        name: row.querySelector('.app-prof-name')?.textContent?.trim() || `Rule ${i + 1}`,
+        enabled: Boolean(row.querySelector('.app-prof-enabled')?.checked),
+        match: row.querySelector('.app-prof-match')?.value?.trim() || '',
+        ai_preset_mode: row.querySelector('.app-prof-mode')?.value || 'flow',
+        ai_polish: row.querySelector('.app-prof-polish')?.value || 'inherit'
+      }));
+    }
 
     function updateCtxPanelState(enabled) {
       const panel = document.getElementById('ctx-options-panel');
@@ -2921,6 +3512,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setVal('cfg-ptt-hotkey', cfg.push_to_talk_hotkey || 'windows+alt');
       setVal('cfg-toggle-hotkey', cfg.toggle_hotkey || cfg.hotkey || 'windows+alt+h');
       setVal('cfg-paste-last-hotkey', cfg.paste_last_hotkey || 'alt+v');
+      setVal('cfg-undo-paste-hotkey', cfg.undo_paste_hotkey || 'alt+z');
       
       setCheck('cfg-ai-hotkey-enabled', cfg.enable_ai_hotkey !== false);
       setVal('cfg-ai-hotkey-mode', cfg.ai_hotkey_mode || 'both');
@@ -2933,6 +3525,24 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setCheck('cfg-auto-mute-media', cfg.auto_mute_media_on_dictate !== false);
       setCheck('cfg-keep-dashboard-memory', cfg.keep_dashboard_in_memory !== false);
       setCheck('cfg-auto-paste', cfg.auto_paste !== false);
+      setCheck('cfg-smart-cursor-formatting', cfg.smart_cursor_formatting !== false);
+      setCheck('cfg-offline-fallback', cfg.enable_offline_fallback !== false);
+      setCheck('cfg-app-profiles-enabled', cfg.enable_app_profiles !== false);
+      setCheck('gen-mirror-app-profiles', cfg.enable_app_profiles !== false);
+      renderAppProfilesUI(cfg.app_profile_rules, cfg.enable_app_profiles !== false);
+      setVal('cfg-paste-insertion-mode', cfg.paste_insertion_mode || 'auto');
+      setCheck('cfg-voice-commands', cfg.enable_voice_commands !== false);
+      setCheck('macros-mirror-voice-commands', cfg.enable_voice_commands !== false);
+      const micNoiseFloor = Number(cfg.mic_noise_floor ?? 0.0065);
+      setVal('cfg-mic-noise-floor', String(micNoiseFloor));
+      const badgeMicNoiseFloor = document.getElementById('badge-mic-noise-floor');
+      if (badgeMicNoiseFloor) badgeMicNoiseFloor.textContent = micNoiseFloor.toFixed(4);
+      setCheck('cfg-secret-redaction', cfg.enable_secret_redaction !== false);
+      setCheck('ai-mirror-secret-redaction', cfg.enable_secret_redaction !== false);
+      setCheck('cfg-encrypt-text-history', cfg.encrypt_text_history !== false);
+      renderAiPinnedPromptsUI(
+        Array.isArray(cfg.assistant_pinned_prompts) ? cfg.assistant_pinned_prompts : DEFAULT_PINNED_PROMPTS_LIST
+      );
       setCheck('cfg-start-login', cfg.start_on_login !== false);
       setCheck('cfg-cascade-enabled', cfg.enable_context_cascade !== false);
 
@@ -3174,6 +3784,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const pasteLastEl = document.getElementById('cfg-paste-last-hotkey');
       const pasteLastVal = (pasteLastEl?.value || currentConfig.paste_last_hotkey || 'alt+v').trim();
 
+      const undoPasteEl = document.getElementById('cfg-undo-paste-hotkey');
+      const undoPasteVal = (undoPasteEl?.value || currentConfig.undo_paste_hotkey || 'alt+z').trim();
+
       const modeEl = document.getElementById('cfg-dictation-mode');
       const modeVal = modeEl?.value || currentConfig.dictation_mode || 'both';
 
@@ -3324,7 +3937,18 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         push_to_talk_hotkey: pttVal,
         toggle_hotkey: toggleVal,
         paste_last_hotkey: pasteLastVal,
+        undo_paste_hotkey: undoPasteVal,
         hotkey: toggleVal,
+        smart_cursor_formatting: document.getElementById('cfg-smart-cursor-formatting')?.checked !== false,
+        enable_offline_fallback: document.getElementById('cfg-offline-fallback')?.checked !== false,
+        enable_app_profiles: document.getElementById('cfg-app-profiles-enabled')?.checked !== false,
+        app_profile_rules: collectAppProfilesFromUI(),
+        paste_insertion_mode: document.getElementById('cfg-paste-insertion-mode')?.value || 'auto',
+        enable_voice_commands: document.getElementById('cfg-voice-commands')?.checked !== false,
+        mic_noise_floor: parseFloat(document.getElementById('cfg-mic-noise-floor')?.value || '0.0065') || 0.0065,
+        enable_secret_redaction: document.getElementById('cfg-secret-redaction')?.checked !== false,
+        encrypt_text_history: document.getElementById('cfg-encrypt-text-history')?.checked !== false,
+        assistant_pinned_prompts: aiPinnedPromptsState,
         enable_ai_hotkey: aiHotkeyEnabled,
         ai_hotkey_mode: aiHotkeyMode,
         ai_ptt_hotkey: aiHotkey,
@@ -3543,12 +4167,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     // Instant real-time auto-save listeners on all settings toggles
-    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-audio-retention-days', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-screen-native-res', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
+    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-smart-cursor-formatting', 'cfg-offline-fallback', 'cfg-app-profiles-enabled', 'cfg-paste-insertion-mode', 'cfg-voice-commands', 'cfg-secret-redaction', 'cfg-encrypt-text-history', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-audio-retention-days', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-screen-native-res', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
         el.addEventListener('change', () => {
           if (id === 'cfg-enable-system-commands') {
             applyExecutionModeUI(currentConfig.ai_execution_mode || 'review_dangerous', el.checked);
+          } else if (id === 'cfg-app-profiles-enabled') {
+            const box = document.getElementById('app-profiles-list');
+            if (box) box.classList.toggle('opacity-45', !el.checked);
           }
           saveAllConfig();
         });
@@ -3577,7 +4204,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       ['cfg-pill-text-size', 'badge-pill-text-size', v => `${v}px`, true],
       ['cfg-pill-opacity', 'badge-pill-opacity', v => `${v}%`, true],
       ['cfg-pill-blur', 'badge-pill-blur', v => `${v}%`, true],
-      ['cfg-pill-sensitivity', 'badge-pill-sensitivity', v => `${parseFloat(v).toFixed(1)}x`, true]
+      ['cfg-pill-sensitivity', 'badge-pill-sensitivity', v => `${parseFloat(v).toFixed(1)}x`, true],
+      ['cfg-mic-noise-floor', 'badge-mic-noise-floor', v => parseFloat(v).toFixed(4), false]
     ].forEach(([id, badgeId, fmt, isPill]) => {
       const el = document.getElementById(id);
       const badge = document.getElementById(badgeId);
@@ -3692,6 +4320,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       ['ai-mirror-screen-vision', 'cfg-enable-screen-vision'],
       ['ai-mirror-native-res', 'cfg-screen-native-res'],
       ['ai-mirror-cascade', 'cfg-cascade-enabled'],
+      ['ai-mirror-secret-redaction', 'cfg-secret-redaction'],
+      ['macros-mirror-voice-commands', 'cfg-voice-commands'],
+      ['gen-mirror-app-profiles', 'cfg-app-profiles-enabled'],
     ].forEach(([mirrorId, masterId]) => {
       const mirrorEl = document.getElementById(mirrorId);
       const masterEl = document.getElementById(masterId);
@@ -3700,6 +4331,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           masterEl.checked = mirrorEl.checked;
           if (masterId === 'cfg-enable-system-commands') {
             applyExecutionModeUI(currentConfig.ai_execution_mode || 'review_dangerous', mirrorEl.checked);
+          } else if (masterId === 'cfg-app-profiles-enabled') {
+            const box = document.getElementById('app-profiles-list');
+            if (box) box.classList.toggle('opacity-45', !mirrorEl.checked);
           }
           saveAllConfig();
         });
@@ -3707,6 +4341,33 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           mirrorEl.checked = masterEl.checked;
         });
       }
+    });
+
+    document.getElementById('btn-jump-app-profiles')?.addEventListener('click', () => {
+      switchView('ai');
+      document.getElementById('cfg-app-profiles-enabled')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    document.getElementById('btn-jump-voice-macros')?.addEventListener('click', () => {
+      switchView('macros');
+    });
+    document.getElementById('btn-ai-add-pinned')?.addEventListener('click', () => {
+      const inp = document.getElementById('ai-new-pinned-input');
+      const txt = (inp?.value || '').trim();
+      if (!txt) return;
+      aiPinnedPromptsState = [txt, ...aiPinnedPromptsState.filter((p) => p !== txt)].slice(0, 8);
+      if (inp) inp.value = '';
+      renderAiPinnedPromptsUI(aiPinnedPromptsState);
+      saveAllConfig();
+    });
+    document.getElementById('ai-new-pinned-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('btn-ai-add-pinned')?.click();
+      }
+    });
+    document.getElementById('btn-ai-reset-pinned')?.addEventListener('click', () => {
+      renderAiPinnedPromptsUI(DEFAULT_PINNED_PROMPTS_LIST);
+      saveAllConfig();
     });
     ['cfg-user-name'].forEach(id => {
       const el = document.getElementById(id);
@@ -4218,10 +4879,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         closeAntigravityRequiredModal();
         const checkMsg = document.getElementById('ag-modal-check-status');
         if (checkMsg) checkMsg.classList.add('hidden');
-      } else if (!hasPromptedAntigravityModal && !document.hidden) {
+      } else if (!hasPromptedAntigravityModal && !document.hidden && !isOnboardingModalOpen()) {
         hasPromptedAntigravityModal = true;
         openAntigravityRequiredModal();
       }
+      updateOnboardingAntigravityCard();
     }
 
     async function recheckAntigravityInstallation() {
@@ -4417,6 +5079,26 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
     }
 
+    async function handleTranscriptExport(format) {
+      const btnId = format === 'md' ? 'btn-export-transcripts-md' : 'btn-export-transcripts-csv';
+      const btn = document.getElementById(btnId);
+      if (btn) btn.disabled = true;
+      try {
+        const res = await window.api?.exportTranscripts?.({ format });
+        if (res && res.success) {
+          showMaintenanceMessage?.(`Exported ${res.count || 0} transcript(s) to ${res.filePath}`);
+        } else if (res && !res.canceled) {
+          showMaintenanceMessage?.(`Transcript export failed: ${res.error || 'Unknown error'}`, true);
+        }
+      } catch (err) {
+        console.error('Export transcript error:', err);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+    document.getElementById('btn-export-transcripts-csv')?.addEventListener('click', () => handleTranscriptExport('csv'));
+    document.getElementById('btn-export-transcripts-md')?.addEventListener('click', () => handleTranscriptExport('md'));
+
     // Clear History
     const btnClearHistory = document.getElementById('btn-clear-history');
     if (btnClearHistory) {
@@ -4508,6 +5190,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             const greetingEl = document.getElementById('user-greeting');
             if (greetingEl) greetingEl.textContent = customName ? `Welcome back, ${customName}` : 'Welcome back';
             updateHeaderBadges(currentConfig);
+            maybeOpenOnboardingOnFirstLaunch(currentConfig);
           }
         } catch (cfgErr) {
           console.error('Error loading config:', cfgErr);
@@ -5295,6 +5978,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             sel.appendChild(offlineOpt);
           }
           sel.value = curVal;
+          const obSel = document.getElementById('ob-mic-device');
+          if (obSel) {
+            obSel.innerHTML = sel.innerHTML;
+            obSel.value = curVal;
+          }
         }
       } catch (_) {}
     }
@@ -5305,6 +5993,93 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         btnRefreshMics.disabled = true;
         await loadAudioDevicesToUI(document.getElementById('cfg-mic-device')?.value || '', true);
         btnRefreshMics.disabled = false;
+      });
+    }
+
+    // Live Microphone Calibration Meter
+    let isMicTestRunning = false;
+    function setMicTestVisualIdle(statusMsg = 'Click Test Microphone to inspect real-time room noise and adjust noise floor.') {
+      isMicTestRunning = false;
+      ['btn-test-mic', 'ob-btn-test-mic'].forEach((btnId) => {
+        const btn = document.getElementById(btnId);
+        if (btn) {
+          btn.classList.remove('bg-rose-500/20', 'border-rose-500/40', 'text-rose-300');
+          btn.classList.add('bg-emerald-500/15', 'border-emerald-500/35', 'text-emerald-300');
+          const lbl = btn.querySelector('span:last-child');
+          if (lbl) lbl.textContent = 'Test Microphone';
+          else btn.textContent = 'Test Microphone';
+        }
+      });
+      document.querySelectorAll('#mic-test-bars [data-mic-bar], #ob-mic-bars [data-mic-bar]').forEach((bar) => {
+        bar.style.height = '22%';
+        bar.classList.remove('bg-emerald-400', 'bg-amber-400');
+        bar.classList.add('bg-slate-600');
+      });
+      const st = document.getElementById('mic-test-status');
+      if (st) st.textContent = statusMsg;
+      const obSt = document.getElementById('ob-mic-status');
+      if (obSt) obSt.textContent = statusMsg;
+    }
+
+    async function toggleMicTestCalibration() {
+      if (isMicTestRunning) {
+        await window.api?.stopMicTest?.().catch(() => {});
+        setMicTestVisualIdle('Microphone test stopped.');
+        return;
+      }
+      const stEl = document.getElementById('mic-test-status');
+      const obSt = document.getElementById('ob-mic-status');
+      if (stEl) stEl.textContent = 'Starting live mic test stream...';
+      if (obSt) obSt.textContent = 'Starting live mic test stream...';
+      const res = await window.api?.startMicTest?.({ duration: 15 }).catch((e) => ({ ok: false, error: String(e) }));
+      if (res && (res.ok || res.status === 'started')) {
+        isMicTestRunning = true;
+        ['btn-test-mic', 'ob-btn-test-mic'].forEach((btnId) => {
+          const b = document.getElementById(btnId);
+          if (b) {
+            b.classList.remove('bg-emerald-500/15', 'border-emerald-500/35', 'text-emerald-300');
+            b.classList.add('bg-rose-500/20', 'border-rose-500/40', 'text-rose-300');
+            const lbl = b.querySelector('span:last-child');
+            if (lbl) lbl.textContent = 'Stop Test';
+            else b.textContent = 'Stop Test';
+          }
+        });
+        const activeTxt = 'Listening... Speak naturally and watch the noise gate.';
+        if (stEl) stEl.textContent = activeTxt;
+        if (obSt) obSt.textContent = activeTxt;
+      } else {
+        setMicTestVisualIdle(res?.error ? `Mic test unavailable: ${res.error}` : 'Unable to start mic test.');
+      }
+    }
+
+    document.getElementById('btn-test-mic')?.addEventListener('click', toggleMicTestCalibration);
+    document.getElementById('ob-btn-test-mic')?.addEventListener('click', toggleMicTestCalibration);
+
+    if (window.api && window.api.onAssistantVoiceLevel) {
+      window.api.onAssistantVoiceLevel((evt) => {
+        if (!evt || typeof evt !== 'object') return;
+        if (evt.session_type === 'mic_test' || evt.mic_test === true) {
+          isMicTestRunning = true;
+          const bands = Array.isArray(evt.bands) ? evt.bands : [];
+          const rms = Number(evt.rms || 0);
+          const gate = Number(evt.noise_floor ?? document.getElementById('cfg-mic-noise-floor')?.value ?? 0.0065);
+          const active = rms >= gate;
+          ['#mic-test-bars', '#ob-mic-bars'].forEach((sel) => {
+            document.querySelectorAll(`${sel} [data-mic-bar]`).forEach((bar, idx) => {
+              const val = Math.max(0, Math.min(1, Number(bands[idx] ?? evt.level ?? 0)));
+              bar.style.height = `${Math.round(20 + val * 80)}%`;
+              bar.classList.remove('bg-slate-600', 'bg-emerald-400', 'bg-amber-400');
+              bar.classList.add(active ? 'bg-emerald-400' : (val > 0.08 ? 'bg-amber-400' : 'bg-slate-600'));
+            });
+          });
+          const readout = `RMS ${rms.toFixed(4)} • Gate ${gate.toFixed(4)} • ${active ? 'VOICE ACTIVE' : 'Background Noise'}`;
+          const stEl = document.getElementById('mic-test-status');
+          if (stEl) stEl.textContent = readout;
+          const obSt = document.getElementById('ob-mic-status');
+          if (obSt) obSt.textContent = readout;
+        } else if (isMicTestRunning && evt.recording === false) {
+          setMicTestVisualIdle('Microphone calibration complete.');
+        }
       });
     }
 
@@ -5704,6 +6479,18 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         showMaintenanceMessage(`Backup export failed: ${res.error}`, true);
       }
     });
+
+    document.getElementById('btn-export-diagnostics')?.addEventListener('click', async () => {
+      showMaintenanceMessage('Bundling redacted logs, sanitized settings & telemetry...');
+      const res = await window.api?.exportDiagnosticsBundle?.();
+      if (res && res.success) {
+        showMaintenanceMessage(`Redacted diagnostic bundle saved to ${res.filePath}`);
+      } else if (res && !res.canceled) {
+        showMaintenanceMessage(`Diagnostics export failed: ${res?.error || 'Unknown error'}`, true);
+      } else {
+        showMaintenanceMessage('Diagnostics export canceled.');
+      }
+    });
     document.getElementById('btn-import-backup')?.addEventListener('click', async () => {
       const res = await window.api?.importSettingsBundle();
       if (res && res.success) {
@@ -5729,6 +6516,237 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         showMaintenanceMessage(`Failed to reset settings: ${res?.error || 'Unknown error'}`, true);
       }
     });
+
+    // ---------------------------------------------------------------
+    // First-Launch 6-Step Quick Setup Wizard Controller
+    // ---------------------------------------------------------------
+    const OB_STEPS_META = [
+      { title: 'Quick Setup — Welcome & Antigravity', subtitle: 'Personalize startup and confirm Antigravity backend status (~30s).' },
+      { title: 'Quick Setup — Microphone & Room Noise', subtitle: 'Pick your microphone, run a quick live test, and tune noise filtering.' },
+      { title: 'Quick Setup — Shortcuts & Safe Pasting', subtitle: 'Choose push-to-talk style, clipboard preservation, and voice cues.' },
+      { title: 'Quick Setup — Dictation Refinement Style', subtitle: 'Pick instant local cleanup or AI phrasing polish with offline safety.' },
+      { title: 'Quick Setup — AI Assistant & Command Guard', subtitle: 'Set floating AI voice replies and shell command approval safety.' },
+      { title: 'Quick Setup — Privacy Vault & Theme', subtitle: 'Select your visual theme, DPAPI encryption, and finish in one click.' }
+    ];
+    let onboardingStep = 1;
+    let obSelectedNoise = 0.0065;
+    let obSelectedStyle = 'raw';
+    let obSelectedExecMode = 'review_dangerous';
+    let hasAutoOpenedOnboardingThisSession = false;
+
+    function isOnboardingModalOpen() {
+      const m = document.getElementById('onboarding-modal');
+      return Boolean(m && !m.classList.contains('hidden'));
+    }
+
+    function updateOnboardingAntigravityCard() {
+      const badge = document.getElementById('ob-ag-badge');
+      const desc = document.getElementById('ob-ag-desc');
+      const actions = document.getElementById('ob-ag-actions');
+      if (!badge || !desc) return;
+      if (!isAntigravityInstalled) {
+        badge.textContent = 'NOT INSTALLED';
+        badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30';
+        desc.textContent = 'Google Antigravity is required for transcription & AI features. You can still configure defaults now and install Antigravity.';
+        actions?.classList.remove('hidden');
+      } else if (isAntigravityLoggedOut) {
+        badge.textContent = 'SIGN IN NEEDED';
+        badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30';
+        desc.textContent = 'Google Antigravity is installed. Sign in inside the Antigravity app so live AI models work.';
+        actions?.classList.add('hidden');
+      } else {
+        badge.textContent = 'CONNECTED';
+        badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        desc.textContent = 'Google Antigravity is detected and ready for real-time dictation & assistant workflows.';
+        actions?.classList.add('hidden');
+      }
+    }
+
+    function syncOnboardingStyleSelection() {
+      document.querySelectorAll('.ob-style-card').forEach((btn) => {
+        const active = btn.dataset.obStyle === obSelectedStyle;
+        btn.className = active
+          ? 'ob-style-card p-3.5 rounded-xl border border-emerald-500/50 bg-emerald-500/10 text-left cursor-pointer'
+          : 'ob-style-card p-3.5 rounded-xl border border-[#262936] bg-[#181a24] text-left cursor-pointer hover:border-slate-500/50';
+      });
+    }
+
+    function syncOnboardingNoiseSelection() {
+      document.querySelectorAll('.ob-noise-preset').forEach((btn) => {
+        const val = parseFloat(btn.dataset.obNoise || '0.0065');
+        const active = Math.abs(val - obSelectedNoise) < 0.0012;
+        btn.className = active
+          ? 'ob-noise-preset p-2 rounded-xl border border-emerald-500/50 bg-emerald-500/10 text-left cursor-pointer'
+          : 'ob-noise-preset p-2 rounded-xl border border-[#262936] bg-[#14151b] text-left cursor-pointer hover:border-slate-500/50';
+      });
+    }
+
+    function syncOnboardingExecSelection() {
+      document.querySelectorAll('.ob-exec-preset').forEach((btn) => {
+        const active = btn.dataset.obExec === obSelectedExecMode;
+        btn.className = active
+          ? 'ob-exec-preset p-2.5 rounded-xl border border-amber-500/50 bg-amber-500/10 text-left cursor-pointer'
+          : 'ob-exec-preset p-2.5 rounded-xl border border-[#262936] bg-[#111218] text-left cursor-pointer hover:border-slate-500/50';
+      });
+    }
+
+    function renderOnboardingStep(stepNum) {
+      onboardingStep = Math.max(1, Math.min(6, stepNum));
+      const meta = OB_STEPS_META[onboardingStep - 1];
+      const titleEl = document.getElementById('ob-step-title');
+      const subEl = document.getElementById('ob-step-subtitle');
+      const pillEl = document.getElementById('ob-step-pill');
+      const barEl = document.getElementById('ob-progress-bar');
+      const prevBtn = document.getElementById('btn-ob-prev');
+      const nextBtn = document.getElementById('btn-ob-next');
+      if (titleEl) titleEl.textContent = meta.title;
+      if (subEl) subEl.textContent = meta.subtitle;
+      if (pillEl) pillEl.textContent = `STEP ${onboardingStep} OF 6`;
+      if (barEl) barEl.style.width = `${Math.round((onboardingStep / 6) * 100)}%`;
+      document.querySelectorAll('.ob-pane').forEach((pane) => {
+        pane.classList.toggle('hidden', parseInt(pane.dataset.obStep || '0', 10) !== onboardingStep);
+      });
+      document.querySelectorAll('.ob-dot').forEach((dot, idx) => {
+        const isCurrent = idx + 1 === onboardingStep;
+        const isDone = idx + 1 < onboardingStep;
+        dot.className = isCurrent
+          ? 'ob-dot w-4 h-2 rounded-full bg-emerald-400 transition-all'
+          : (isDone ? 'ob-dot w-2 h-2 rounded-full bg-emerald-500/60' : 'ob-dot w-2 h-2 rounded-full bg-slate-600');
+      });
+      if (prevBtn) prevBtn.classList.toggle('invisible', onboardingStep <= 1);
+      if (nextBtn) nextBtn.textContent = onboardingStep === 6 ? 'Finish & Start Using' : 'Next →';
+      if (onboardingStep === 2) {
+        loadAudioDevicesToUI(document.getElementById('ob-mic-device')?.value || currentConfig.mic_device || '');
+      }
+      if (isMicTestRunning && onboardingStep !== 2) {
+        window.api?.stopMicTest?.().catch(() => {});
+        setMicTestVisualIdle();
+      }
+    }
+
+    function openOnboardingModal(startStep = 1) {
+      const modal = document.getElementById('onboarding-modal');
+      if (!modal) return;
+      const cfg = currentConfig || {};
+      const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+      const setC = (id, c) => { const el = document.getElementById(id); if (el) el.checked = c; };
+      setV('ob-user-name', (cfg.user_name && cfg.user_name !== 'Copy') ? cfg.user_name : '');
+      setC('ob-start-login', cfg.start_on_login !== false);
+      setV('ob-mic-device', cfg.mic_device || '');
+      obSelectedNoise = Number(cfg.mic_noise_floor ?? 0.0065) || 0.0065;
+      setC('ob-auto-mute-media', cfg.auto_mute_media_on_dictate !== false);
+      setC('ob-sound', cfg.enable_sound !== false);
+      setV('ob-dictation-mode', cfg.dictation_mode || 'both');
+      setV('ob-ptt-hotkey', cfg.push_to_talk_hotkey || 'windows+alt');
+      setV('ob-paste-mode', cfg.paste_insertion_mode || 'auto');
+      setC('ob-voice-commands', cfg.enable_voice_commands !== false);
+      obSelectedStyle = cfg.enable_ai_polish === true ? (cfg.ai_preset_mode === 'generative' ? 'generative' : 'flow') : 'raw';
+      setC('ob-app-profiles', cfg.enable_app_profiles !== false);
+      setC('ob-offline-fallback', cfg.enable_offline_fallback !== false);
+      setC('ob-ai-hotkey-enabled', cfg.enable_ai_hotkey !== false);
+      setC('ob-tts-autospeak', cfg.tts_auto_speak_voice !== false);
+      setC('ob-screen-vision', cfg.enable_screen_vision !== false);
+      obSelectedExecMode = cfg.ai_execution_mode || 'review_dangerous';
+      setV('ob-theme', cfg.theme || 'auto');
+      setC('ob-secret-redaction', cfg.enable_secret_redaction !== false);
+      setC('ob-encrypt-text', cfg.encrypt_text_history !== false);
+      syncOnboardingNoiseSelection();
+      syncOnboardingStyleSelection();
+      syncOnboardingExecSelection();
+      updateOnboardingAntigravityCard();
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      renderOnboardingStep(startStep);
+    }
+
+    async function completeOnboardingModal(applySelections = true) {
+      if (isMicTestRunning) {
+        await window.api?.stopMicTest?.().catch(() => {});
+        setMicTestVisualIdle();
+      }
+      const nextCfg = { ...currentConfig, onboarding_completed: true };
+      if (applySelections) {
+        const nameVal = (document.getElementById('ob-user-name')?.value || '').trim();
+        nextCfg.user_name = nameVal === 'Copy' ? '' : nameVal;
+        nextCfg.start_on_login = document.getElementById('ob-start-login')?.checked !== false;
+        nextCfg.mic_device = document.getElementById('ob-mic-device')?.value || '';
+        nextCfg.mic_noise_floor = obSelectedNoise;
+        nextCfg.auto_mute_media_on_dictate = document.getElementById('ob-auto-mute-media')?.checked !== false;
+        nextCfg.enable_sound = document.getElementById('ob-sound')?.checked !== false;
+        nextCfg.dictation_mode = document.getElementById('ob-dictation-mode')?.value || 'both';
+        nextCfg.push_to_talk_hotkey = document.getElementById('ob-ptt-hotkey')?.value || currentConfig.push_to_talk_hotkey || 'windows+alt';
+        nextCfg.paste_insertion_mode = document.getElementById('ob-paste-mode')?.value || 'auto';
+        nextCfg.enable_voice_commands = document.getElementById('ob-voice-commands')?.checked !== false;
+        nextCfg.enable_ai_polish = obSelectedStyle !== 'raw';
+        if (obSelectedStyle === 'generative' || obSelectedStyle === 'flow') {
+          nextCfg.ai_preset_mode = obSelectedStyle;
+        }
+        nextCfg.enable_app_profiles = document.getElementById('ob-app-profiles')?.checked !== false;
+        nextCfg.enable_offline_fallback = document.getElementById('ob-offline-fallback')?.checked !== false;
+        nextCfg.enable_ai_hotkey = document.getElementById('ob-ai-hotkey-enabled')?.checked !== false;
+        nextCfg.tts_auto_speak_voice = document.getElementById('ob-tts-autospeak')?.checked !== false;
+        nextCfg.enable_screen_vision = document.getElementById('ob-screen-vision')?.checked !== false;
+        nextCfg.ai_execution_mode = obSelectedExecMode || 'review_dangerous';
+        nextCfg.theme = document.getElementById('ob-theme')?.value || 'auto';
+        nextCfg.enable_secret_redaction = document.getElementById('ob-secret-redaction')?.checked !== false;
+        nextCfg.encrypt_text_history = document.getElementById('ob-encrypt-text')?.checked !== false;
+      }
+      currentConfig = nextCfg;
+      lastConfigJson = JSON.stringify(nextCfg);
+      populateConfigUI(nextCfg);
+      updateHeaderBadges(nextCfg);
+      if (typeof applyThemeSetting === 'function') applyThemeSetting(nextCfg.theme || 'auto');
+      await window.api?.saveConfig?.(nextCfg).catch(() => {});
+      const modal = document.getElementById('onboarding-modal');
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+
+    function maybeOpenOnboardingOnFirstLaunch(cfg) {
+      if (hasAutoOpenedOnboardingThisSession || document.hidden) return;
+      if (cfg && cfg.onboarding_completed === false) {
+        hasAutoOpenedOnboardingThisSession = true;
+        closeAntigravityRequiredModal();
+        openOnboardingModal(1);
+      }
+    }
+
+    document.querySelectorAll('.ob-noise-preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        obSelectedNoise = parseFloat(btn.dataset.obNoise || '0.0065') || 0.0065;
+        syncOnboardingNoiseSelection();
+      });
+    });
+    document.querySelectorAll('.ob-style-card').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        obSelectedStyle = btn.dataset.obStyle || 'raw';
+        syncOnboardingStyleSelection();
+      });
+    });
+    document.querySelectorAll('.ob-exec-preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        obSelectedExecMode = btn.dataset.obExec || 'review_dangerous';
+        syncOnboardingExecSelection();
+      });
+    });
+    document.getElementById('btn-ob-refresh-mics')?.addEventListener('click', () => {
+      loadAudioDevicesToUI(document.getElementById('ob-mic-device')?.value || '', true);
+    });
+    document.getElementById('btn-ob-ag-download')?.addEventListener('click', () => openAntigravityInstallWebsite());
+    document.getElementById('btn-ob-ag-recheck')?.addEventListener('click', () => recheckAntigravityInstallation());
+    document.getElementById('btn-ob-prev')?.addEventListener('click', () => renderOnboardingStep(onboardingStep - 1));
+    document.getElementById('btn-ob-next')?.addEventListener('click', () => {
+      if (onboardingStep >= 6) {
+        completeOnboardingModal(true);
+      } else {
+        renderOnboardingStep(onboardingStep + 1);
+      }
+    });
+    document.getElementById('btn-ob-skip')?.addEventListener('click', () => completeOnboardingModal(false));
+    document.getElementById('btn-open-onboarding')?.addEventListener('click', () => openOnboardingModal(1));
+    document.getElementById('btn-open-onboarding-maint')?.addEventListener('click', () => openOnboardingModal(1));
 
     // Initialize
     if (typeof hydrateIcons === 'function') hydrateIcons(document);

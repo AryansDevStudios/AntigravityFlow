@@ -1,4 +1,5 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import ssl
@@ -11,6 +12,8 @@ import numpy as np
 
 from accumulator import TranscriptAccumulator
 from formatter import format_transcript
+import db
+import offline_fallback
 
 ctx = ssl.create_default_context()
 ctx.check_hostname = False
@@ -250,33 +253,68 @@ def transcribe_audio_batch(
         return ""
 
     if not port or not csrf_token:
-        port, csrf_token = discover_server()
+        try:
+            port, csrf_token = discover_server()
+        except Exception:
+            port, csrf_token = None, None
 
-    # If audio is longer than 28 seconds (28 * 16000 * 2 = 896,000 bytes), segment it
-    if len(pcm_data) > 896000:
-        segments = find_audio_split_points(pcm_data)
-        segment_texts = []
-        for seg in segments:
-            seg_text = _transcribe_single_segment(
-                pcm_data=seg,
-                port=port,
-                csrf_token=csrf_token,
-                cascade_id=cascade_id,
-                pre_cursor_text=pre_cursor_text,
-                timeout=timeout
-            )
-            if seg_text:
-                segment_texts.append(seg_text)
-        raw_text = " ".join(segment_texts).strip()
-    else:
-        raw_text = _transcribe_single_segment(
-            pcm_data=pcm_data,
-            port=port,
-            csrf_token=csrf_token,
-            cascade_id=cascade_id,
-            pre_cursor_text=pre_cursor_text,
-            timeout=timeout
-        )
+    raw_text = ""
+    if port and csrf_token:
+        try:
+            # If audio is longer than 28 seconds (28 * 16000 * 2 = 896,000 bytes), segment & transcribe concurrently
+            if len(pcm_data) > 896000:
+                segments = find_audio_split_points(pcm_data)
+                if len(segments) > 1:
+                    with ThreadPoolExecutor(max_workers=min(4, len(segments)), thread_name_prefix="BatchASR") as pool:
+                        futs = [
+                            pool.submit(
+                                _transcribe_single_segment,
+                                pcm_data=seg,
+                                port=port,
+                                csrf_token=csrf_token,
+                                cascade_id=cascade_id,
+                                pre_cursor_text=pre_cursor_text,
+                                timeout=timeout,
+                            )
+                            for seg in segments
+                        ]
+                        segment_texts = []
+                        for f in futs:
+                            try:
+                                seg_text = f.result(timeout=timeout + 2.0)
+                                if seg_text:
+                                    segment_texts.append(seg_text)
+                            except Exception:
+                                pass
+                    raw_text = TranscriptAccumulator.merge_segments(segment_texts)
+                else:
+                    raw_text = _transcribe_single_segment(
+                        pcm_data=pcm_data,
+                        port=port,
+                        csrf_token=csrf_token,
+                        cascade_id=cascade_id,
+                        pre_cursor_text=pre_cursor_text,
+                        timeout=timeout,
+                    )
+            else:
+                raw_text = _transcribe_single_segment(
+                    pcm_data=pcm_data,
+                    port=port,
+                    csrf_token=csrf_token,
+                    cascade_id=cascade_id,
+                    pre_cursor_text=pre_cursor_text,
+                    timeout=timeout,
+                )
+        except Exception:
+            raw_text = ""
+
+    if not (raw_text and raw_text.strip()):
+        try:
+            cfg = db.load_config()
+            if cfg.get("enable_offline_fallback", True):
+                raw_text = offline_fallback.transcribe_pcm_offline(pcm_data) or ""
+        except Exception:
+            pass
 
     if not raw_text:
         return ""
