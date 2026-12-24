@@ -30,7 +30,7 @@ for btn_id in [
     "btn-open-onboarding", "btn-open-onboarding-maint", "onboarding-modal",
     "ob-user-name", "ob-mic-device", "ob-btn-test-mic", "ob-ptt-hotkey", "ob-paste-mode",
     "macros-mirror-voice-commands", "gen-mirror-app-profiles", "ai-mirror-secret-redaction",
-    "ai-pinned-prompts-list", "ai-new-pinned-input", "btn-ai-add-pinned"
+    "ai-pinned-prompts-list", "ai-new-pinned-input", "btn-ai-add-pinned", "about-ag-credit"
 ]:
     assert f'id="{btn_id}"' in html, f"Missing element #{btn_id}"
     print(f"[OK] Found element #{btn_id}")
@@ -47,7 +47,8 @@ for asst_id in [
     "pill-cust-visibility", "pill-cust-layout", "pill-cust-scale", "pill-cust-text-size",
     "pill-cust-opacity", "pill-cust-blur", "pill-cust-sensitivity", "btn-preview-pill",
     "btn-voice-finish", "btn-voice-cancel", "btn-pin-prompt",
-    "btn-pinned-menu", "pinned-snippets-popover", "policy-secret-redaction", "policy-native-res"
+    "btn-pinned-menu", "pinned-snippets-popover", "policy-secret-redaction", "policy-native-res",
+    "asst-powered-ag"
 ]:
     assert f'id="{asst_id}"' in asst_html, f"Missing assistant element #{asst_id}"
 assert 'http-equiv="Content-Security-Policy"' in asst_html, "Missing Content-Security-Policy meta tag in assistant.html"

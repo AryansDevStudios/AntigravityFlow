@@ -25,7 +25,6 @@
     "productName": "AntigravityFlow",
     "files": [
       "**/*",
-      "!tailwind.min.js",
       "!tailwind.input.css",
       "!tailwind.config.js",
       "!installer.nsh"

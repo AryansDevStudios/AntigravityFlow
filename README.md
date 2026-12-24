@@ -166,6 +166,16 @@ AntigravityFlow/
 
 ---
 
+## ❤️ Powered by Google Antigravity & Acknowledgments
+
+AntigravityFlow is an independent open-source companion application built by [**AryansDevStudios**](https://github.com/AryansDevStudios), powered at its core by [**Google Antigravity**](https://antigravity.google):
+
+- **[Google Antigravity](https://antigravity.google) (`antigravity.google`)** — The foundational AI runtime and local Language Server powering real-time streaming speech recognition, dynamic model routing, Gemini multimodal inference, context awareness, and quota orchestration. *(AntigravityFlow is a community companion tool and is not officially affiliated with or endorsed by Google.)*
+- **Microsoft Edge Neural Voice & Windows Speech** — Online natural TTS voice playback with offline Windows `System.Speech` synthesis & recognition fallback.
+- **Open-Source Ecosystem** — [`faster-whisper`](https://github.com/SYSTRAN/faster-whisper), [Electron](https://www.electronjs.org/), [Tailwind CSS](https://tailwindcss.com/), [KaTeX](https://katex.org/), [Marked](https://marked.js.org/), and [PyInstaller](https://pyinstaller.org/).
+
+---
+
 ## 🤝 Contributing
 
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and use the issue templates in `.github/ISSUE_TEMPLATE/` for bug reports or feature requests.
@@ -173,5 +183,5 @@ Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before
 ---
 
 <div align="center">
-Made with ❤️ by <a href="https://github.com/AryansDevStudios">AryansDevStudios</a> · Released under the <a href="LICENSE">MIT License</a>
+Made with ❤️ by <a href="https://github.com/AryansDevStudios">AryansDevStudios</a> · Powered by <a href="https://antigravity.google">Google Antigravity</a> · Released under the <a href="LICENSE">MIT License</a>
 </div>
