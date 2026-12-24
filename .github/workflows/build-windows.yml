@@ -173,6 +173,7 @@ jobs:
           Get-ChildItem -Path "release-assets" | Select-Object Name, Length
 
       - name: Prepare Release Notes
+        id: rel_notes
         shell: pwsh
         run: |
           $tag = "${{ steps.get_version.outputs.tag }}"
@@ -197,6 +198,38 @@ jobs:
           - **Auto-updater**: Running the installer on a machine with an existing install updates it in-place without losing your settings or encrypted local audio vaults.
           "@ | Set-Content "release-notes-generated.md" -Encoding UTF8
           }
+
+      - name: Generate Zero-API CDN Update Manifest
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.get_version.outputs.tag }}"
+          $ver = "${{ steps.get_version.outputs.version }}"
+          $repoUrl = "https://github.com/${{ github.repository }}"
+          $notesRaw = if (Test-Path "release-notes-generated.md") { Get-Content "release-notes-generated.md" -Raw } else { "" }
+          $assetList = @()
+          Get-ChildItem -Path "release-assets" -Filter "*.exe" | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $assetList += @{
+              name = $_.Name
+              size = [int64]$_.Length
+              sha256 = $hash
+              digest = "sha256:$hash"
+              browser_download_url = "$repoUrl/releases/download/$tag/$($_.Name)"
+            }
+          }
+          $manifest = @{
+            schema = 1
+            version = $ver
+            tag = $tag
+            name = "AntigravityFlow $tag"
+            prerelease = (($ver -match '-') -or ($tag -match '-'))
+            published_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            release_url = "$repoUrl/releases/tag/$tag"
+            notes = $notesRaw.Trim()
+            assets = $assetList
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -Path "release-assets/update-manifest.json" -Encoding UTF8
+          Get-Content "release-assets/update-manifest.json" | Write-Host
 
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2

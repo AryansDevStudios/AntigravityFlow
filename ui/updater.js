@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 const DEFAULT_REPO = 'AryansDevStudios/AntigravityFlow';
+const UPDATE_MANIFEST_FILENAME = 'update-manifest.json';
 const MAX_REDIRECTS = 6;
 const CHECK_TIMEOUT_MS = 12000;
 const DOWNLOAD_TIMEOUT_MS = 30000;
@@ -228,10 +229,14 @@ function httpRequestWithRedirects(urlStr, options = {}, redirectCount = 0) {
         }
         const nextUrl = new URL(res.headers.location, urlStr).toString();
         const nextHeaders = { ...(options.headers || {}) };
-        // Drop API-specific headers across CDN redirects
-        if (nextUrl && new URL(nextUrl).hostname !== parsed.hostname) {
-          delete nextHeaders.Authorization;
-        }
+        // Drop API-specific and conditional headers across CDN redirects
+        try {
+          if (new URL(nextUrl).hostname !== parsed.hostname) {
+            delete nextHeaders.Authorization;
+            delete nextHeaders['X-GitHub-Api-Version'];
+            delete nextHeaders['If-None-Match'];
+          }
+        } catch (_) {}
         httpRequestWithRedirects(nextUrl, { ...options, headers: nextHeaders }, redirectCount + 1)
           .then(resolve)
           .catch(reject);
@@ -249,15 +254,99 @@ function httpRequestWithRedirects(urlStr, options = {}, redirectCount = 0) {
   });
 }
 
-async function fetchJson(urlStr, userAgent) {
+/**
+ * Parses GitHub's releases.atom XML feed cleanly without external XML dependencies.
+ */
+function parseAtomReleases(atomXml, repoSlug = DEFAULT_REPO) {
+  if (!atomXml || typeof atomXml !== 'string') return [];
+  const entries = [];
+  const entryRe = /<entry\b[\s\S]*?<\/entry>/gi;
+  let m;
+  while ((m = entryRe.exec(atomXml)) !== null) {
+    const block = m[0];
+    let rawTag = '';
+    const linkMatch = block.match(/<link[^>]+href=["'][^"']*\/releases\/tag\/([^"'?#]+)["']/i);
+    if (linkMatch) {
+      rawTag = linkMatch[1];
+    } else {
+      const idMatch = block.match(/<id>[^<]*\/([^/<]+)<\/id>/i);
+      if (idMatch) rawTag = idMatch[1];
+    }
+    if (!rawTag) continue;
+    let tag = rawTag;
+    try { tag = decodeURIComponent(rawTag); } catch (_) {}
+    const parsedVer = parseSemver(tag);
+    if (!parsedVer) continue;
+    const titleMatch = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const updatedMatch = block.match(/<updated>([^<]+)<\/updated>/i);
+    entries.push({
+      tag,
+      version: parsedVer.normalized,
+      isPrerelease: parsedVer.prerelease.length > 0,
+      title: titleMatch ? titleMatch[1].trim() : tag,
+      updatedAt: updatedMatch ? updatedMatch[1].trim() : null,
+      releaseUrl: `https://github.com/${repoSlug}/releases/tag/${encodeURIComponent(tag)}`,
+    });
+  }
+  entries.sort((a, b) => compareSemver(b.version, a.version));
+  return entries;
+}
+
+/**
+ * Converts a Zero-API CDN update-manifest.json object into the canonical GitHub release shape.
+ */
+function normalizeManifestToRelease(manifest, repoSlug = DEFAULT_REPO) {
+  if (!manifest || typeof manifest !== 'object') return null;
+  const verInput = manifest.version || manifest.tag || manifest.tag_name;
+  const parsed = parseSemver(verInput);
+  if (!parsed || !Array.isArray(manifest.assets)) return null;
+  const tag = String(manifest.tag || manifest.tag_name || `v${parsed.normalized}`);
+  const isPre = Boolean(manifest.prerelease) || parsed.prerelease.length > 0;
+  return {
+    tag_name: tag,
+    name: manifest.name || `AntigravityFlow ${tag}`,
+    body: typeof manifest.notes === 'string' ? manifest.notes : (manifest.body || ''),
+    published_at: manifest.published_at || null,
+    html_url: manifest.release_url || `https://github.com/${repoSlug}/releases/tag/${encodeURIComponent(tag)}`,
+    draft: false,
+    prerelease: isPre,
+    assets: manifest.assets
+      .filter((a) => a && a.name)
+      .map((a) => ({
+        name: String(a.name),
+        size: Number(a.size || 0),
+        digest: a.digest || (a.sha256 ? `sha256:${String(a.sha256).toLowerCase()}` : null),
+        browser_download_url:
+          a.browser_download_url ||
+          `https://github.com/${repoSlug}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(a.name)}`,
+      })),
+  };
+}
+
+async function fetchJsonWithEtag(urlStr, userAgent, { etag = null, cachedData = null, githubApi = true } = {}) {
+  const headers = {
+    'User-Agent': userAgent,
+    'Accept': githubApi ? 'application/vnd.github+json' : 'application/json',
+  };
+  if (githubApi) headers['X-GitHub-Api-Version'] = '2022-11-28';
+  if (etag) headers['If-None-Match'] = etag;
+
   const { res } = await httpRequestWithRedirects(urlStr, {
     timeout: CHECK_TIMEOUT_MS,
-    headers: {
-      'Accept': 'application/vnd.github+json',
-      'User-Agent': userAgent,
-      'X-GitHub-Api-Version': '2022-11-28',
-    },
+    headers,
   });
+
+  const code = res.statusCode || 0;
+  const nextEtag = res.headers && res.headers.etag ? String(res.headers.etag) : etag;
+
+  if (code === 304) {
+    res.resume();
+    if (cachedData !== null && cachedData !== undefined) {
+      return { notModified: true, etag: nextEtag, data: cachedData };
+    }
+    throw new Error('Received 304 Not Modified without cached payload.');
+  }
+
   return await new Promise((resolve, reject) => {
     let raw = '';
     res.setEncoding('utf8');
@@ -265,16 +354,25 @@ async function fetchJson(urlStr, userAgent) {
       if (raw.length < 2 * 1024 * 1024) raw += chunk;
     });
     res.on('end', () => {
-      if ((res.statusCode || 0) >= 400) {
-        let msg = `GitHub API HTTP ${res.statusCode}`;
+      if (code >= 400) {
+        let msg = `Update check HTTP ${code}`;
         try {
           const parsed = JSON.parse(raw);
           if (parsed && parsed.message) msg = parsed.message;
         } catch (_) {}
-        return reject(new Error(msg));
+        const err = new Error(msg);
+        err.statusCode = code;
+        if (code === 403 || code === 429) {
+          const resetEpoch = Number((res.headers && res.headers['x-ratelimit-reset']) || 0);
+          if (resetEpoch > 0) {
+            const resetStr = new Date(resetEpoch * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            err.message = `GitHub API rate limit reached (resets around ${resetStr}).`;
+          }
+        }
+        return reject(err);
       }
       try {
-        resolve(JSON.parse(raw));
+        resolve({ notModified: false, etag: nextEtag, data: JSON.parse(raw) });
       } catch (e) {
         reject(new Error(`Invalid JSON from update server: ${e.message}`));
       }
@@ -283,23 +381,41 @@ async function fetchJson(urlStr, userAgent) {
   });
 }
 
-async function fetchText(urlStr, userAgent) {
+async function fetchJson(urlStr, userAgent) {
+  const res = await fetchJsonWithEtag(urlStr, userAgent, { githubApi: true });
+  return res.data;
+}
+
+async function fetchTextWithEtag(urlStr, userAgent, { etag = null, cachedData = null } = {}) {
+  const headers = { 'User-Agent': userAgent };
+  if (etag) headers['If-None-Match'] = etag;
   const { res } = await httpRequestWithRedirects(urlStr, {
     timeout: CHECK_TIMEOUT_MS,
-    headers: { 'User-Agent': userAgent },
+    headers,
   });
-  return await new Promise((resolve, reject) => {
+  const code = res.statusCode || 0;
+  const nextEtag = res.headers && res.headers.etag ? String(res.headers.etag) : etag;
+  if (code === 304) {
+    res.resume();
+    return { notModified: true, etag: nextEtag, data: cachedData || '' };
+  }
+  return await new Promise((resolve) => {
     let raw = '';
     res.setEncoding('utf8');
     res.on('data', (chunk) => {
-      if (raw.length < 256 * 1024) raw += chunk;
+      if (raw.length < 512 * 1024) raw += chunk;
     });
     res.on('end', () => {
-      if ((res.statusCode || 0) >= 400) return resolve('');
-      resolve(raw);
+      if (code >= 400) return resolve({ notModified: false, etag: null, data: '', statusCode: code });
+      resolve({ notModified: false, etag: nextEtag, data: raw, statusCode: code });
     });
-    res.on('error', () => resolve(''));
+    res.on('error', () => resolve({ notModified: false, etag: null, data: '', statusCode: 0 }));
   });
+}
+
+async function fetchText(urlStr, userAgent) {
+  const res = await fetchTextWithEtag(urlStr, userAgent);
+  return res.data;
 }
 
 function createUpdater({
@@ -317,6 +433,7 @@ function createUpdater({
   const repoSlug = parseGithubRepo(pkgMeta && pkgMeta.repository);
   const userAgent = `AntigravityFlow/${currentVersion} (${process.platform}; ${process.arch})`;
   const updatesDir = path.join(app.getPath('temp'), 'AntigravityFlowUpdates');
+  const apiCachePath = path.join(updatesDir, 'api_cache.json');
 
   const initCfg = typeof readConfig === 'function' ? readConfig() : {};
 
@@ -345,7 +462,90 @@ function createUpdater({
     error: null,
     skippedVersion: initCfg.skipped_update_version || '',
     installOnQuitPending: false,
+    checkSource: null,
   };
+
+  function readApiCache() {
+    try {
+      if (fs.existsSync(apiCachePath)) {
+        const parsed = JSON.parse(fs.readFileSync(apiCachePath, 'utf8') || '{}');
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  function writeApiCache(cacheObj) {
+    try {
+      if (!fs.existsSync(updatesDir)) fs.mkdirSync(updatesDir, { recursive: true });
+      const tmp = `${apiCachePath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(cacheObj, null, 2), 'utf8');
+      fs.renameSync(tmp, apiCachePath);
+    } catch (_) {}
+  }
+
+  async function fetchCachedEndpointJson(urlStr, { githubApi = true } = {}) {
+    const cache = readApiCache();
+    const entry = cache[urlStr] || {};
+    const res = await fetchJsonWithEtag(urlStr, userAgent, {
+      etag: entry.etag || null,
+      cachedData: entry.data !== undefined ? entry.data : null,
+      githubApi,
+    });
+    if (!res.notModified && res.etag) {
+      cache[urlStr] = {
+        etag: res.etag,
+        data: res.data,
+        cachedAt: new Date().toISOString(),
+      };
+      writeApiCache(cache);
+    }
+    return res;
+  }
+
+  async function tryZeroApiReleaseDiscovery(activeChannel) {
+    if (activeChannel === 'stable') {
+      const cdnUrl = `https://github.com/${repoSlug}/releases/latest/download/${UPDATE_MANIFEST_FILENAME}`;
+      try {
+        const res = await fetchCachedEndpointJson(cdnUrl, { githubApi: false });
+        const rel = normalizeManifestToRelease(res.data, repoSlug);
+        const picked = rel ? selectReleaseForChannel([rel], 'stable') : null;
+        if (picked) {
+          return { picked, checkSource: res.notModified ? 'cdn-manifest-304' : 'cdn-manifest' };
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    // Beta / pre-release channel: discover latest tag via zero-API releases.atom feed, then load tag CDN manifest
+    const atomUrl = `https://github.com/${repoSlug}/releases.atom`;
+    try {
+      const cache = readApiCache();
+      const atomCache = cache[atomUrl] || {};
+      const atomRes = await fetchTextWithEtag(atomUrl, userAgent, {
+        etag: atomCache.etag || null,
+        cachedData: atomCache.data || null,
+      });
+      if (!atomRes.notModified && atomRes.data && atomRes.etag) {
+        cache[atomUrl] = { etag: atomRes.etag, data: atomRes.data, cachedAt: new Date().toISOString() };
+        writeApiCache(cache);
+      }
+      const entries = parseAtomReleases(atomRes.data, repoSlug);
+      if (entries.length > 0) {
+        const newestEntry = entries[0];
+        const tagManifestUrl = `https://github.com/${repoSlug}/releases/download/${encodeURIComponent(newestEntry.tag)}/${UPDATE_MANIFEST_FILENAME}`;
+        try {
+          const manRes = await fetchCachedEndpointJson(tagManifestUrl, { githubApi: false });
+          const rel = normalizeManifestToRelease(manRes.data, repoSlug);
+          const picked = rel ? selectReleaseForChannel([rel], 'beta') : null;
+          if (picked) {
+            return { picked, checkSource: manRes.notModified ? 'cdn-atom-manifest-304' : 'cdn-atom-manifest' };
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return null;
+  }
 
   let activeCheckPromise = null;
   let activeDownloadPromise = null;
@@ -453,19 +653,43 @@ function createUpdater({
       });
 
       try {
-        let releases = await fetchJson(
-          `https://api.github.com/repos/${repoSlug}/releases?per_page=15`,
-          userAgent
-        );
-        let picked = selectReleaseForChannel(releases, activeChannel);
-        if (!picked && activeChannel === 'stable') {
+        let picked = null;
+        let checkSource = null;
+
+        // Layer 1: Zero-API CDN manifest (releases/latest/download/update-manifest.json or beta atom+manifest)
+        const cdnHit = await tryZeroApiReleaseDiscovery(activeChannel);
+        if (cdnHit && cdnHit.picked) {
+          picked = cdnHit.picked;
+          checkSource = cdnHit.checkSource;
+        }
+
+        // Layer 2: api.github.com with persistent If-None-Match ETag caching (304 consumes 0 API quota)
+        if (!picked) {
+          const listUrl = `https://api.github.com/repos/${repoSlug}/releases?per_page=15`;
+          let apiRes;
           try {
-            const latestRel = await fetchJson(
-              `https://api.github.com/repos/${repoSlug}/releases/latest`,
-              userAgent
-            );
-            picked = selectReleaseForChannel([latestRel], 'stable');
-          } catch (_) {}
+            apiRes = await fetchCachedEndpointJson(listUrl, { githubApi: true });
+            checkSource = apiRes.notModified ? 'github-api-304' : 'github-api-200';
+            picked = selectReleaseForChannel(apiRes.data, activeChannel);
+          } catch (listErr) {
+            // If rate limited and stale cached releases exist, fall back cleanly before surfacing error
+            const stale = readApiCache()[listUrl];
+            if ((listErr.statusCode === 403 || listErr.statusCode === 429) && stale && Array.isArray(stale.data)) {
+              picked = selectReleaseForChannel(stale.data, activeChannel);
+              checkSource = 'github-api-stale-cache';
+            } else {
+              throw listErr;
+            }
+          }
+
+          if (!picked && activeChannel === 'stable') {
+            try {
+              const latestUrl = `https://api.github.com/repos/${repoSlug}/releases/latest`;
+              const latestRes = await fetchCachedEndpointJson(latestUrl, { githubApi: true });
+              picked = selectReleaseForChannel([latestRes.data], 'stable');
+              checkSource = latestRes.notModified ? 'github-api-304' : 'github-api-200';
+            } catch (_) {}
+          }
         }
 
         const checkedAt = new Date().toISOString();
@@ -474,6 +698,7 @@ function createUpdater({
           return broadcast({
             status: 'up-to-date',
             lastCheckedAt: checkedAt,
+            checkSource,
             availableVersion: null,
             releaseName: picked && picked.release ? (picked.release.name || picked.release.tag_name) : null,
             releaseNotes: picked && picked.release ? (picked.release.body || '') : '',
@@ -498,9 +723,10 @@ function createUpdater({
         // Background auto-checks respect user's Skipped Version choice
         const isSkipped = Boolean(skippedVer && compareSemver(picked.version, skippedVer) === 0);
         if (isSkipped && !manual) {
-          return broadcast({
+            return broadcast({
             status: 'up-to-date',
             lastCheckedAt: checkedAt,
+            checkSource,
             availableVersion: picked.version,
             releaseName: rel.name || rel.tag_name,
             releaseNotes: rel.body || '',
@@ -533,6 +759,7 @@ function createUpdater({
                   const nextState = broadcast({
                     status: 'downloaded',
                     lastCheckedAt: checkedAt,
+                    checkSource,
                     availableVersion: picked.version,
                     releaseName: rel.name || rel.tag_name,
                     releaseNotes: rel.body || '',
@@ -566,6 +793,7 @@ function createUpdater({
         const availState = broadcast({
           status: 'available',
           lastCheckedAt: checkedAt,
+          checkSource,
           availableVersion: picked.version,
           releaseName: rel.name || rel.tag_name,
           releaseNotes: rel.body || '',
@@ -1055,9 +1283,12 @@ function createUpdater({
 
 module.exports = {
   DEFAULT_REPO,
+  UPDATE_MANIFEST_FILENAME,
   parseGithubRepo,
   parseSemver,
   compareSemver,
+  parseAtomReleases,
+  normalizeManifestToRelease,
   selectReleaseForChannel,
   selectWindowsInstallerAsset,
   parseSha256Sums,

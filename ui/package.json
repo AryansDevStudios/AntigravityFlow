@@ -27,7 +27,8 @@
       "**/*",
       "!tailwind.min.js",
       "!tailwind.input.css",
-      "!tailwind.config.js"
+      "!tailwind.config.js",
+      "!installer.nsh"
     ],
     "win": {
       "target": [
