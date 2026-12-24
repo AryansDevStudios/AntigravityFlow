@@ -9,17 +9,97 @@ on:
   workflow_dispatch:
     inputs:
       release_build:
-        description: 'Publish as GitHub Release'
+        description: 'Publish as GitHub Release (manual release trigger)'
         required: false
         type: boolean
         default: false
+      run_windows_build:
+        description: 'Force Windows installer build even without release'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
 jobs:
+  gate:
+    name: Evaluate Build & Release Triggers
+    runs-on: ubuntu-latest
+    outputs:
+      run_build: ${{ steps.eval.outputs.run_build }}
+      run_release: ${{ steps.eval.outputs.run_release }}
+    steps:
+      - name: Checkout Commit History
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Evaluate Trigger Scope
+        id: eval
+        shell: pwsh
+        run: |
+          $ev = "${{ github.event_name }}"
+          $ref = "${{ github.ref }}"
+          $manualRel = ("${{ github.event.inputs.release_build }}" -eq "true")
+          $manualBuild = ("${{ github.event.inputs.run_windows_build }}" -ne "false")
+          $isTag = $ref.StartsWith("refs/tags/v")
+
+          if ($isTag) {
+            "run_build=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "run_release=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Tag push ($ref) -> Build + Publish GitHub Release enabled."
+            exit 0
+          }
+
+          if ($ev -eq "workflow_dispatch") {
+            $b = ($manualRel -or $manualBuild).ToString().ToLowerInvariant()
+            $r = $manualRel.ToString().ToLowerInvariant()
+            "run_build=$b" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "run_release=$r" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Manual workflow_dispatch -> run_build=$b, run_release=$r."
+            exit 0
+          }
+
+          # Regular branch commits / PRs NEVER create a GitHub Release
+          $changed = @()
+          if ($ev -eq "push") {
+            $before = "${{ github.event.before }}"
+            if ($before -and ($before -ne "0000000000000000000000000000000000000000")) {
+              $changed = @(git diff --name-only "$before" "${{ github.sha }}" 2>$null)
+            } else {
+              $changed = @(git diff --name-only HEAD~1 HEAD 2>$null)
+            }
+          } elseif ($ev -eq "pull_request") {
+            $baseRef = "${{ github.base_ref }}"
+            if ($baseRef) {
+              $changed = @(git diff --name-only "origin/$baseRef...HEAD" 2>$null)
+            }
+          }
+
+          if (-not $changed -or $changed.Count -eq 0) {
+            "run_build=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "run_release=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Unable to resolve diff range cleanly -> running verification build only (no release)."
+            exit 0
+          }
+
+          $nonDoc = @($changed | Where-Object {
+            $_ -and
+            ($_ -notmatch '(?i)\.md$') -and
+            ($_ -notmatch '(?i)^docs/') -and
+            ($_ -notmatch '(?i)^\.github/ISSUE_TEMPLATE/') -and
+            ($_ -ne 'LICENSE')
+          })
+          $hasCode = ($nonDoc.Count -gt 0).ToString().ToLowerInvariant()
+          "run_build=$hasCode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "run_release=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Changed files: $($changed -join ', ') | run_build=$hasCode | run_release=false"
+
   build-windows:
     name: Build (${{ matrix.target.name }})
+    needs: gate
+    if: needs.gate.outputs.run_build == 'true'
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -135,8 +215,8 @@ jobs:
 
   release:
     name: Publish Multi-Architecture GitHub Release
-    needs: build-windows
-    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_build == 'true'
+    needs: [gate, build-windows]
+    if: needs.gate.outputs.run_release == 'true' && needs.build-windows.result == 'success'
     runs-on: windows-latest
     steps:
       - name: Checkout Code

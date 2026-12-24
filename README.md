@@ -4,12 +4,12 @@
 
 **Real-Time Voice Dictation, Encrypted Local Audio Vault & Multimodal AI Copilot for Google Antigravity on Windows**
 
-[![Version](https://img.shields.io/badge/version-v1.5.0-amber?style=for-the-badge)](https://github.com/AryansDevStudios/AntigravityFlow/releases/tag/v1.5.0)
+[![Version](https://img.shields.io/badge/version-v2.1.0-amber?style=for-the-badge)](https://github.com/AryansDevStudios/AntigravityFlow/releases/tag/v2.1.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20ARM64%20%7C%20x86-0078D6?style=for-the-badge&logo=windows)](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/AryansDevStudios/AntigravityFlow/build-windows.yml?branch=master&style=for-the-badge&label=Windows%20Build)](https://github.com/AryansDevStudios/AntigravityFlow/actions/workflows/build-windows.yml)
 [![License](https://img.shields.io/badge/license-MIT-emerald?style=for-the-badge)](LICENSE)
 
-[Download Latest Release](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest) · [Release Notes (v1.5.0)](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [API Catalog](docs/API_CATALOG.md)
+[Download Latest Release](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest) · [Release Notes (v2.1.0)](RELEASE_NOTES.md) · [Technical Architecture & Dataflow](docs/ARCHITECTURE_AND_DATAFLOW.md) · [Changelog](CHANGELOG.md) · [API Catalog](docs/API_CATALOG.md)
 
 </div>
 
@@ -22,23 +22,25 @@
 ### Key Capabilities
 
 - **🎙️ Dual-Lane Global Voice Engine**
-  - **Dictation Lane**: Hold (`Win+Alt`) or toggle (`Win+Alt+H`) to dictate anywhere on Windows with context-aware formatting, custom vocabulary replacement, speech macros, and instant clipboard/keystroke injection.
+  - **Dictation Lane**: Hold (`Win+Alt`) or toggle (`Win+Alt+H`) to dictate anywhere on Windows with context-aware cleanup, custom vocabulary replacement, spoken formatting directives (`"new line"`, `"new paragraph"`, `"bullet point"`, `"scratch that"`), speech macros, and per-app auto-profiles (**Code & Terminal**, **Docs & Email**, **Chat & Messaging**).
+  - **Clipboard-Safe Insertion**: Direct Unicode keystroke typing keeps copied screenshots, files, and rich formatting intact, with smart clipboard snapshot/restore fallback.
   - **AntigravityFlow AI Lane**: Hold (`Win+Ctrl`) to speak directly to the floating AI assistant, or quick-tap (`< 320ms`) to summon and focus the prompt input box.
-  - **Quick-Paste Recovery**: Tap `Alt+V` anytime to re-paste your latest dictation.
-  - **Floating Visual Pill ([`pill.py`](pill.py))**: Real-time equalizer pill indicator showing listening, transcribing, AI processing, and error states.
+  - **Quick-Paste & Undo Recovery**: Tap `Alt+V` anytime to re-paste your latest dictation, or `Alt+Z` to undo the last paste cleanly.
+  - **Floating Linear Equalizer Indicator ([`pill.py`](pill.py))**: Real-time voice-reactive equalizer pill (flat when silent, customizable size/opacity/blur/accent/docking) showing listening, transcribing, and processing states.
+  - **Offline Resilience ([`offline_fallback.py`](offline_fallback.py))**: Automatic fallback to local Whisper or Windows Speech Recognition / Speech Synthesis whenever cloud services are unreachable.
+
+- **🚀 Guided 6-Step Quick Setup & Organized Settings ([`ui/index.html`](ui/index.html))**
+  - **First-Launch Setup Wizard**: Takes new users under 5 minutes to pick their microphone, run a 3-second live mic test with room noise-gate presets, check Google Antigravity status, confirm hotkeys, pick AI cleanup style, choose command safety policy, and set theme & vault encryption—while keeping advanced options tuned to production defaults.
+  - **Desktop Dashboard**: Activity timeline (filterable by **All**, **Dictations**, **AI Queries**) with one-click **CSV / Markdown** exports, 16-week Insights heatmap & WPM gauge, live quota cards, Custom Vocabulary, Speech Macros, AI Policy, **Privacy & Vault**, **Software Updates** (built-in Zero-API CDN auto-updater), and **Export Redacted Diagnostics (.zip)**.
 
 - **✦ Floating AntigravityFlow AI Window ([`ui/assistant.html`](ui/assistant.html))**
-  - **Rich Multimodal Formatting**: Renders Markdown with syntax-highlighted soft-wrapping code blocks (1-click **Copy** and **▶ Run** for shell blocks), internally scrollable Markdown tables, and KaTeX LaTeX mathematics/chemistry equations (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`).
-  - **Transparent Action Audit & Thinking Drawer**: Expandable **Thinking Process** accordion and step-by-step **Action Audit** cards detailing MCP file/search actions, PowerShell commands, exit codes, and durations.
-  - **Screen Vision & Image Attachments**: Capture the active display invisibly via Windows Display Affinity (`WDA_EXCLUDEFROMCAPTURE` so AntigravityFlow excludes itself from captures), paste clipboard images (`Ctrl+V`), or drag-and-drop images with in-app lightbox preview.
-  - **Web Search & Citations**: Dedicated `🌐` web search toggle alongside automatic real-time web intelligence with clickable source chips.
-  - **Voice-Over Response Engine**: Streaming paragraph-grouped Microsoft Edge Neural TTS playback (`Pause` / `Resume` / `Stop` pill + instant barge-in when typing or dictating).
+  - **Rich Multimodal Responses & Pinned Snippets**: Renders syntax-highlighted code blocks (with **Copy** and **▶ Run**), scrollable tables, and KaTeX equations, plus persistent SQLite chat history (**Continue Chat**) and reusable **Pinned Prompt Snippets** accessible both on new chats and mid-conversation.
+  - **Human-in-the-Loop Command Guardrails**: Runs silent background PowerShell/Python automation with selectable safety modes (**Full Automation**, **Smart Review** requiring **Allow Run** on dangerous actions, or **Manual Approval**).
+  - **Screen Vision, Live Web Search & Voice Replies**: Capture displays invisibly (`WDA_EXCLUDEFROMCAPTURE`), attach/paste clipboard screenshots, toggle live web search, customize glass appearance/text size live, and listen to natural Microsoft Edge Neural TTS responses with instant voice/typing barge-in.
 
-- **📊 Desktop Dashboard ([`ui/index.html`](ui/index.html))**
-  - **Activity History & Search**: Filter across **All**, **Dictations**, and **✦ AI Queries**, search transcripts, play decrypted audio in-memory, export `.wav` files, or re-transcribe recordings.
-  - **Insights Analytics**: 16-week activity contribution heatmap, WPM speedometer gauge, current/longest streak tracking, fix estimates, category breakdown, and live Google Antigravity account quota cards.
-  - **Custom Vocabulary & Speech Macros**: Define case-sensitive/symbol vocabulary rules (`c++` → `C++`, `.net` → `.NET`, `k8s` → `Kubernetes`) and reusable macro expansions (`{date}`, `{time}`, `{clipboard}`, `{cursor}`).
-  - **AI Policy & Deep Context Sensors**: Switch Dictation Modes (`flow`, `generative`, `custom`) and Assistant Modes (`general`, `developer`, `concise`, `custom`), configure reasoning budgets, UIA sensors, IDE Cascade context biasing, Focus Audio during dictation, Low-RAM vs Instant Reopen dashboard mode, Command Execution & Screen Vision safety toggles, and **System Auto / Dark / Crisp Light** themes.
+---
+
+> 📘 Looking for deep internal architecture details (daemon HTTP bridges, IPC channels, gRPC-Web TLS pooling, DSP resampling, DPAPI cryptography, and updater flow)? Read [**`docs/ARCHITECTURE_AND_DATAFLOW.md`**](docs/ARCHITECTURE_AND_DATAFLOW.md).
 
 ---
 
@@ -52,6 +54,7 @@ All shortcuts and activation modes (`both`, `hold`, `toggle`) can be customized 
 | **Dictate (Hands-Free Toggle)** | `Win + Alt + H` | Tap to start listening; tap again to stop & paste |
 | **AntigravityFlow AI** | `Win + Ctrl` | Hold (`>= 320ms`) to speak to AI; quick tap (`< 320ms`) to focus prompt |
 | **Quick-Paste Last Dictation** | `Alt + V` | Pastes the most recent dictation at cursor |
+| **Undo Last Paste** | `Alt + Z` | Reverts the last auto-pasted dictation cleanly |
 
 ---
 
@@ -63,9 +66,9 @@ No Python or Node.js installation is required. Download the installer matching y
 
 | Architecture | Installer Asset |
 |---|---|
-| **Windows x64 (Standard)** | `AntigravityFlow-Installer-1.5.0-x64.exe` / `AntigravityFlow-Setup-1.5.0-x64.exe` |
-| **Windows ARM64 (Snapdragon / Surface)** | `AntigravityFlow-Setup-1.5.0-arm.exe` |
-| **Windows x86 (32-bit)** | `AntigravityFlow-Setup-1.5.0-x32.exe` |
+| **Windows x64 (Standard)** | `AntigravityFlow-Installer-2.1.0-x64.exe` / `AntigravityFlow-Setup-2.1.0-x64.exe` |
+| **Windows ARM64 (Snapdragon / Surface)** | `AntigravityFlow-Setup-2.1.0-arm.exe` |
+| **Windows x86 (32-bit)** | `AntigravityFlow-Setup-2.1.0-x32.exe` |
 
 > Running a newer installer updates existing installations in-place while preserving your local settings, vocabulary, macros, and encrypted recordings vault under `%APPDATA%\AntigravityFlow`.
 
@@ -121,30 +124,35 @@ Multi-architecture builds (`x64`, `arm64`, `ia32`) are also automated via GitHub
 
 ```text
 AntigravityFlow/
-├── daemon.py                 # Background orchestrator: tray icon, hotkeys, HTTP control server (:48198), CLI
-├── assistant_service.py      # Multimodal AI loop, MCP tools, screen vision, PowerShell/CMD exec, web search
-├── llm_refiner.py            # Local Language Server discovery & gRPC-Web dictation refinement
-├── quota_service.py          # Account plan, prompt/flow credits & 5h/weekly quota telemetry
-├── edge_tts_service.py       # Microsoft Edge Neural TTS synthesis, rate normalization & SHA-256 audio cache
-├── db.py                     # Thread-safe SQLite vault (flow.db), one-time migration, config & macro store
-├── formatter.py              # Symbol-safe vocabulary replacement, numbers & punctuation formatting
+├── daemon.py                 # Background orchestrator: tray, hotkeys, HTTP control server (:48198), CLI
+├── assistant_service.py      # Multimodal AI loop, safety approvals, hidden shell exec, web search
+├── llm_refiner.py            # Local Language Server discovery, auth check & gRPC-Web inference
+├── quota_service.py          # Auth-validated account plan & 5h/weekly quota telemetry
+├── edge_tts_service.py       # Microsoft Edge Neural TTS synthesis & SHA-256 audio cache
+├── offline_fallback.py       # Local Whisper & Windows System.Speech ASR/TTS offline fallback
+├── db.py                     # Thread-safe SQLite vault (flow.db), DPAPI text encryption, macros, profiles
+├── formatter.py              # Vocabulary rules, voice directives, cleanup & number/unit formatting
 ├── retranscribe.py           # Encrypted recording recovery & re-transcription pipeline
-├── batch_transcriber.py      # Local ASR speech transcription worker
-├── system_context.py         # Active window / UIA focused-control context extraction & safe pasting
+├── batch_transcriber.py      # Parallel silence-valley audio batch transcription worker
+├── system_context.py         # Bounded UIA context extraction, SendInput Unicode & clipboard snapshot/paste
 ├── context_peeker.py         # Foreground editor/field peeking helpers
-├── crypto_audio.py           # AES-256-CBC encryption/decryption for local voice recordings
-├── accumulator.py & dsp_pipeline.py  # Audio buffer capture & DSP helpers
-├── pill.py                   # Native desktop floating status indicator pill
-├── prompts.py                # Dictation & Assistant system prompt presets
+├── crypto_audio.py           # Windows DPAPI + AES-256-GCM vault keys, binary audio, text & secret redaction
+├── accumulator.py & dsp_pipeline.py  # Stateful FIR audio DSP & overlap-merging transcript accumulator
+├── pill.py                   # Native desktop customizable floating equalizer pill indicator
+├── prompts.py                # Dictation & Assistant system prompt presets + secret-scrubbed context envelope
 ├── build_app.py              # Unified PyInstaller + electron-builder production build script
-├── build_daemon.spec         # PyInstaller spec bundling daemon, resources & models catalog
+├── build_daemon.spec         # PyInstaller onedir spec bundling daemon, resources & fallback modules
 ├── tools/                    # HTML structural verifier, API catalog dumper & OpenAI cascade proxy
-├── docs/API_CATALOG.md       # Local gRPC-Web / Language Server endpoint reference
+├── docs/
+│   ├── ARCHITECTURE_AND_DATAFLOW.md  # Full end-to-end technical flow & protocol reference
+│   └── API_CATALOG.md        # Local gRPC-Web / Language Server endpoint reference
 └── ui/
-    ├── main.js               # Electron main process, IPC bridge, clean screen capture & daemon supervisor
+    ├── main.js               # Electron main, sandbox enforcement, IPC bridge, autostart & screen capture
+    ├── updater.js            # Zero-API CDN manifest updater, ETag cache & SHA-256 verification
     ├── preload.js            # Context-isolated window.api preload script
-    ├── index.html            # Main dashboard (Activity, Insights, Vocabulary, Macros, AI Policy, General)
-    ├── assistant.html        # Floating frosted-glass AI overlay window
+    ├── icons.js              # SVG icon system across Dashboard & Assistant views
+    ├── index.html            # Main dashboard, 6-step Quick Setup wizard, Settings & Privacy Vault
+    ├── assistant.html        # Floating frosted-glass AI overlay with history drawer & pinned snippets
     └── package.json          # Electron 33, KaTeX, Marked & NSIS builder configuration
 ```
 
@@ -152,9 +160,9 @@ AntigravityFlow/
 
 ## 🔒 Privacy & Local Data
 
-- **Encrypted Audio Vault**: Dictation audio files are stored locally under `%APPDATA%\AntigravityFlow\recordings\` encrypted with **AES-256-CBC** (`crypto_audio.py`).
-- **Local History & Config**: Metadata, custom vocabulary, macros, and settings live locally in `%APPDATA%\AntigravityFlow\` (`flow.db`, `config.json`, `history.json`, `vocabulary.json`).
-- **Execution & Vision Guardrails**: Autonomous PowerShell/file commands (`enable_system_commands`) and Screen Vision (`enable_screen_vision`) can be toggled independently at any time in **Settings** or inside the Assistant Policy panel.
+- **DPAPI Encrypted Audio & Text Vault**: Dictation audio files (`recordings/*.enc` with `AFV2` header) and stored transcripts/chat messages (`AFV2T:` prefix) are encrypted locally with **Windows DPAPI + AES-256-GCM** (`crypto_audio.py`), surviving app updates and reinstalls under `%APPDATA%\AntigravityFlow`.
+- **Pre-Flight Secret Redaction**: API keys, Bearer tokens, JWTs, and `.env` credentials are automatically redacted before context or shell output reaches AI or exported diagnostics.
+- **Execution, Vision & Sandbox Guardrails**: Autonomous shell commands (`Full Automation` / `Smart Review` / `Manual Approval`) and Screen Vision can be toggled in Settings or the Assistant Policy drawer; Electron renderers run sandboxed under strict CSP with 256-bit authenticated localhost bridges.
 
 ---
 
