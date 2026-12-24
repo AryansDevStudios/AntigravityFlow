@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('api', {
   openAssistant: () => ipcRenderer.invoke('open-assistant'),
   closeAssistant: () => ipcRenderer.invoke('close-assistant'),
   toggleAssistant: () => ipcRenderer.invoke('toggle-assistant'),
+  openDashboard: (opts) => ipcRenderer.invoke('open-dashboard', opts),
   resizeAssistant: (size) => ipcRenderer.invoke('resize-assistant', size),
   getAssistantBounds: () => ipcRenderer.invoke('get-assistant-bounds'),
   refinePrompt: (params) => ipcRenderer.invoke('refine-prompt', params),
@@ -78,5 +79,6 @@ contextBridge.exposeInMainWorld('api', {
   onAssistantFocusPrompt: (callback) => ipcRenderer.on('assistant-focus-prompt', (_, data) => callback(data)),
   onConfigUpdated: (callback) => ipcRenderer.on('config-updated', (_, cfg) => callback(cfg)),
   onUpdateStatus: (callback) => ipcRenderer.on('update-status', (_, state) => callback(state)),
-  onOpenUpdateView: (callback) => ipcRenderer.on('open-update-view', (_, state) => callback(state))
+  onOpenUpdateView: (callback) => ipcRenderer.on('open-update-view', (_, state) => callback(state)),
+  onOpenDashboardView: (callback) => ipcRenderer.on('open-dashboard-view', (_, view) => callback(view))
 });

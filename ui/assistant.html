@@ -140,25 +140,19 @@
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 20px rgba(245, 158, 11, 0.25);
     }
 
-    @media (max-width: 380px) {
+    @media (max-width: 345px) {
+      #header-policy-pill { display: none !important; }
+      #assistant-model { max-width: 105px !important; }
+    }
+    @media (max-width: 300px) {
       .app-branding-text { display: none !important; }
-      #assistant-model { max-width: 95px !important; }
+      #assistant-model { max-width: 90px !important; font-size: 9px !important; }
     }
-    @media (max-width: 290px) {
-      #assistant-model { max-width: 75px !important; font-size: 8px !important; }
-      #btn-toggle-policy { display: none !important; }
-    }
-    @media (max-width: 240px) {
+    @media (max-width: 265px) {
       .branding-icon { display: none !important; }
-      #assistant-model { max-width: 60px !important; }
-      #btn-clear-chat { display: none !important; }
-      #btn-web-search { display: none !important; }
-      #btn-prompt-mic, #btn-snap-screen, #btn-send-assistant {
-        width: 1.35rem !important;
-        height: 1.35rem !important;
-      }
+      #btn-open-dashboard { display: none !important; }
     }
-    @media (max-height: 250px) {
+    @media (max-height: 260px) {
       .welcome-icon { display: none !important; }
       #chat-empty-state { padding-top: 2px !important; padding-bottom: 2px !important; }
     }
@@ -426,107 +420,152 @@
   <!-- Main Floating Card -->
   <div id="gemini-card" class="assistant-card flex flex-col h-full w-full min-w-0 max-w-full overflow-hidden transition-all duration-300">
     
-    <!-- Top Drag & Controls Header (Single Row, Ultra-Compact) -->
-    <div class="drag-region px-2 py-1 border-b flex items-center justify-between gap-1 select-none shrink-0 min-w-0" style="background: var(--header-bg); border-color: var(--card-border);">
+    <!-- Top Drag & Controls Header -->
+    <div class="drag-region px-2.5 py-1.5 border-b flex items-center justify-between gap-2 select-none shrink-0 min-w-0" style="background: var(--header-bg); border-color: var(--card-border);">
       
-      <!-- Left: Branding -->
+      <!-- Left: Branding & Policy Pill -->
       <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-        <div class="branding-icon w-4 h-4 rounded-md bg-gradient-to-tr from-amber-600 to-amber-700 flex items-center justify-center text-[9px] text-amber-100 font-bold shrink-0">
+        <div class="branding-icon w-5 h-5 rounded-lg bg-gradient-to-tr from-amber-600 to-amber-500 flex items-center justify-center text-[10px] text-white font-bold shrink-0 shadow-sm">
           ✦
         </div>
         <span class="app-branding-text text-[11px] font-bold tracking-tight truncate" style="color: var(--text-main);">AntigravityFlow AI</span>
+        <span id="header-policy-pill" class="text-[8px] font-mono font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded-full shrink-0 uppercase">General</span>
       </div>
 
-      <!-- Right: Model & Controls (Strictly Single Row) -->
+      <!-- Right: Model & Panel Controls -->
       <div class="no-drag flex items-center gap-1 shrink-0 min-w-0 flex-nowrap">
         
         <!-- AI Model Selector -->
-        <select id="assistant-model" class="border font-mono text-[9px] font-medium rounded-lg px-1.5 py-0.5 focus:outline-none cursor-pointer transition shadow-sm max-w-[105px] truncate" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Select AI intelligence model">
+        <select id="assistant-model" class="border font-mono text-[9.5px] font-medium rounded-lg px-1.5 py-1 focus:outline-none cursor-pointer transition shadow-sm max-w-[125px] truncate" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Select AI intelligence model">
           <option value="MODEL_GOOGLE_GEMINI_2_5_FLASH">Gemini 2.5 Flash</option>
           <option value="MODEL_PLACEHOLDER_M50">Gemini 3.1 Flash</option>
           <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
         </select>
 
         <!-- Thinking Effort -->
-        <select id="assistant-thinking-level" class="hidden border text-amber-300 font-mono text-[8px] font-semibold rounded-lg px-1 py-0.5 focus:outline-none cursor-pointer transition shadow-sm" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" title="Select thinking effort">
+        <select id="assistant-thinking-level" class="hidden border text-amber-400 font-mono text-[9px] font-semibold rounded-lg px-1 py-1 focus:outline-none cursor-pointer transition shadow-sm" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" title="Select thinking effort">
           <option value="high">High</option>
           <option value="medium">Med</option>
           <option value="low">Low</option>
         </select>
 
         <!-- In-App Update Ready Chip (Shown only when update is available/ready) -->
-        <button id="asst-update-btn" class="hidden items-center gap-1 px-1.5 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[9px] font-mono font-semibold cursor-pointer transition shrink-0" title="Update Available — Click to View &amp; Install">
+        <button id="asst-update-btn" class="hidden items-center gap-1 px-1.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-400 text-[9px] font-mono font-semibold cursor-pointer transition shrink-0" title="Update Available — Click to View &amp; Install">
           <span>⬆</span>
           <span id="asst-update-text">Update</span>
         </button>
 
-        <!-- Policy Button -->
-        <button id="btn-toggle-policy" class="w-5 h-5 flex items-center justify-center rounded-lg border transition text-[9px] cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="System Policy & Instructions (⚙️)">
+        <!-- Panel Settings & Policy Button -->
+        <button id="btn-toggle-policy" class="w-6 h-6 flex items-center justify-center rounded-lg border transition text-[10px] cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Panel Policy, Capabilities &amp; Voice Options (⚙️)">
           ⚙️
         </button>
 
+        <!-- Open Main Dashboard -->
+        <button id="btn-open-dashboard" class="w-6 h-6 flex items-center justify-center rounded-lg border transition text-[10px] cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Open Full Dashboard Window (↗)">
+          ↗
+        </button>
+
         <!-- Clear Conversation History -->
-        <button id="btn-clear-chat" class="w-5 h-5 flex items-center justify-center rounded-lg border transition text-[9px] cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Clear Conversation (🧹)">
+        <button id="btn-clear-chat" class="w-6 h-6 flex items-center justify-center rounded-lg border transition text-[10px] cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Clear Conversation (🧹)">
           🧹
         </button>
 
         <!-- Close / Hide Window -->
-        <button id="btn-close-assistant" class="w-5 h-5 flex items-center justify-center rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition text-xs font-semibold cursor-pointer shrink-0" title="Close (Escape)">
+        <button id="btn-close-assistant" class="w-6 h-6 flex items-center justify-center rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition text-xs font-semibold cursor-pointer shrink-0" title="Hide Panel (Escape)">
           ✕
         </button>
       </div>
     </div>
 
-    <!-- Collapsible Policy Panel -->
-    <div id="policy-panel" class="hidden px-3 py-2.5 border-b select-none space-y-2.5 transition-all text-xs max-h-[60vh] overflow-y-auto overflow-x-hidden min-w-0 custom-scroll" style="background: var(--header-bg); border-color: var(--card-border);">
+    <!-- Collapsible Panel Settings & Policy Drawer -->
+    <div id="policy-panel" class="hidden px-3 py-2.5 border-b select-none space-y-2.5 transition-all text-xs max-h-[64vh] overflow-y-auto overflow-x-hidden min-w-0 custom-scroll" style="background: var(--header-bg); border-color: var(--card-border); color: var(--text-main);">
       <div class="flex items-center justify-between gap-2 min-w-0">
         <div class="flex items-center gap-1.5 min-w-0">
-          <span class="text-xs font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span class="text-amber-400">✦</span> System Policy</span>
-          <span id="active-policy-badge" class="text-[9px] font-mono font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-full shrink-0">GENERAL</span>
+          <button type="button" id="ptab-btn-instructions" class="px-2 py-1 rounded-lg text-[10px] font-semibold bg-amber-500/15 border border-amber-500/40 cursor-pointer transition" style="color: var(--text-main);">✦ Instructions &amp; Mode</button>
+          <button type="button" id="ptab-btn-options" class="px-2 py-1 rounded-lg text-[10px] font-medium border cursor-pointer transition" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-muted);">🎛️ Capabilities &amp; Voice</button>
         </div>
-        <button id="btn-close-policy" class="text-slate-400 hover:text-white text-xs px-1.5 py-0.5 rounded cursor-pointer transition shrink-0">✕</button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span id="active-policy-badge" class="text-[8.5px] font-mono font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded-full shrink-0">GENERAL</span>
+          <button id="btn-close-policy" type="button" class="hover:text-rose-400 text-xs px-1.5 py-0.5 rounded cursor-pointer transition shrink-0" style="color: var(--text-muted);">✕</button>
+        </div>
       </div>
 
-      <!-- Preset Pills -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
-        <button type="button" class="btn-asst-preset p-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 text-left transition cursor-pointer min-w-0" data-mode="general" id="preset-btn-general">
-          <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span>🌿</span> General</div>
-          <div class="text-[8px] text-slate-400 mt-0.5 truncate">Automation &amp; Math</div>
-        </button>
-        <button type="button" class="btn-asst-preset p-1.5 rounded-xl border text-left transition cursor-pointer min-w-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" data-mode="developer" id="preset-btn-developer">
-          <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span>⚡</span> DevOps</div>
-          <div class="text-[8px] text-slate-400 mt-0.5 truncate">Code &amp; Shell First</div>
-        </button>
-        <button type="button" class="btn-asst-preset p-1.5 rounded-xl border text-left transition cursor-pointer min-w-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" data-mode="concise" id="preset-btn-concise">
-          <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span>🎯</span> Direct</div>
-          <div class="text-[8px] text-slate-400 mt-0.5 truncate">Zero Preamble</div>
-        </button>
-        <button type="button" class="btn-asst-preset p-1.5 rounded-xl border text-left transition cursor-pointer min-w-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" data-mode="custom" id="preset-btn-custom">
-          <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span>🛠️</span> Custom</div>
-          <div class="text-[8px] text-slate-400 mt-0.5 truncate">User Rules</div>
-        </button>
+      <!-- Tab 1: Instructions & Mode -->
+      <div id="ptab-instructions" class="space-y-2">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
+          <button type="button" class="btn-asst-preset p-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 text-left transition cursor-pointer min-w-0" data-mode="general" id="preset-btn-general">
+            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span>🌿</span> General</div>
+            <div class="text-[8px] truncate" style="color: var(--text-muted);">Automation &amp; Math</div>
+          </button>
+          <button type="button" class="btn-asst-preset p-1.5 rounded-xl border text-left transition cursor-pointer min-w-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" data-mode="developer" id="preset-btn-developer">
+            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span>⚡</span> DevOps</div>
+            <div class="text-[8px] truncate" style="color: var(--text-muted);">Code &amp; Shell First</div>
+          </button>
+          <button type="button" class="btn-asst-preset p-1.5 rounded-xl border text-left transition cursor-pointer min-w-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" data-mode="concise" id="preset-btn-concise">
+            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span>🎯</span> Direct</div>
+            <div class="text-[8px] truncate" style="color: var(--text-muted);">Zero Preamble</div>
+          </button>
+          <button type="button" class="btn-asst-preset p-1.5 rounded-xl border text-left transition cursor-pointer min-w-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" data-mode="custom" id="preset-btn-custom">
+            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span>🛠️</span> Custom</div>
+            <div class="text-[8px] truncate" style="color: var(--text-muted);">User Rules</div>
+          </button>
+        </div>
+
+        <textarea id="policy-system-prompt" rows="3" class="w-full border rounded-xl p-2 font-mono text-[10px] leading-relaxed resize-none custom-scroll focus:outline-none" style="background: var(--input-bg); border-color: var(--input-border); color: var(--text-main);" placeholder="System instructions for the AI assistant..."></textarea>
+
+        <div class="flex items-center justify-between gap-2 text-[10px] flex-wrap">
+          <button id="btn-reset-policy" type="button" class="hover:text-amber-400 underline cursor-pointer" style="color: var(--text-muted);">↺ Reset to Preset Default</button>
+          <button id="btn-save-policy" type="button" class="px-3 py-1 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-lg shadow-sm transition cursor-pointer shrink-0">Save &amp; Apply</button>
+        </div>
       </div>
 
-      <!-- Policy Prompt Textarea -->
-      <textarea id="policy-system-prompt" rows="3" class="w-full border rounded-xl p-2.5 font-mono text-[10px] leading-relaxed resize-none custom-scroll focus:outline-none" style="background: var(--input-bg); border-color: var(--input-border); color: var(--text-main);" placeholder="System instructions for the AI assistant..."></textarea>
+      <!-- Tab 2: Panel Capabilities, Voice & Quick Settings -->
+      <div id="ptab-options" class="hidden space-y-2">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="min-w-0">
+              <div class="text-[10px] font-semibold truncate" style="color: var(--text-main);">⚡ PowerShell / CMD Tools</div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Run terminal commands &amp; open apps</div>
+            </div>
+            <input id="policy-enable-commands" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0" checked>
+          </label>
 
-      <!-- Autonomous Execution Toggle -->
-      <div class="flex items-center justify-between gap-2 p-2 rounded-xl border border-white/10 bg-black/25 min-w-0">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="text-amber-400 text-xs shrink-0">⚡</span>
-          <div class="min-w-0">
-            <div class="text-[10px] font-semibold text-slate-200 truncate">Autonomous Command &amp; Tool Execution</div>
-            <div class="text-[8px] text-slate-400 leading-snug">Allow AI to run PowerShell commands, open applications, and modify files</div>
+          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="min-w-0">
+              <div class="text-[10px] font-semibold truncate" style="color: var(--text-main);">📷 Screen Vision Capture</div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Analyze screenshots &amp; screen Q&amp;A</div>
+            </div>
+            <input id="policy-enable-vision" type="checkbox" class="w-3.5 h-3.5 accent-purple-500 rounded cursor-pointer shrink-0" checked>
+          </label>
+
+          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="min-w-0">
+              <div class="text-[10px] font-semibold truncate" style="color: var(--text-main);">🗣️ Neural Voice Replies</div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Enable Edge TTS speech engine</div>
+            </div>
+            <input id="policy-tts-enabled" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0" checked>
+          </label>
+
+          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="min-w-0">
+              <div class="text-[10px] font-semibold truncate" style="color: var(--text-main);">🎙️ Auto-Speak Voice Queries</div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Read responses aloud after dictation</div>
+            </div>
+            <input id="policy-tts-autospeak" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0" checked>
+          </label>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 pt-1 flex-wrap">
+          <div class="flex items-center gap-1.5">
+            <span class="text-[10px] font-medium" style="color: var(--text-muted);">Theme:</span>
+            <select id="policy-theme" class="border rounded-lg px-2 py-1 text-[10px] font-medium focus:outline-none cursor-pointer" style="background: var(--input-bg); border-color: var(--input-border); color: var(--text-main);">
+              <option value="auto">System Auto</option>
+              <option value="dark">Warm Dark</option>
+              <option value="light">Crisp Light</option>
+            </select>
           </div>
+          <button id="btn-open-full-settings" type="button" class="px-2.5 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer transition" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);">⚙️ All Dashboard Settings →</button>
         </div>
-        <label class="relative inline-flex items-center cursor-pointer shrink-0 ml-1">
-          <input id="policy-enable-commands" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer" checked>
-        </label>
-      </div>
-
-      <div class="flex items-center justify-between gap-2 text-[10px] flex-wrap">
-        <button id="btn-reset-policy" type="button" class="text-slate-400 hover:text-amber-400 underline cursor-pointer">↺ Reset to Preset Default</button>
-        <button id="btn-save-policy" type="button" class="px-3 py-1 bg-amber-600 hover:bg-amber-500 text-white font-semibold rounded-lg shadow-sm transition cursor-pointer shrink-0">Save &amp; Apply</button>
       </div>
     </div>
 
@@ -585,32 +624,32 @@
       </div>
     </div>
 
-    <!-- Bottom Input Area (Sleek & Ultra-Compact) -->
-    <div class="px-2 pr-3 py-1 border-t flex items-end gap-1 shrink-0 min-w-0" style="background: var(--header-bg); border-color: var(--card-border);">
+    <!-- Bottom Input Composer -->
+    <div class="px-2.5 py-2 pr-4 border-t flex items-end gap-1.5 shrink-0 min-w-0" style="background: var(--header-bg); border-color: var(--card-border);">
       
       <!-- Mic Button -->
-      <button id="btn-prompt-mic" type="button" class="w-6 h-6 mb-0.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white flex items-center justify-center transition shadow-sm cursor-pointer shrink-0" title="Hold Win+Ctrl or click to dictate">
-        <span class="text-[10px]">🎙️</span>
+      <button id="btn-prompt-mic" type="button" class="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-500 text-white flex items-center justify-center transition shadow-sm cursor-pointer shrink-0" title="Hold Win+Ctrl or click to dictate">
+        <span class="text-[11px]">🎙️</span>
       </button>
 
       <!-- Screen Snapshot Button -->
-      <button id="btn-snap-screen" type="button" class="w-6 h-6 mb-0.5 rounded-lg border flex items-center justify-center transition shadow-sm cursor-pointer shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Capture screen for vision">
-        <span class="text-[10px]">📷</span>
+      <button id="btn-snap-screen" type="button" class="w-7 h-7 rounded-lg border flex items-center justify-center transition shadow-sm cursor-pointer shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Capture screen for vision">
+        <span class="text-[11px]">📷</span>
       </button>
 
       <!-- Live Web Search Toggle -->
-      <button id="btn-web-search" type="button" class="w-6 h-6 mb-0.5 rounded-lg border flex items-center justify-center transition shadow-sm cursor-pointer shrink-0 opacity-75 hover:opacity-100" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Force Live Web Search (Off)">
-        <span class="text-[10px]">🌐</span>
+      <button id="btn-web-search" type="button" class="w-7 h-7 rounded-lg border flex items-center justify-center transition shadow-sm cursor-pointer shrink-0 opacity-80 hover:opacity-100" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Force Live Web Search (Off)">
+        <span class="text-[11px]">🌐</span>
       </button>
 
       <!-- Prompt Input (Auto-growing textarea with Shift+Enter newlines) -->
       <div class="flex-1 min-w-0 relative flex items-center">
-        <textarea id="assistant-input" rows="1" placeholder="Ask AI (Shift+Enter for newline)..." class="w-full min-w-0 border rounded-lg px-2 py-1 text-[11px] leading-snug focus:outline-none focus:border-amber-500/50 transition font-medium resize-none overflow-y-auto max-h-24 custom-scroll" style="background: var(--input-bg); border-color: var(--input-border); color: var(--text-main); height: 26px;"></textarea>
+        <textarea id="assistant-input" rows="1" placeholder="Ask AI (Shift+Enter for newline)..." class="w-full min-w-0 border rounded-xl px-2.5 py-1.5 text-[11px] leading-snug focus:outline-none focus:border-amber-500/50 transition font-medium resize-none overflow-y-auto max-h-24 custom-scroll" style="background: var(--input-bg); border-color: var(--input-border); color: var(--text-main); height: 30px;"></textarea>
       </div>
 
       <!-- Send Button -->
-      <button id="btn-send-assistant" type="button" class="w-6 h-6 mb-0.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white flex items-center justify-center shadow-sm transition cursor-pointer shrink-0" title="Submit message (Enter)">
-        <span class="text-[10px] font-bold leading-none">➤</span>
+      <button id="btn-send-assistant" type="button" class="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-500 text-white flex items-center justify-center shadow-sm transition cursor-pointer shrink-0" title="Submit message (Enter)">
+        <span class="text-[11px] font-bold leading-none">➤</span>
       </button>
     </div>
 
@@ -1698,7 +1737,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       isProcessing = true;
       if (!queryText || inputField.value.trim() === rawText) {
         inputField.value = "";
-        inputField.style.height = "26px";
+        inputField.style.height = "30px";
       }
 
       let activeScreenshot = currentScreenshot;
@@ -1981,7 +2020,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     function adjustInputHeight() {
       if (!inputField) return;
       inputField.style.height = 'auto';
-      const newH = Math.min(Math.max(inputField.scrollHeight, 26), 96);
+      const newH = Math.min(Math.max(inputField.scrollHeight, 30), 96);
       inputField.style.height = newH + 'px';
       scrollToBottom();
     }
@@ -2137,6 +2176,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         activeBtn.classList.remove('border-white/10');
       }
       if (activePolicyBadge) activePolicyBadge.textContent = activeMode.toUpperCase();
+      const hdrPolicyPill = document.getElementById('header-policy-pill');
+      if (hdrPolicyPill) hdrPolicyPill.textContent = activeMode.toUpperCase();
     }
 
     // Dynamic Models Catalog & Persistent Memory
@@ -2175,19 +2216,27 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     const policyEnableCmds = document.getElementById('policy-enable-commands');
+    const policyEnableVision = document.getElementById('policy-enable-vision');
+    const policyTtsEnabled = document.getElementById('policy-tts-enabled');
+    const policyTtsAutoSpeak = document.getElementById('policy-tts-autospeak');
+    const policyThemeSelect = document.getElementById('policy-theme');
 
     function applyAssistantConfig(cfg) {
       if (!cfg || typeof cfg !== 'object') return;
       lastLoadedConfig = cfg;
 
       applyThemeSetting(cfg.theme || 'auto');
+      if (policyThemeSelect) policyThemeSelect.value = cfg.theme || 'auto';
 
       if (cfg.tts_voice) ttsQueue.selectedVoice = cfg.tts_voice;
       if (cfg.tts_enabled !== undefined) ttsQueue.enabled = cfg.tts_enabled !== false;
       if (cfg.tts_rate !== undefined) ttsQueue.rate = normalizeTtsRate(cfg.tts_rate);
       ttsAutoSpeakVoice = cfg.tts_auto_speak_voice !== false;
+      if (policyTtsEnabled) policyTtsEnabled.checked = cfg.tts_enabled !== false;
+      if (policyTtsAutoSpeak) policyTtsAutoSpeak.checked = cfg.tts_auto_speak_voice !== false;
 
       isScreenVisionEnabled = cfg.enable_screen_vision !== false;
+      if (policyEnableVision) policyEnableVision.checked = isScreenVisionEnabled;
       if (btnSnap) {
         btnSnap.classList.toggle('opacity-45', !isScreenVisionEnabled);
         btnSnap.title = isScreenVisionEnabled
@@ -2337,10 +2386,79 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       activeSystemInstruction = policyPromptText.value;
     });
 
+    // Policy Panel Two-Tab Switcher & Live Option Controls
+    const ptabBtnInstructions = document.getElementById('ptab-btn-instructions');
+    const ptabBtnOptions = document.getElementById('ptab-btn-options');
+    const ptabInstructions = document.getElementById('ptab-instructions');
+    const ptabOptions = document.getElementById('ptab-options');
+
+    function setPolicyDrawerTab(tab) {
+      const isInst = tab !== 'options';
+      if (ptabInstructions) ptabInstructions.classList.toggle('hidden', !isInst);
+      if (ptabOptions) ptabOptions.classList.toggle('hidden', isInst);
+      if (ptabBtnInstructions && ptabBtnOptions) {
+        ptabBtnInstructions.className = isInst
+          ? 'px-2 py-1 rounded-lg text-[10px] font-semibold bg-amber-500/15 border border-amber-500/40 cursor-pointer transition'
+          : 'px-2 py-1 rounded-lg text-[10px] font-medium border cursor-pointer transition';
+        ptabBtnInstructions.style.background = isInst ? '' : 'var(--ctrl-bg)';
+        ptabBtnInstructions.style.borderColor = isInst ? '' : 'var(--ctrl-border)';
+        ptabBtnInstructions.style.color = isInst ? 'var(--text-main)' : 'var(--text-muted)';
+
+        ptabBtnOptions.className = !isInst
+          ? 'px-2 py-1 rounded-lg text-[10px] font-semibold bg-amber-500/15 border border-amber-500/40 cursor-pointer transition'
+          : 'px-2 py-1 rounded-lg text-[10px] font-medium border cursor-pointer transition';
+        ptabBtnOptions.style.background = !isInst ? '' : 'var(--ctrl-bg)';
+        ptabBtnOptions.style.borderColor = !isInst ? '' : 'var(--ctrl-border)';
+        ptabBtnOptions.style.color = !isInst ? 'var(--text-main)' : 'var(--text-muted)';
+      }
+    }
+    ptabBtnInstructions?.addEventListener('click', () => setPolicyDrawerTab('instructions'));
+    ptabBtnOptions?.addEventListener('click', () => setPolicyDrawerTab('options'));
+
+    document.getElementById('btn-open-dashboard')?.addEventListener('click', () => {
+      window.api?.openDashboard?.({ view: 'dictations' });
+    });
+    document.getElementById('btn-open-full-settings')?.addEventListener('click', () => {
+      window.api?.openDashboard?.({ view: 'general' });
+    });
+
     if (policyEnableCmds) {
       policyEnableCmds.addEventListener('change', async () => {
         if (window.api && window.api.saveConfig) {
           await window.api.saveConfig({ enable_system_commands: policyEnableCmds.checked });
+        }
+      });
+    }
+    if (policyEnableVision) {
+      policyEnableVision.addEventListener('change', async () => {
+        isScreenVisionEnabled = policyEnableVision.checked;
+        if (window.api && window.api.saveConfig) {
+          await window.api.saveConfig({ enable_screen_vision: isScreenVisionEnabled });
+        }
+      });
+    }
+    if (policyTtsEnabled) {
+      policyTtsEnabled.addEventListener('change', async () => {
+        ttsQueue.enabled = policyTtsEnabled.checked;
+        if (!ttsQueue.enabled) ttsQueue.cancel();
+        if (window.api && window.api.saveConfig) {
+          await window.api.saveConfig({ tts_enabled: policyTtsEnabled.checked });
+        }
+      });
+    }
+    if (policyTtsAutoSpeak) {
+      policyTtsAutoSpeak.addEventListener('change', async () => {
+        ttsAutoSpeakVoice = policyTtsAutoSpeak.checked;
+        if (window.api && window.api.saveConfig) {
+          await window.api.saveConfig({ tts_auto_speak_voice: policyTtsAutoSpeak.checked });
+        }
+      });
+    }
+    if (policyThemeSelect) {
+      policyThemeSelect.addEventListener('change', async () => {
+        applyThemeSetting(policyThemeSelect.value);
+        if (window.api && window.api.saveConfig) {
+          await window.api.saveConfig({ theme: policyThemeSelect.value });
         }
       });
     }

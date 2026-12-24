@@ -738,15 +738,15 @@ function createAssistantWindow() {
     } catch (_) {}
   }
 
-  const winWidth = (savedBounds && savedBounds.width) ? Math.min(Math.max(savedBounds.width, 200), 960) : 380;
-  const winHeight = (savedBounds && savedBounds.height) ? Math.min(Math.max(savedBounds.height, 200), 960) : 380;
+  const winWidth = (savedBounds && savedBounds.width) ? Math.min(Math.max(savedBounds.width, 260), 960) : 420;
+  const winHeight = (savedBounds && savedBounds.height) ? Math.min(Math.max(savedBounds.height, 260), 960) : 500;
 
   const winOptions = {
     title: 'AntigravityFlow AI',
     width: winWidth,
     height: winHeight,
-    minWidth: 200,
-    minHeight: 200,
+    minWidth: 260,
+    minHeight: 260,
     maxWidth: 960,
     maxHeight: 960,
     show: false,
@@ -1585,38 +1585,15 @@ ipcMain.handle('get-quota-summary', async () => {
         }
       } catch (_) {}
 
-      // Read local cache instantly if background daemon is still cold-booting so startup never spawns duplicate processes
-      if (fs.existsSync(USER_CACHE_PATH)) {
+      // Read local models cache instantly if daemon is offline/cold-booting
+      const modelsCacheFile = path.join(DATA_DIR, 'models_cache.json');
+      if (fs.existsSync(modelsCacheFile)) {
         try {
-          const cached = JSON.parse(fs.readFileSync(USER_CACHE_PATH, 'utf-8'));
-          if (cached && (cached.name || cached.email || cached.planName)) {
-            const cachedPayload = {
-              success: true,
-              cached: true,
-              user: {
-                name: cached.name || cached.user_name || '',
-                email: cached.email || cached.user_email || '',
-                planName: cached.planName || cached.plan_name || '',
-                planBadge: cached.planBadge || cached.plan_badge || '',
-                availablePromptCredits: cached.availablePromptCredits || 0,
-                availableFlowCredits: cached.availableFlowCredits || 0
-              },
-              gemini: {
-                weeklyPercentRemaining: cached.weekly_percent !== undefined ? cached.weekly_percent : 100,
-                fiveHourPercentRemaining: cached.five_hour_percent !== undefined ? cached.five_hour_percent : 100,
-                weeklyResetHuman: cached.weekly_reset || 'Active',
-                fiveHourResetHuman: cached.five_hour_reset || 'Active'
-              },
-              thirdParty: {
-                weeklyPercentRemaining: cached.tp_weekly_percent !== undefined ? cached.tp_weekly_percent : 100,
-                fiveHourPercentRemaining: cached.tp_five_hour_percent !== undefined ? cached.tp_five_hour_percent : 100,
-                weeklyResetHuman: cached.tp_weekly_reset || 'Active',
-                fiveHourResetHuman: cached.tp_five_hour_reset || 'Active'
-              }
-            };
-            quotaCache = cachedPayload;
-            quotaCacheTime = Date.now();
-            return cachedPayload;
+          const cachedModels = JSON.parse(fs.readFileSync(modelsCacheFile, 'utf-8'));
+          if (cachedModels && cachedModels.success && Array.isArray(cachedModels.allModels)) {
+            modelsCache = cachedModels;
+            modelsCacheTime = Date.now();
+            return cachedModels;
           }
         } catch (_) {}
       }
@@ -1840,38 +1817,15 @@ ipcMain.handle('get-available-models', async () => {
       } catch (_) {}
 
       // 2. Backend worker fallback
-      // Read local cache instantly if background daemon is still cold-booting so startup never spawns duplicate processes
-      if (fs.existsSync(USER_CACHE_PATH)) {
+      // Read local models cache instantly if daemon is offline/cold-booting
+      const modelsCacheFile = path.join(DATA_DIR, 'models_cache.json');
+      if (fs.existsSync(modelsCacheFile)) {
         try {
-          const cached = JSON.parse(fs.readFileSync(USER_CACHE_PATH, 'utf-8'));
-          if (cached && (cached.name || cached.email || cached.planName)) {
-            const cachedPayload = {
-              success: true,
-              cached: true,
-              user: {
-                name: cached.name || cached.user_name || '',
-                email: cached.email || cached.user_email || '',
-                planName: cached.planName || cached.plan_name || '',
-                planBadge: cached.planBadge || cached.plan_badge || '',
-                availablePromptCredits: cached.availablePromptCredits || 0,
-                availableFlowCredits: cached.availableFlowCredits || 0
-              },
-              gemini: {
-                weeklyPercentRemaining: cached.weekly_percent !== undefined ? cached.weekly_percent : 100,
-                fiveHourPercentRemaining: cached.five_hour_percent !== undefined ? cached.five_hour_percent : 100,
-                weeklyResetHuman: cached.weekly_reset || 'Active',
-                fiveHourResetHuman: cached.five_hour_reset || 'Active'
-              },
-              thirdParty: {
-                weeklyPercentRemaining: cached.tp_weekly_percent !== undefined ? cached.tp_weekly_percent : 100,
-                fiveHourPercentRemaining: cached.tp_five_hour_percent !== undefined ? cached.tp_five_hour_percent : 100,
-                weeklyResetHuman: cached.tp_weekly_reset || 'Active',
-                fiveHourResetHuman: cached.tp_five_hour_reset || 'Active'
-              }
-            };
-            quotaCache = cachedPayload;
-            quotaCacheTime = Date.now();
-            return cachedPayload;
+          const cachedModels = JSON.parse(fs.readFileSync(modelsCacheFile, 'utf-8'));
+          if (cachedModels && cachedModels.success && Array.isArray(cachedModels.allModels)) {
+            modelsCache = cachedModels;
+            modelsCacheTime = Date.now();
+            return cachedModels;
           }
         } catch (_) {}
       }
@@ -1925,6 +1879,24 @@ ipcMain.handle('close-assistant', () => {
 
 ipcMain.handle('toggle-assistant', () => {
   toggleAssistantWindow();
+  return { success: true };
+});
+
+ipcMain.handle('open-dashboard', (event, opts) => {
+  const wasReady = Boolean(mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading());
+  showMainWindow();
+  const targetView = opts && opts.view ? String(opts.view) : 'dictations';
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    const dispatch = () => {
+      try {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('open-dashboard-view', targetView);
+        }
+      } catch (_) {}
+    };
+    if (wasReady) dispatch();
+    else mainWindow.webContents.once('did-finish-load', dispatch);
+  }
   return { success: true };
 });
 
@@ -2071,8 +2043,8 @@ ipcMain.handle('resize-assistant', async (event, size) => {
     const bounds = assistantWindow.getBounds();
     const rawW = (size && size.width) ? Math.round(size.width) : bounds.width;
     const rawH = (size && size.height) ? Math.round(size.height) : bounds.height;
-    const newW = Math.min(Math.max(rawW, 200), 960);
-    const newH = Math.min(Math.max(rawH, 200), 960);
+    const newW = Math.min(Math.max(rawW, 260), 960);
+    const newH = Math.min(Math.max(rawH, 260), 960);
     assistantWindow.setSize(newW, newH, true);
     saveAssistantBoundsSync();
     return { success: true, width: newW, height: newH };
@@ -2084,7 +2056,7 @@ ipcMain.handle('get-assistant-bounds', async () => {
   if (assistantWindow && !assistantWindow.isDestroyed()) {
     return assistantWindow.getBounds();
   }
-  return { width: 380, height: 380 };
+  return { width: 420, height: 500 };
 });
 
 ipcMain.handle('refine-prompt', async (event, params) => {
