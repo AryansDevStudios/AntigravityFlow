@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('api', {
   getAvailableModels: (opts) => ipcRenderer.invoke('get-available-models', opts),
   getDaemonStatus: () => ipcRenderer.invoke('get-daemon-status'),
   getAntigravityStatus: (opts) => ipcRenderer.invoke('get-antigravity-status', opts),
+  openAntigravityApp: () => ipcRenderer.invoke('open-antigravity-app'),
   openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url),
 
   // Speech Macros & Snippets Engine

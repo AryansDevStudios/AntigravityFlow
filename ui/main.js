@@ -1612,6 +1612,30 @@ function startAssistantBridgeServer() {
             showMainWindow();
             res.writeHead(200, { 'Content-Type': 'application/json' });
             return res.end(JSON.stringify({ success: true }));
+          } else if (data.action === 'show-notification') {
+            try {
+              if (Notification && Notification.isSupported && Notification.isSupported()) {
+                const n = new Notification({
+                  title: String(data.title || 'AntigravityFlow'),
+                  body: String(data.body || ''),
+                });
+                const clickAction = String(data.onClickAction || '');
+                n.on('click', () => {
+                  if (clickAction === 'open-antigravity') {
+                    launchAntigravityDesktopApp();
+                  } else if (clickAction === 'open-download') {
+                    shell.openExternal(ANTIGRAVITY_DOWNLOAD_URL);
+                  } else {
+                    showMainWindow();
+                  }
+                });
+                n.show();
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                return res.end(JSON.stringify({ success: true }));
+              }
+            } catch (_) {}
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ success: false }));
           } else if (data.action === 'check-updates') {
             focusMainWindowAndOpenUpdates(appUpdater ? appUpdater.getState() : null);
             if (appUpdater) {
@@ -2920,6 +2944,31 @@ ipcMain.handle('open-external-url', async (event, rawUrl) => {
   } catch (e) {
     return { success: false, error: e.message };
   }
+});
+
+async function launchAntigravityDesktopApp() {
+  try {
+    const info = await detectAntigravityInstallation({ refresh: false });
+    const exeTarget = info && (info.appPath || info.cliPath);
+    if (exeTarget && fs.existsSync(exeTarget)) {
+      const openErr = await shell.openPath(exeTarget);
+      if (!openErr) return { success: true, launched: exeTarget };
+    }
+  } catch (_) {}
+  try {
+    const daemonRes = await callDaemonControl('/open-antigravity', {}, 2500);
+    if (daemonRes && daemonRes.success) return daemonRes;
+  } catch (_) {}
+  try {
+    await shell.openExternal('antigravity://');
+    return { success: true, launched: 'antigravity://' };
+  } catch (_) {}
+  await shell.openExternal(ANTIGRAVITY_DOWNLOAD_URL);
+  return { success: false, fallbackUrl: ANTIGRAVITY_DOWNLOAD_URL };
+}
+
+ipcMain.handle('open-antigravity-app', async () => {
+  return launchAntigravityDesktopApp();
 });
 
 async function callDaemonOrCli(daemonEndpoint, cliSubcmd, params = {}, timeoutMs = 30000) {

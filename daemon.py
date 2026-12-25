@@ -1762,6 +1762,14 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     self.end_headers()
                     self.wfile.write(json.dumps(res, ensure_ascii=False).encode('utf-8'))
                     return
+                elif req_path == "/open-antigravity":
+                    llm_mod = _ensure_symbol("llm_refiner")
+                    res = llm_mod.launch_antigravity_app()
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(json.dumps(res, ensure_ascii=False).encode('utf-8'))
+                    return
                 elif req_path == "/assistant/refine":
                     import assistant_service
                     res = assistant_service.refine_voice_prompt(
@@ -2982,7 +2990,7 @@ class DictationDaemon:
                 for hub in llm_refiner._find_running_hub_servers():
                     if hub.get("is_host_bridge") and hub["port"] != self.port:
                         return False
-        ok_us, _gs_us, us_data = llm_refiner._post_grpc_json(self.port, self.csrf_token, "GetUserStatus", {}, timeout=0.45)
+        ok_us, _gs_us, us_data = llm_refiner._post_grpc_json(self.port, self.csrf_token, "GetUserStatus", {}, timeout=0.95)
         if not ok_us:
             return False
         user_status = (us_data.get("userStatus") or {}) if isinstance(us_data, dict) else {}
@@ -3005,18 +3013,55 @@ class DictationDaemon:
         if not self.reconcile_auth_state(local_auth):
             return False
 
-        port, token, meta = discover_antigravity_server_with_meta(raise_on_error=False, auto_start=auto_start)
+        discover_retries = 2 if (local_auth.get("vscdb_present") and local_auth.get("signed_in") is True) else 1
+        port, token, meta = None, None, {}
+        for disc_attempt in range(discover_retries):
+            port, token, meta = discover_antigravity_server_with_meta(raise_on_error=False, auto_start=auto_start)
+            if port and token:
+                break
+            if disc_attempt + 1 < discover_retries:
+                time.sleep(0.25)
+
         if port and token:
-            live_auth = (meta or {}).get("live_auth") or llm_refiner._probe_live_auth_on_server(port, token, timeout=1.0)
+            live_auth = (meta or {}).get("live_auth") or llm_refiner._probe_live_auth_on_server(port, token, timeout=1.3)
             if live_auth.get("reachable") and not live_auth.get("authenticated"):
-                self._reset_ls_connection()
-                self._auth_logged_out = True
-                self._auth_authenticated = False
-                self._auth_email = ""
-                self._auth_name = ""
-                db.clear_user_profile()
-                self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
-                return False
+                local_signed_in = bool(local_auth.get("vscdb_present") and local_auth.get("signed_in") is True)
+                if local_signed_in:
+                    # Backend RPC communication blip / warm-up: retry brief re-probe once; never falsely mark user signed out
+                    time.sleep(0.15)
+                    live_auth = llm_refiner._probe_live_auth_on_server(port, token, timeout=1.5)
+                if not live_auth.get("authenticated"):
+                    if local_signed_in and not live_auth.get("explicit_signed_out"):
+                        # Server reachable & local sign-in present, only GetUserStatus timed out or was empty during warm-up
+                        pass
+                    elif local_signed_in and live_auth.get("explicit_signed_out"):
+                        # Confirm state.vscdb directly before trusting server's explicit signed-out claim
+                        with llm_refiner._AUTH_STATE_CACHE_LOCK:
+                            llm_refiner._AUTH_STATE_CACHE["sig"] = None
+                        fresh_local = llm_mod.get_antigravity_local_auth_state()
+                        if fresh_local.get("vscdb_present") and fresh_local.get("signed_in") is False:
+                            self._reset_ls_connection()
+                            self._auth_logged_out = True
+                            self._auth_authenticated = False
+                            self._auth_email = ""
+                            self._auth_name = ""
+                            db.clear_user_profile()
+                            self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
+                            return False
+                        # Transient desync on server side; reset connection so we reconnect cleanly without false sign-out
+                        self._reset_ls_connection()
+                        self._auth_logged_out = False
+                        self._auth_authenticated = False
+                        return False
+                    else:
+                        self._reset_ls_connection()
+                        self._auth_logged_out = True
+                        self._auth_authenticated = False
+                        self._auth_email = ""
+                        self._auth_name = ""
+                        db.clear_user_profile()
+                        self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
+                        return False
 
             prev_email = self._auth_email
             new_email = (live_auth.get("email") or local_auth.get("email") or "").strip()
@@ -3168,7 +3213,13 @@ class DictationDaemon:
                         now_ts = time.monotonic()
                         if (now_ts - float(getattr(self, "_last_antigravity_notify_ts", 0.0))) > 20.0:
                             self._last_antigravity_notify_ts = now_ts
-                            if self.tray_icon and getattr(self.tray_icon, "HAS_NOTIFICATION", False):
+                            sent_ui = _post_ui_bridge({
+                                "action": "show-notification",
+                                "title": "Antigravity Required",
+                                "body": f"Google Antigravity is required for AntigravityFlow to work. Click to download.",
+                                "onClickAction": "open-download",
+                            }, timeout=0.45)
+                            if not sent_ui and self.tray_icon and getattr(self.tray_icon, "HAS_NOTIFICATION", False):
                                 try:
                                     self.tray_icon.notify(
                                         f"Google Antigravity is required for AntigravityFlow to work.\nDownload at: {llm_refiner.ANTIGRAVITY_DOWNLOAD_URL}",
@@ -3182,7 +3233,13 @@ class DictationDaemon:
                         now_ts = time.monotonic()
                         if (now_ts - float(getattr(self, "_last_antigravity_notify_ts", 0.0))) > 20.0:
                             self._last_antigravity_notify_ts = now_ts
-                            if self.tray_icon and getattr(self.tray_icon, "HAS_NOTIFICATION", False):
+                            sent_ui = _post_ui_bridge({
+                                "action": "show-notification",
+                                "title": "Antigravity Sign-In Required",
+                                "body": "You are signed out of Google Antigravity. Click here to open Antigravity and sign in.",
+                                "onClickAction": "open-antigravity",
+                            }, timeout=0.45)
+                            if not sent_ui and self.tray_icon and getattr(self.tray_icon, "HAS_NOTIFICATION", False):
                                 try:
                                     self.tray_icon.notify(
                                         "You are signed out of Google Antigravity. Open Antigravity and sign in to use dictation and AI models.",
@@ -3191,9 +3248,9 @@ class DictationDaemon:
                                 except Exception:
                                     pass
                         if self.pill:
-                            self.pill.show_toast("Sign in to Antigravity", variant="warning", duration_ms=2600)
+                            self.pill.show_toast("Sign in to Antigravity", variant="warning", duration_ms=2800)
                     elif self.pill:
-                        self.pill.hide()
+                        self.pill.show_toast("Reconnecting...", variant="warning", duration_ms=2000)
                     return
 
             # Guard against race where user released PTT shortcut before server connection finished
@@ -4339,6 +4396,21 @@ def main():
                 if not daemon.is_recording else daemon.enqueue_session_action("stop", None, None)
             )
             pill.on_position_changed = _save_dragged_pill_pos
+            def _handle_pill_toast_click(msg_text: str):
+                low = str(msg_text or "").lower()
+                if "sign in" in low:
+                    threading.Thread(
+                        target=lambda: _ensure_symbol("llm_refiner").launch_antigravity_app(),
+                        daemon=True,
+                        name="LaunchAgFromPill",
+                    ).start()
+                elif "antigravity required" in low:
+                    try:
+                        import webbrowser
+                        webbrowser.open(_ensure_symbol("llm_refiner").ANTIGRAVITY_DOWNLOAD_URL)
+                    except Exception:
+                        pass
+            pill.on_toast_click = _handle_pill_toast_click
             pill.apply_config(daemon.cfg)
 
         print(f"\n[+] AntigravityFlow Dual-Lane Engine Active")

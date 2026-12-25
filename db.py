@@ -1024,7 +1024,7 @@ def delete_dictation(item_id: int) -> bool:
         finally:
             conn.close()
 
-        sync_history_json()
+        schedule_sync_history_json(0.35)
         return True
 
 

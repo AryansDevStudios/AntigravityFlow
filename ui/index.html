@@ -346,7 +346,8 @@
       </div>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
-      <button id="btn-ag-auth-recheck" type="button" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold transition cursor-pointer shadow-sm inline-flex items-center gap-1.5"><span data-icon="refresh" data-icon-class="w-3 h-3"></span><span>Check Sign-In</span></button>
+      <button id="btn-ag-auth-open" type="button" class="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold transition cursor-pointer shadow-sm inline-flex items-center gap-1.5"><span data-icon="external-link" data-icon-class="w-3 h-3"></span><span>Open Antigravity</span></button>
+      <button id="btn-ag-auth-recheck" type="button" class="px-3 py-1 rounded-lg bg-[#252836] hover:bg-[#313548] text-slate-200 border border-[#3a3f54] text-[11px] font-semibold transition cursor-pointer shadow-sm inline-flex items-center gap-1.5"><span data-icon="refresh" data-icon-class="w-3 h-3"></span><span>Check Sign-In</span></button>
     </div>
   </div>
 
@@ -5142,6 +5143,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     document.getElementById('btn-ag-modal-download')?.addEventListener('click', () => openAntigravityInstallWebsite());
     document.getElementById('btn-ai-install-antigravity')?.addEventListener('click', () => openAntigravityInstallWebsite());
     document.getElementById('btn-ag-banner-recheck')?.addEventListener('click', recheckAntigravityInstallation);
+    document.getElementById('btn-ag-auth-open')?.addEventListener('click', () => {
+      window.api?.openAntigravityApp?.();
+    });
     document.getElementById('btn-ag-auth-recheck')?.addEventListener('click', async () => {
       await refreshEngineAndLsStatus();
       await loadQuotaSummary();
@@ -5582,7 +5586,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const _icon = (n, c) => (typeof uiIcon === 'function' ? uiIcon(n, c) : '');
 
         return `
-          <div class="group relative rounded-xl bg-[#14151b]/65 hover:bg-[#171922] border border-[#1d202b] hover:border-[#2a2e3d] transition px-4 py-3.5 flex items-start space-x-4 shadow-sm" style="box-shadow: inset 3px 0 0 ${isAiLane ? 'rgba(168, 85, 247, 0.55)' : 'rgba(16, 185, 129, 0.45)'};">
+          <div data-dictation-id="${item.id}" class="group relative rounded-xl bg-[#14151b]/65 hover:bg-[#171922] border border-[#1d202b] hover:border-[#2a2e3d] transition px-4 py-3.5 flex items-start space-x-4 shadow-sm" style="box-shadow: inset 3px 0 0 ${isAiLane ? 'rgba(168, 85, 247, 0.55)' : 'rgba(16, 185, 129, 0.45)'};">
             
             <!-- Left: Time, Lane & App Badge -->
             <div class="w-24 shrink-0 pt-0.5 flex flex-col space-y-1 select-none">
@@ -5640,7 +5644,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
               </button>
 
               <!-- 5. Delete -->
-              <button onclick="deleteDictationItem(${item.id})" class="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer inline-flex items-center justify-center" title="Delete Recording">
+              <button onclick="deleteDictationItem(${item.id}, this)" class="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition cursor-pointer inline-flex items-center justify-center" title="Delete Permanently">
                 ${_icon('trash', 'w-3.5 h-3.5')}
               </button>
             </div>
@@ -5732,14 +5736,37 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
     }
 
-    // Delete item
-    async function deleteDictationItem(id) {
-      if (confirm('Delete this dictation and its encrypted recording?')) {
-        await window.api.deleteHistoryItem(id);
-        allHistory = allHistory.filter(i => i.id !== id);
-        renderFilteredDictations();
-        updateTopStats(allHistory);
+    let _deleteStatsTimer = null;
+    // Instant single-click permanent deletion (zero confirmation dialog, optimistic DOM removal)
+    function deleteDictationItem(id, btnElem = null) {
+      if (currentPlayingId === id) {
+        try { audioPlayer.pause(); } catch (_) {}
+        currentPlayingId = null;
       }
+      allHistory = allHistory.filter(i => i.id !== id);
+      const card = (btnElem && typeof btnElem.closest === 'function')
+        ? btnElem.closest('[data-dictation-id]')
+        : document.querySelector(`[data-dictation-id="${id}"]`);
+      if (card) {
+        card.remove();
+      }
+      const container = document.getElementById('dictations-list');
+      const badge = document.getElementById('dictations-count-badge');
+      if (container) {
+        const remaining = container.querySelectorAll('[data-dictation-id]').length;
+        if (badge) badge.textContent = remaining;
+        if (remaining === 0) renderFilteredDictations();
+      } else {
+        renderFilteredDictations();
+      }
+      if (_deleteStatsTimer) clearTimeout(_deleteStatsTimer);
+      _deleteStatsTimer = setTimeout(() => {
+        _deleteStatsTimer = null;
+        updateTopStats(allHistory);
+      }, 220);
+      try {
+        window.api?.deleteHistoryItem?.(id)?.catch?.(() => {});
+      } catch (_) {}
     }
 
     // Render Insights Metrics & Heatmap (100% Real Accurate Analytics)

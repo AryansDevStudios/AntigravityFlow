@@ -152,7 +152,7 @@ def _load_ui_font(pixel_size: int):
 
 
 class FloatingPill:
-    def __init__(self, on_cancel=None, on_confirm=None, on_idle_click=None, is_recording_fn=None, on_system_shutdown=None, on_position_changed=None):
+    def __init__(self, on_cancel=None, on_confirm=None, on_idle_click=None, is_recording_fn=None, on_system_shutdown=None, on_position_changed=None, on_toast_click=None):
         self.root = tk.Tk()
         self.root.overrideredirect(True)
         self.root.attributes('-topmost', True)
@@ -241,6 +241,7 @@ class FloatingPill:
         self.on_idle_click = on_idle_click
         self.on_system_shutdown = on_system_shutdown
         self.on_position_changed = on_position_changed
+        self.on_toast_click = on_toast_click
         self.is_recording_fn = is_recording_fn
 
         # Real-time linear voice intensity & frequency band state (zero fake sine wave)
@@ -978,6 +979,11 @@ class FloatingPill:
                     cb(self.custom_x, self.custom_y, self.position_edge, self.layout_mode)
                 except Exception:
                     pass
+        elif self.state == "toast" and callable(getattr(self, "on_toast_click", None)):
+            try:
+                self.on_toast_click(self.text)
+            except Exception:
+                pass
         elif self.state == "idle" and self.on_idle_click:
             self.on_idle_click()
         return "break"

@@ -290,6 +290,42 @@ def _vscdb_stat_sig(candidates: list) -> tuple:
     return tuple(parts)
 
 
+def _read_vscdb_auth_row(db_path: str) -> tuple:
+    """Safely reads ItemTable['antigravityAuthStatus'] without mistaking SQLite locks for sign-out.
+    Returns (read_ok: bool, has_item_table: bool, row_value: str|None)."""
+    for attempt_uri in (
+        f"file:{db_path}?mode=ro",
+        f"file:{db_path}?mode=ro&immutable=1",
+    ):
+        for _retry in range(2):
+            conn = None
+            try:
+                conn = sqlite3.connect(attempt_uri, uri=True, timeout=0.9)
+                conn.execute("PRAGMA busy_timeout = 800")
+                has_table = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ItemTable' LIMIT 1"
+                ).fetchone()
+                if not has_table:
+                    return True, False, None
+                row = conn.execute(
+                    "SELECT value FROM ItemTable WHERE key = ? LIMIT 1",
+                    ("antigravityAuthStatus",),
+                ).fetchone()
+                return True, True, (row[0] if row else None)
+            except sqlite3.OperationalError:
+                time.sleep(0.03)
+                continue
+            except Exception:
+                break
+            finally:
+                if conn:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+    return False, False, None
+
+
 def get_antigravity_local_auth_state() -> dict:
     """Reads Antigravity's local auth state (email, name, non-secret fingerprint) from state.vscdb read-only."""
     appdata = os.environ.get("APPDATA", "")
@@ -302,27 +338,22 @@ def get_antigravity_local_auth_state() -> dict:
         if _AUTH_STATE_CACHE["sig"] == sig and _AUTH_STATE_CACHE["result"] is not None:
             return dict(_AUTH_STATE_CACHE["result"])
 
-    any_vscdb_present = False
+    any_vscdb_readable = False
+    had_read_error = False
     resolved = None
     for db_path in candidates:
         if not db_path or not os.path.isfile(db_path):
             continue
-        conn = None
-        try:
-            uri_path = f"file:{db_path}?mode=ro"
-            conn = sqlite3.connect(uri_path, uri=True, timeout=0.8)
-            has_table = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ItemTable' LIMIT 1"
-            ).fetchone()
-            if not has_table:
-                continue
-            any_vscdb_present = True
-            row = conn.execute(
-                "SELECT value FROM ItemTable WHERE key = ? LIMIT 1",
-                ("antigravityAuthStatus",),
-            ).fetchone()
-            if row and row[0]:
-                data = json.loads(row[0]) or {}
+        read_ok, has_table, raw_val = _read_vscdb_auth_row(db_path)
+        if not read_ok:
+            had_read_error = True
+            continue
+        if not has_table:
+            continue
+        any_vscdb_readable = True
+        if raw_val:
+            try:
+                data = json.loads(raw_val) or {}
                 email = str(data.get("email") or "").strip()
                 name = str(data.get("name") or "").strip()
                 api_key = str(data.get("apiKey") or "").strip()
@@ -337,16 +368,10 @@ def get_antigravity_local_auth_state() -> dict:
                         "fingerprint": fp,
                     }
                     break
-        except Exception:
-            continue
-        finally:
-            if conn:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
+            except Exception:
+                continue
     if resolved is None:
-        if any_vscdb_present:
+        if any_vscdb_readable:
             resolved = {
                 "source": "state_vscdb",
                 "vscdb_present": True,
@@ -360,6 +385,7 @@ def get_antigravity_local_auth_state() -> dict:
                 "source": "none",
                 "vscdb_present": False,
                 "signed_in": None,
+                "read_error": had_read_error,
                 "email": "",
                 "name": "",
                 "fingerprint": "",
@@ -865,10 +891,12 @@ def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5)
         and (has_token is not False)
         and (email or name)
     )
+    explicit_signed_out = bool((has_valid_auth is False) or (has_token is False))
     return {
         "reachable": bool(ok_us or ok_as or ok_ht),
         "grpc_status": gs_us,
         "authenticated": authenticated,
+        "explicit_signed_out": explicit_signed_out,
         "has_valid_auth": has_valid_auth,
         "has_token": has_token,
         "supports_unified_login": supports_unified,
@@ -876,6 +904,38 @@ def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5)
         "name": name,
         "user_status": user_status if authenticated else {},
     }
+
+
+def launch_antigravity_app() -> dict:
+    """Opens Google Antigravity desktop app cleanly, falling back to protocol URI or download website."""
+    info = detect_antigravity_installation(check_running_process=False)
+    target = info.get("app_path") or info.get("cli_path")
+    if target and os.path.isfile(target):
+        try:
+            flags = 0
+            if os.name == "nt":
+                flags = (
+                    getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+                    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                    | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                )
+            subprocess.Popen(
+                [target],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=flags,
+                close_fds=True,
+            )
+            return {"success": True, "launched": target}
+        except Exception as e:
+            _log(f"[AntigravityLaunch] Could not start {target}: {e}")
+    if os.name == "nt":
+        try:
+            os.startfile("antigravity://")
+            return {"success": True, "launched": "antigravity://"}
+        except Exception:
+            pass
+    return {"success": False, "installed": bool(info.get("installed")), "downloadUrl": ANTIGRAVITY_DOWNLOAD_URL}
 
 
 def _find_running_hub_servers():
@@ -1188,6 +1248,23 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
     if p and tok:
         live = _probe_live_auth_on_server(p, tok, timeout=1.5)
         if not live.get("authenticated"):
+            local_signed_in = bool(local_auth.get("vscdb_present") and local_auth.get("signed_in") is True)
+            # Only treat backend response as signed-out when either local storage agrees OR the server explicitly
+            # reports missing/invalid auth rather than a transient RPC timeout/warm-up blip.
+            if local_signed_in and not live.get("explicit_signed_out"):
+                return {
+                    "installed": True,
+                    "authenticated": True,
+                    "logged_out": False,
+                    "connection_busy": True,
+                    "email": local_auth.get("email") or "",
+                    "name": local_auth.get("name") or "",
+                    "fingerprint": local_auth.get("fingerprint") or "",
+                    "has_valid_auth": live.get("has_valid_auth"),
+                    "has_token": live.get("has_token"),
+                    "is_hub_connected": True,
+                    "user_status": {},
+                }
             return {
                 "installed": True,
                 "authenticated": False,
