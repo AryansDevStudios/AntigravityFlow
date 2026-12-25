@@ -2,6 +2,11 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [2.3.1] - 2026-12-25
+
+### Fixed
+- **Floating AI Assistant Response Render (`ui/assistant.html`, `tests/run_all_checks.py`)**: Fixed `ReferenceError: bubbleApi is not defined` inside `createStreamingAssistantBubble()` when `streamText()` called `bubbleApi.renderInstant(...)` on an inline object literal instead of a named binding (`const bubbleApi = { ... }; return bubbleApi;`), and added a headless Node `vm` smoke test (`test_assistant_bubble_stream_no_ref_error`) to catch streaming bubble runtime regressions automatically.
+
 ## [2.3.0] - 2026-12-25
 
 ### Added

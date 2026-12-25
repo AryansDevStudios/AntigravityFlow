@@ -2299,7 +2299,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         });
       }
 
-      return {
+      const bubbleApi = {
         cardId,
         bubble,
         setStatus: (label, stage = '') => {
@@ -2689,6 +2689,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           autoGrowWindow();
         }
       };
+      return bubbleApi;
     }
 
     function appendAssistantMessage(rawText) {

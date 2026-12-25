@@ -1465,6 +1465,75 @@ def test_pre_polish_and_no_ai_deterministic_cleanup():
     print("[PASS] Deterministic Cleanup (AI-Off Paste & Pre-AI Polish Pipeline + Token Protection)")
 
 
+def test_assistant_bubble_stream_no_ref_error():
+    """Verifies ui/assistant.html createStreamingAssistantBubble defines bubbleApi cleanly and renders streamText without ReferenceError."""
+    from pathlib import Path
+    import shutil
+    import subprocess
+
+    html = Path("ui/assistant.html").read_text(encoding="utf-8")
+    assert "const bubbleApi = {" in html and "return bubbleApi;" in html, (
+        "createStreamingAssistantBubble must assign and return bubbleApi"
+    )
+    node_exe = shutil.which("node")
+    if node_exe:
+        smoke_js = r"""
+const fs = require('fs');
+const vm = require('vm');
+const html = fs.readFileSync('ui/assistant.html', 'utf8');
+const scripts = [...html.matchAll(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]);
+const mainScript = scripts[scripts.length - 1];
+const fnCode = mainScript.slice(
+  mainScript.indexOf('function createStreamingAssistantBubble()'),
+  mainScript.indexOf('function appendAssistantMessage(')
+);
+function mkEl() {
+  const el = {
+    className: '', style: {}, _html: '', children: [],
+    classList: { add: () => {}, remove: () => {}, toggle: () => false, contains: () => false },
+    appendChild: (c) => el.children.push(c),
+    querySelector: () => mkEl(),
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    focus: () => {},
+    scrollTop: 0, scrollHeight: 100
+  };
+  Object.defineProperty(el, 'innerHTML', { get: () => el._html, set: (v) => { el._html = String(v); } });
+  return el;
+}
+const ctx = {
+  document: { createElement: () => mkEl(), getElementById: () => mkEl() },
+  window: {},
+  chatStream: mkEl(),
+  hideEmptyState: () => {},
+  autoGrowWindow: () => {},
+  scrollToBottom: () => {},
+  uiIcon: () => '<svg></svg>',
+  parseMarkdownWithMath: (s) => `<p>${s}</p>`,
+  renderMath: () => {},
+  enhanceTables: () => {},
+  enhanceCodeBlocks: () => {},
+  escapeHtml: (s) => String(s || ''),
+  ttsQueue: { speakFullText: () => {}, cancel: () => {} },
+  chatGeneration: 1,
+  assistantAntigravityInstalled: true,
+  assistantAntigravityLoggedOut: false,
+  Date, Math, Promise, Map, setTimeout, clearInterval, String, Boolean, Array
+};
+vm.runInNewContext(fnCode + '\nconst b = createStreamingAssistantBubble(); b.streamText("Hello **world**", [], [], null, false);', ctx);
+"""
+        proc = subprocess.run(
+            [node_exe, "-e", smoke_js],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        assert proc.returncode == 0, f"Assistant bubble streamText failed in Node smoke check: {proc.stderr or proc.stdout}"
+
+    print("[PASS] Assistant Streaming Bubble Render (No bubbleApi ReferenceError)")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -1484,6 +1553,7 @@ def main():
     test_streaming_stability_auth_and_caption_trimming()
     test_pill_text_fit_and_silent_updater()
     test_pre_polish_and_no_ai_deterministic_cleanup()
+    test_assistant_bubble_stream_no_ref_error()
     print("\nAll automated security & architecture checks PASSED!")
 
 
