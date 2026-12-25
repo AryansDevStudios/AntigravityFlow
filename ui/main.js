@@ -700,9 +700,9 @@ const DEFAULT_APP_CONFIG = {
   auto_paste: true,
   mic_device: '',
   enable_ai_polish: false,
-  ai_model: 'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE',
+  ai_model: 'MODEL_PLACEHOLDER_M198',
   ai_preset_mode: 'flow',
-  ai_assistant_model: 'MODEL_GOOGLE_GEMINI_2_5_FLASH',
+  ai_assistant_model: 'MODEL_PLACEHOLDER_M198',
   ai_assistant_thinking_level: 'high',
   ai_assistant_mode: 'general',
   enable_deep_context: true,
@@ -712,7 +712,8 @@ const DEFAULT_APP_CONFIG = {
   tts_rate: '+0%',
   tts_auto_speak_voice: true,
   theme: 'auto',
-  screen_native_resolution: true,
+  screen_capture_resolution: '720p',
+  screen_native_resolution: false,
   enable_system_commands: true,
   ai_execution_mode: 'review_dangerous',
   command_timeout_seconds: 30,
@@ -831,6 +832,24 @@ if (!gotTheLock) {
   app.quit();
 } else {
   app.on('second-instance', (event, argv) => {
+    if (Array.isArray(argv) && argv.includes('--summon-assistant')) {
+      showAssistantWindow(true);
+      if (assistantWindow && !assistantWindow.isDestroyed()) {
+        const dispatchFocus = () => {
+          try {
+            if (assistantWindow && !assistantWindow.isDestroyed()) {
+              assistantWindow.webContents.send('assistant-focus-prompt');
+            }
+          } catch (_) {}
+        };
+        if (assistantWindow.webContents.isLoading()) {
+          assistantWindow.webContents.once('did-finish-load', dispatchFocus);
+        } else {
+          dispatchFocus();
+        }
+      }
+      return;
+    }
     // Only surface Dashboard when second-instance wasn't invoked purely as --hidden
     if (Array.isArray(argv) && argv.includes('--hidden')) return;
     showMainWindow();
@@ -937,29 +956,48 @@ if (!gotTheLock) {
     ensureDaemonRunning();
     daemonSupervisorInterval = setInterval(ensureDaemonRunning, 10000);
 
-    // Sync single unified Windows Task Manager startup registry entry
+    // Sync single unified Windows Task Scheduler + Startup registry entry without overriding Task Manager disable state
     const bootCfg = readMainConfigSync();
     let autostartSetting = true;
     if (bootCfg.start_on_login !== undefined) autostartSetting = Boolean(bootCfg.start_on_login);
-    pendingAutostartPromise = setSystemAutostart(autostartSetting).catch(() => {});
+    pendingAutostartPromise = setSystemAutostart(autostartSetting, { respectTaskManager: true }).catch(() => {});
 
     const isHiddenBoot = process.argv.includes('--hidden');
+    const wantsSummonAssistant = process.argv.includes('--summon-assistant');
     const keepInMemory = bootCfg.keep_dashboard_in_memory !== false;
-    // Interactive launch: show Dashboard immediately.
-    // Hidden login launch (--hidden): let daemon & hotkeys claim CPU/I/O first, then pre-warm Dashboard 1.8s later.
-    if (!isHiddenBoot) {
-      createWindow(true);
-    } else if (keepInMemory) {
-      hiddenPrewarmTimer = setTimeout(() => {
-        hiddenPrewarmTimer = null;
-        if (!isAppQuitting && (!mainWindow || mainWindow.isDestroyed())) {
-          createWindow(false);
-        }
-      }, 1800);
-    }
-    createAssistantWindow();
+
     startAssistantBridgeServer();
     startDaemonVoiceStream();
+
+    if (wantsSummonAssistant) {
+      showAssistantWindow(true);
+      if (assistantWindow && !assistantWindow.isDestroyed()) {
+        assistantWindow.webContents.once('did-finish-load', () => {
+          try {
+            if (assistantWindow && !assistantWindow.isDestroyed()) {
+              assistantWindow.webContents.send('assistant-focus-prompt');
+            }
+          } catch (_) {}
+        });
+      }
+    } else if (!isHiddenBoot) {
+      createWindow(true);
+      createAssistantWindow();
+    } else if (keepInMemory) {
+      // Hidden background pre-warm: wait for daemon readiness first so login startup avoids Chromium contention.
+      hiddenPrewarmTimer = setTimeout(async () => {
+        hiddenPrewarmTimer = null;
+        if (isAppQuitting) return;
+        await waitForDaemonReady(4000).catch(() => {});
+        if (isAppQuitting) return;
+        if (!mainWindow || mainWindow.isDestroyed()) {
+          createWindow(false);
+        }
+        if (!assistantWindow || assistantWindow.isDestroyed()) {
+          createAssistantWindow();
+        }
+      }, 1500);
+    }
 
     // Production Auto-Updater & Desktop Notification Engine
     try {
@@ -1393,17 +1431,40 @@ function toggleAssistantWindow() {
   }
 }
 
+const SCREEN_CAPTURE_PRESETS = {
+  '720p': { preset: '720p', maxW: 1280, maxH: 720, quality: 82 },
+  '1080p': { preset: '1080p', maxW: 1920, maxH: 1080, quality: 88 },
+  '1440p': { preset: '1440p', maxW: 2560, maxH: 1440, quality: 90 },
+  '4k': { preset: '4k', maxW: 3840, maxH: 2160, quality: 90 },
+  native: { preset: 'native', maxW: 4096, maxH: 2560, quality: 90 },
+};
+
+function resolveScreenCaptureLimits(cfg) {
+  const raw = String((cfg && cfg.screen_capture_resolution) || '').trim().toLowerCase();
+  return SCREEN_CAPTURE_PRESETS[raw] || SCREEN_CAPTURE_PRESETS['720p'];
+}
+
+function getPrimaryDisplayMeta() {
+  try {
+    const primaryDisplay = screen.getPrimaryDisplay();
+    const scaleFactor = Number(primaryDisplay && primaryDisplay.scaleFactor) || 1;
+    const width = Math.round(((primaryDisplay && primaryDisplay.size && primaryDisplay.size.width) || 1920) * scaleFactor);
+    const height = Math.round(((primaryDisplay && primaryDisplay.size && primaryDisplay.size.height) || 1080) * scaleFactor);
+    return { width, height, scaleFactor };
+  } catch (_) {
+    return { width: 1920, height: 1080, scaleFactor: 1 };
+  }
+}
+
 async function captureCleanScreenshot() {
-  let nativeRes = true;
+  let captureLimits = resolveScreenCaptureLimits({});
   try {
     if (fs.existsSync(CONFIG_PATH)) {
       const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8') || '{}');
       if (cfg.enable_screen_vision === false) {
         return { success: false, error: 'Screen Vision is disabled by user policy in Settings.' };
       }
-      if (cfg.screen_native_resolution === false) {
-        nativeRes = false;
-      }
+      captureLimits = resolveScreenCaptureLimits(cfg);
     }
   } catch (_) {}
 
@@ -1427,13 +1488,10 @@ async function captureCleanScreenshot() {
 
     // 1. Primary: Native Electron desktopCapturer (100% native, zero external process dependency)
     try {
-      const primaryDisplay = screen.getPrimaryDisplay();
-      const scale = primaryDisplay.scaleFactor || 1;
-      const { width, height } = primaryDisplay.size;
-      const rawW = Math.round(width * scale);
-      const rawH = Math.round(height * scale);
-      const maxW = nativeRes ? 1920 : 1280;
-      const maxH = nativeRes ? 1080 : 720;
+      const disp = getPrimaryDisplayMeta();
+      const rawW = disp.width;
+      const rawH = disp.height;
+      const { maxW, maxH, quality, preset } = captureLimits;
       const ratio = Math.min(1, maxW / Math.max(1, rawW), maxH / Math.max(1, rawH));
       const targetW = Math.max(320, Math.round(rawW * ratio));
       const targetH = Math.max(240, Math.round(rawH * ratio));
@@ -1448,7 +1506,7 @@ async function captureCleanScreenshot() {
         const thumb = sources[0].thumbnail;
         if (!thumb.isEmpty()) {
           const imgSize = thumb.getSize();
-          const jpegBuf = thumb.toJPEG(nativeRes ? 88 : 75);
+          const jpegBuf = thumb.toJPEG(quality);
           const dataUrl = (jpegBuf && jpegBuf.length > 0)
             ? `data:image/jpeg;base64,${jpegBuf.toString('base64')}`
             : thumb.toDataURL();
@@ -1456,7 +1514,8 @@ async function captureCleanScreenshot() {
             success: true,
             data_url: dataUrl,
             width: imgSize.width,
-            height: imgSize.height
+            height: imgSize.height,
+            resolutionPreset: preset
           };
         }
       }
@@ -1800,23 +1859,183 @@ function removeStartupFolderShortcutsSync() {
   }
 }
 
-function resolveRegistryLaunchCommand() {
-  if (app.isPackaged) {
-    return `"${process.execPath}" --hidden`;
-  }
-  const installedCandidates = [
-    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'AntigravityFlow', 'AntigravityFlow.exe'),
-    path.join(process.env.ProgramFiles || '', 'AntigravityFlow', 'AntigravityFlow.exe'),
-  ];
-  for (const exe of installedCandidates) {
-    if (exe && fs.existsSync(exe)) {
-      return `"${exe}" --hidden`;
-    }
-  }
-  return `"${process.execPath}" "${__dirname}" --hidden`;
+const STARTUP_TASK_NAME = 'AntigravityFlowStartup';
+
+function escapeXml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
 }
 
-async function setSystemAutostart(enable) {
+function resolveAutostartSpec() {
+  if (app.isPackaged) {
+    const daemonExe = getBackendExecutable();
+    if (daemonExe && fs.existsSync(daemonExe)) {
+      return {
+        command: daemonExe,
+        arguments: '--autostart',
+        workdir: DATA_DIR,
+        regCmd: `"${daemonExe}" --autostart`,
+      };
+    }
+    return {
+      command: process.execPath,
+      arguments: '--hidden',
+      workdir: path.dirname(process.execPath),
+      regCmd: `"${process.execPath}" --hidden`,
+    };
+  }
+  const installRoots = [
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'AntigravityFlow'),
+    path.join(process.env.ProgramFiles || '', 'AntigravityFlow'),
+  ].filter(Boolean);
+  for (const rootDir of installRoots) {
+    const daemonCands = [
+      path.join(rootDir, 'resources', 'bin', 'AntigravityFlowDaemon', 'AntigravityFlowDaemon.exe'),
+      path.join(rootDir, 'resources', 'bin', 'AntigravityFlowDaemon.exe'),
+    ];
+    for (const de of daemonCands) {
+      if (fs.existsSync(de)) {
+        return {
+          command: de,
+          arguments: '--autostart',
+          workdir: DATA_DIR,
+          regCmd: `"${de}" --autostart`,
+        };
+      }
+    }
+    const uiExe = path.join(rootDir, 'AntigravityFlow.exe');
+    if (fs.existsSync(uiExe)) {
+      return {
+        command: uiExe,
+        arguments: '--hidden',
+        workdir: rootDir,
+        regCmd: `"${uiExe}" --hidden`,
+      };
+    }
+  }
+  const pyBin = getPythonExecutable(true);
+  const daemonPy = path.join(BASE_DIR, 'daemon.py');
+  if (pyBin && fs.existsSync(daemonPy)) {
+    return {
+      command: pyBin,
+      arguments: `"${daemonPy}" --autostart`,
+      workdir: BASE_DIR,
+      regCmd: `"${pyBin}" "${daemonPy}" --autostart`,
+    };
+  }
+  return {
+    command: process.execPath,
+    arguments: `"${__dirname}" --hidden`,
+    workdir: __dirname,
+    regCmd: `"${process.execPath}" "${__dirname}" --hidden`,
+  };
+}
+
+function resolveRegistryLaunchCommand() {
+  return resolveAutostartSpec().regCmd;
+}
+
+function buildStartupTaskXml(spec) {
+  const dom = (process.env.USERDOMAIN || '').trim();
+  const usr = (process.env.USERNAME || '').trim();
+  const uid = (dom && usr) ? `${dom}\\${usr}` : (usr || dom);
+  const uidTag = uid ? `\n      <UserId>${escapeXml(uid)}</UserId>` : '';
+  const argsStr = String((spec && spec.arguments) || '').trim();
+  const wdStr = String((spec && spec.workdir) || '').trim();
+  const argsTag = argsStr ? `\n      <Arguments>${escapeXml(argsStr)}</Arguments>` : '';
+  const wdTag = wdStr ? `\n      <WorkingDirectory>${escapeXml(wdStr)}</WorkingDirectory>` : '';
+  return [
+    '<?xml version="1.0" encoding="UTF-16"?>',
+    '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
+    '  <RegistrationInfo>',
+    '    <Author>AntigravityFlow</Author>',
+    '    <Description>Starts AntigravityFlow background dictation engine at user logon.</Description>',
+    '  </RegistrationInfo>',
+    '  <Triggers>',
+    '    <LogonTrigger>',
+    `      <Enabled>true</Enabled>${uidTag}`,
+    '    </LogonTrigger>',
+    '  </Triggers>',
+    '  <Principals>',
+    `    <Principal id="Author">${uidTag}`,
+    '      <LogonType>InteractiveToken</LogonType>',
+    '      <RunLevel>LeastPrivilege</RunLevel>',
+    '    </Principal>',
+    '  </Principals>',
+    '  <Settings>',
+    '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>',
+    '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>',
+    '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>',
+    '    <AllowHardTerminate>false</AllowHardTerminate>',
+    '    <StartWhenAvailable>true</StartWhenAvailable>',
+    '    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>',
+    '    <AllowStartOnDemand>true</AllowStartOnDemand>',
+    '    <Enabled>true</Enabled>',
+    '    <Hidden>true</Hidden>',
+    '    <RunOnlyIfIdle>false</RunOnlyIfIdle>',
+    '    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>',
+    '    <Priority>6</Priority>',
+    '  </Settings>',
+    '  <Actions Context="Author">',
+    '    <Exec>',
+    `      <Command>${escapeXml((spec && spec.command) || '')}</Command>${argsTag}${wdTag}`,
+    '    </Exec>',
+    '  </Actions>',
+    '</Task>',
+    ''
+  ].join('\r\n');
+}
+
+function execTaskSchedulerAsync(args) {
+  return new Promise((resolve) => {
+    execFile('schtasks.exe', args, { windowsHide: true }, (err, stdout) => {
+      resolve({ ok: !err, stdout: stdout || '' });
+    });
+  });
+}
+
+async function syncScheduledStartupTask(enable, spec = null) {
+  if (process.platform !== 'win32') return false;
+  if (!enable) {
+    await execTaskSchedulerAsync(['/Delete', '/TN', STARTUP_TASK_NAME, '/F']);
+    return true;
+  }
+  const targetSpec = spec || resolveAutostartSpec();
+  const xmlText = buildStartupTaskXml(targetSpec);
+  const tmpXml = path.join(os.tmpdir(), `agf_task_${process.pid}_${Date.now()}.xml`);
+  try {
+    const bodyBuf = Buffer.from(xmlText, 'utf16le');
+    const bomBuf = Buffer.from([0xff, 0xfe]);
+    fs.writeFileSync(tmpXml, Buffer.concat([bomBuf, bodyBuf]));
+    const res = await execTaskSchedulerAsync(['/Create', '/TN', STARTUP_TASK_NAME, '/XML', tmpXml, '/F']);
+    return Boolean(res.ok);
+  } catch (_) {
+    return false;
+  } finally {
+    try { if (fs.existsSync(tmpXml)) fs.unlinkSync(tmpXml); } catch (_) {}
+  }
+}
+
+async function isTaskManagerAutostartDisabled() {
+  const apprRes = await execRegAsync(['query', APPROVED_KEY, '/v', 'AntigravityFlow']);
+  if (apprRes.ok && apprRes.stdout) {
+    const match = apprRes.stdout.match(/REG_BINARY\s+([0-9a-fA-F]{2,})/);
+    if (match) {
+      const firstByte = parseInt(match[1].slice(0, 2), 16);
+      if (Number.isFinite(firstByte) && (firstByte % 2 === 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+async function setSystemAutostart(enable, opts = {}) {
+  const respectTaskManager = Boolean(opts && opts.respectTaskManager);
   removeStartupFolderShortcutsSync();
 
   // Disable Electron's built-in login item to prevent duplicate electron.app / appId Run entries
@@ -1827,36 +2046,38 @@ async function setSystemAutostart(enable) {
     await execRegAsync(['delete', APPROVED_KEY, '/v', oldName, '/f']);
   }
 
+  if (respectTaskManager && enable && await isTaskManagerAutostartDisabled()) {
+    await syncScheduledStartupTask(false);
+    return false;
+  }
+
   if (enable) {
-    const regCmd = resolveRegistryLaunchCommand();
-    const res = await execRegAsync(['add', RUN_KEY, '/v', 'AntigravityFlow', '/t', 'REG_SZ', '/d', regCmd, '/f']);
-    // Clear any Windows Task Manager disable state so Run entry executes immediately at login
-    await execRegAsync(['delete', APPROVED_KEY, '/v', 'AntigravityFlow', '/f']);
-    return Boolean(res.ok);
+    const spec = resolveAutostartSpec();
+    const res = await execRegAsync(['add', RUN_KEY, '/v', 'AntigravityFlow', '/t', 'REG_SZ', '/d', spec.regCmd, '/f']);
+    if (!respectTaskManager) {
+      // Clear any disabled marker in StartupApproved so Task Manager shows Enabled
+      await execRegAsync(['delete', APPROVED_KEY, '/v', 'AntigravityFlow', '/f']);
+    }
+    const taskOk = await syncScheduledStartupTask(true, spec);
+    return Boolean(res.ok || taskOk);
   } else {
     await execRegAsync(['delete', RUN_KEY, '/v', 'AntigravityFlow', '/f']);
     await execRegAsync(['delete', APPROVED_KEY, '/v', 'AntigravityFlow', '/f']);
+    await syncScheduledStartupTask(false);
     return true;
   }
 }
 
 async function checkSystemAutostart() {
-  const runRes = await execRegAsync(['query', RUN_KEY, '/v', 'AntigravityFlow']);
-  if (!runRes.ok || !runRes.stdout.includes('AntigravityFlow')) {
+  if (await isTaskManagerAutostartDisabled()) {
     return false;
   }
-  // Check Task Manager StartupApproved override: odd first byte (e.g. 03...) indicates user-disabled
-  const apprRes = await execRegAsync(['query', APPROVED_KEY, '/v', 'AntigravityFlow']);
-  if (apprRes.ok && apprRes.stdout) {
-    const match = apprRes.stdout.match(/REG_BINARY\s+([0-9a-fA-F]{2,})/);
-    if (match) {
-      const firstByte = parseInt(match[1].slice(0, 2), 16);
-      if (Number.isFinite(firstByte) && (firstByte % 2 === 1)) {
-        return false;
-      }
-    }
+  const runRes = await execRegAsync(['query', RUN_KEY, '/v', 'AntigravityFlow']);
+  if (runRes.ok && runRes.stdout.includes('AntigravityFlow')) {
+    return true;
   }
-  return true;
+  const taskRes = await execTaskSchedulerAsync(['/Query', '/TN', STARTUP_TASK_NAME]);
+  return Boolean(taskRes.ok && taskRes.stdout.includes(STARTUP_TASK_NAME));
 }
 
 ipcMain.handle('get-config', async () => {
@@ -3049,6 +3270,7 @@ ipcMain.handle('get-app-version', () => {
     arch: process.arch,
     platform: process.platform,
     dataDir: DATA_DIR,
+    display: getPrimaryDisplayMeta(),
   };
 });
 

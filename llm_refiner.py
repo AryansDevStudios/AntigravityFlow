@@ -1311,8 +1311,14 @@ from prompts import get_preset_prompt, build_context_envelope, PROMPT_AUTHENTIC_
 import db
 import formatter
 
-PRIMARY_MODEL = "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE"
-FALLBACK_MODEL = "MODEL_GOOGLE_GEMINI_2_5_FLASH"
+PRIMARY_MODEL = "MODEL_PLACEHOLDER_M198"  # Fastest available Gemini Flash Lite (auto-falls back via catalog)
+FALLBACK_MODEL = "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE"
+PREFERRED_FLASH_LITE_IDS = (
+    "MODEL_PLACEHOLDER_M198",              # Gemini 3.5 Flash Lite
+    "MODEL_PLACEHOLDER_M50",               # Gemini 3.1 Flash Lite
+    "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE",  # Gemini 2.5 Flash Lite
+    "MODEL_GOOGLE_GEMINI_2_5_FLASH",       # Gemini 2.5 Flash
+)
 
 # Backward-compatibility alias table only when live catalog cache hasn't been fetched yet
 LEGACY_KEY_TO_ID = {
@@ -1366,63 +1372,149 @@ def _read_live_models_cache() -> dict:
     return {}
 
 
-def get_live_fallback_models(exclude: str = "", prefer_fast: bool = True) -> list:
-    """Returns ordered live active model IDs from Antigravity cache (with safe defaults)."""
+def _extract_model_version_tuple(text: str) -> tuple:
+    m = re.search(r'(\d+)(?:\.(\d+))?', str(text or ""))
+    if not m:
+        return (0, 0)
+    return (int(m.group(1)), int(m.group(2) or 0))
+
+
+def _sorted_flash_lite_ids(models: list) -> list:
+    """Returns Flash Lite model IDs ordered newest-version-first (e.g. 3.5 > 3.1 > 2.5 Flash Lite)."""
+    lite_ranked = []
+    for idx, m in enumerate(models or []):
+        if not isinstance(m, dict) or m.get("disabled"):
+            continue
+        mid = str(m.get("modelId") or m.get("key") or "").strip()
+        if not mid or mid in OBSOLETE_MODEL_IDS:
+            continue
+        combined = f"{m.get('label', '')} {m.get('displayName', '')} {m.get('key', '')}".lower()
+        ver = _extract_model_version_tuple(combined)
+        is_gemini = "gemini" in combined
+        if re.search(r'flash[\s_-]*lite', combined) or mid in (
+            "MODEL_PLACEHOLDER_M198",
+            "MODEL_PLACEHOLDER_M50",
+            "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE",
+        ):
+            lite_ranked.append(((1 if is_gemini else 0, ver[0], ver[1], -idx), mid))
+    lite_ranked.sort(key=lambda item: item[0], reverse=True)
+    return [mid for _, mid in lite_ranked]
+
+
+def select_preferred_flash_lite_model(models: list = None, fallback: str = "") -> str:
+    """Picks the newest available Gemini Flash Lite model cleanly (e.g. 3.5 > 3.1 > 2.5 Flash Lite)."""
+    model_list = models if models is not None else (_read_live_models_cache().get("allModels") or [])
+    if not model_list:
+        return fallback or PRIMARY_MODEL
+
+    ranked_lites = _sorted_flash_lite_ids(model_list)
+    if ranked_lites:
+        return ranked_lites[0]
+
+    flash_candidates = []
+    id_set = set()
+    for idx, m in enumerate(model_list):
+        if not isinstance(m, dict) or m.get("disabled"):
+            continue
+        mid = str(m.get("modelId") or m.get("key") or "").strip()
+        if not mid or mid in OBSOLETE_MODEL_IDS:
+            continue
+        id_set.add(mid)
+        combined = f"{m.get('label', '')} {m.get('displayName', '')} {m.get('key', '')}".lower()
+        ver = _extract_model_version_tuple(combined)
+        is_gemini = "gemini" in combined
+        if "flash" in combined and "thinking" not in combined and "tiered" not in combined:
+            flash_candidates.append(((1 if is_gemini else 0, ver[0], ver[1], -idx), mid))
+
+    for pref_id in PREFERRED_FLASH_LITE_IDS:
+        if pref_id in id_set:
+            return pref_id
+    if flash_candidates:
+        flash_candidates.sort(key=lambda item: item[0], reverse=True)
+        return flash_candidates[0][1]
+    if fallback and fallback in id_set:
+        return fallback
+    for m in model_list:
+        mid = str((m or {}).get("modelId") or "").strip()
+        if mid and mid not in OBSOLETE_MODEL_IDS:
+            return mid
+    return fallback or PRIMARY_MODEL
+
+
+def get_live_fallback_models(exclude: str = "", prefer_fast: bool = True, live_ids: set = None) -> list:
+    """Returns ordered live active model IDs from Antigravity cache (preferring Flash Lite models first)."""
     cache = _read_live_models_cache()
+    all_models = (cache.get("allModels") or []) if cache else []
+    scoped_models = (
+        [m for m in all_models if (m.get("modelId") or m.get("key")) in live_ids]
+        if (live_ids and all_models)
+        else all_models
+    )
     candidates = []
+    if prefer_fast:
+        candidates.extend(_sorted_flash_lite_ids(scoped_models))
+        for base in PREFERRED_FLASH_LITE_IDS:
+            if base not in candidates:
+                candidates.append(base)
     if cache:
         if prefer_fast and cache.get("defaultRefinerModel"):
             candidates.append(cache["defaultRefinerModel"])
         if cache.get("defaultAssistantModel"):
             candidates.append(cache["defaultAssistantModel"])
-        for m in cache.get("allModels") or []:
-            mid = m.get("modelId")
-            if mid and not m.get("disabled"):
-                candidates.append(mid)
-    for base in (PRIMARY_MODEL, FALLBACK_MODEL, "MODEL_PLACEHOLDER_M556", "MODEL_PLACEHOLDER_M525"):
+    if not prefer_fast:
+        for base in PREFERRED_FLASH_LITE_IDS:
+            if base not in candidates:
+                candidates.append(base)
+    for m in scoped_models:
+        mid = m.get("modelId")
+        if mid and not m.get("disabled"):
+            candidates.append(mid)
+    for base in ("MODEL_PLACEHOLDER_M556", "MODEL_PLACEHOLDER_M525"):
         if base not in candidates:
             candidates.append(base)
     seen = []
     for c in candidates:
         if c and c != exclude and c not in OBSOLETE_MODEL_IDS and c not in seen:
-            seen.append(c)
+            if not live_ids or c in live_ids:
+                seen.append(c)
     return seen
 
 
 def resolve_model_id(model_name: str, default: str = PRIMARY_MODEL, live_ids: set = None) -> str:
-    """Resolves a model alias/key/displayName against live Antigravity models, migrating obsolete IDs."""
+    """Resolves a model alias/key/displayName against live Antigravity models, migrating obsolete/auto IDs."""
     cache = _read_live_models_cache()
     cached_models = cache.get("allModels") or []
     cached_ids = {m.get("modelId") for m in cached_models if m.get("modelId")}
+    active_set = live_ids if (live_ids and len(live_ids) > 0) else (cached_ids if len(cached_ids) > 0 else None)
+    scoped_models = [m for m in cached_models if m.get("modelId") in active_set] if active_set else cached_models
 
-    if not model_name:
-        resolved = default
+    req_clean = str(model_name or "").strip()
+    if not req_clean or req_clean.lower() == "auto":
+        resolved = select_preferred_flash_lite_model(scoped_models, fallback=default) if scoped_models else default
     else:
         resolved = None
-        low_req = str(model_name).strip().lower()
+        low_req = req_clean.lower()
         # 1. Exact/key/label match in live-fetched Antigravity catalog
         for m in cached_models:
             mid = m.get("modelId") or ""
             mkey = (m.get("key") or "").lower()
             mlbl = (m.get("label") or "").lower()
             mdisp = (m.get("displayName") or "").lower()
-            if str(model_name) == mid or low_req in (mid.lower(), mkey, mlbl, mdisp):
+            if req_clean == mid or low_req in (mid.lower(), mkey, mlbl, mdisp):
                 resolved = mid
                 break
         # 2. Compatibility alias lookup or pass-through MODEL_* ID
         if not resolved:
-            resolved = LEGACY_KEY_TO_ID.get(low_req, LEGACY_KEY_TO_ID.get(model_name, model_name))
+            resolved = LEGACY_KEY_TO_ID.get(low_req, LEGACY_KEY_TO_ID.get(req_clean, req_clean))
 
-    active_set = live_ids if (live_ids and len(live_ids) > 0) else (cached_ids if len(cached_ids) > 0 else None)
     if resolved in OBSOLETE_MODEL_IDS and (not active_set or resolved not in active_set):
-        fallbacks = get_live_fallback_models(prefer_fast=(default == PRIMARY_MODEL))
+        fallbacks = get_live_fallback_models(prefer_fast=True, live_ids=active_set)
         return fallbacks[0] if fallbacks else default
 
     if active_set and resolved not in active_set:
-        fallbacks = get_live_fallback_models(prefer_fast=(default == PRIMARY_MODEL))
-        for fb in fallbacks:
-            if fb in active_set:
-                return fb
+        fallbacks = get_live_fallback_models(prefer_fast=True, live_ids=active_set)
+        if fallbacks:
+            return fallbacks[0]
     return resolved
 
 

@@ -152,7 +152,7 @@ def _load_ui_font(pixel_size: int):
 
 
 class FloatingPill:
-    def __init__(self, on_cancel=None, on_confirm=None, on_idle_click=None, is_recording_fn=None):
+    def __init__(self, on_cancel=None, on_confirm=None, on_idle_click=None, is_recording_fn=None, on_system_shutdown=None):
         self.root = tk.Tk()
         self.root.overrideredirect(True)
         self.root.attributes('-topmost', True)
@@ -212,12 +212,14 @@ class FloatingPill:
             SetWindowLongPtr = getattr(user32, 'SetWindowLongPtrW', user32.SetWindowLongW)
             cur_style = GetWindowLongPtr(self.target_hwnd, GWL_EXSTYLE)
             SetWindowLongPtr(self.target_hwnd, GWL_EXSTYLE, cur_style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+            self._install_session_shutdown_hook(user32, GetWindowLongPtr, SetWindowLongPtr)
         except Exception:
             pass
 
         self.on_cancel = on_cancel
         self.on_confirm = on_confirm
         self.on_idle_click = on_idle_click
+        self.on_system_shutdown = on_system_shutdown
         self.is_recording_fn = is_recording_fn
 
         # Real-time linear voice intensity & frequency band state (zero fake sine wave)
@@ -264,6 +266,48 @@ class FloatingPill:
         self._apply_capture_affinity()
         self._sync_geometry_for_active_monitor(recenter_if_unpositioned=True)
         self._pump_ui_queue()
+
+    def _install_session_shutdown_hook(self, user32, get_long_ptr, set_long_ptr):
+        """Accepts Windows WM_QUERYENDSESSION immediately so background daemon never vetoes OS shutdown."""
+        self._wndproc_ref = None
+        self._orig_wndproc = None
+        self._endsession_dispatched = False
+        if not self.target_hwnd or os.name != "nt":
+            return
+        try:
+            GWLP_WNDPROC = -4
+            WM_QUERYENDSESSION = 0x0011
+            WM_ENDSESSION = 0x0016
+            WNDPROC_T = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+            user32.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.CallWindowProcW.restype = ctypes.c_ssize_t
+            set_long_ptr.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+            set_long_ptr.restype = ctypes.c_void_p
+            get_long_ptr.argtypes = [wintypes.HWND, ctypes.c_int]
+            get_long_ptr.restype = ctypes.c_void_p
+
+            orig_proc = get_long_ptr(self.target_hwnd, GWLP_WNDPROC)
+            if not orig_proc:
+                return
+
+            def _wnd_proc(hwnd, msg, wparam, lparam):
+                if msg == WM_QUERYENDSESSION:
+                    return 1
+                if msg == WM_ENDSESSION:
+                    if wparam and not self._endsession_dispatched:
+                        self._endsession_dispatched = True
+                        cb = getattr(self, "on_system_shutdown", None)
+                        if callable(cb):
+                            threading.Thread(target=cb, daemon=True, name="OSShutdown").start()
+                    return 0
+                return user32.CallWindowProcW(orig_proc, hwnd, msg, wparam, lparam)
+
+            cb_ref = WNDPROC_T(_wnd_proc)
+            self._orig_wndproc = orig_proc
+            self._wndproc_ref = cb_ref
+            set_long_ptr(self.target_hwnd, GWLP_WNDPROC, ctypes.cast(cb_ref, ctypes.c_void_p))
+        except Exception:
+            pass
 
     def _run_on_ui(self, fn):
         if threading.get_ident() == self._tk_thread_id:

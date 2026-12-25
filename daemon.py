@@ -160,7 +160,7 @@ _CLI_SUBCOMMANDS = {
     "macro-get", "macros-get", "macro-save", "macros-save",
     "macro-delete", "macros-delete", "macro-expand", "macros-expand",
     "query", "models", "search", "exec", "screenshot", "paste", "refine",
-    "tts-synth", "tts-demo", "tts-voices", "antigravity-status", "audio-devices"
+    "tts-synth", "tts-demo", "tts-voices", "antigravity-status", "audio-devices", "autostart-sync"
 }
 _IS_CLI_MODE = len(sys.argv) > 1 and sys.argv[1].lower() in _CLI_SUBCOMMANDS
 _CLI_JSON_STDOUT = sys.stdout
@@ -216,28 +216,173 @@ import urllib.request
 import winsound
 import keyboard
 import psutil
-import sounddevice as sd
-import numpy as np
-import pyperclip
-from PIL import Image, ImageDraw
-import pystray
+import traceback
+from xml.sax.saxutils import escape as _xml_escape
 
 import db
-import crypto_audio
-from pill import FloatingPill
-from dsp_pipeline import AudioDSP
-from context_peeker import get_precursor_context, get_active_cascade_id
-from formatter import format_transcript, cleanup_transcript
 from accumulator import TranscriptAccumulator
-import batch_transcriber
-import llm_refiner
-try:
-    import audio_focus
-except Exception:
-    audio_focus = None
-import system_context
-import prompts
-import traceback
+
+# Heavy subsystems (numpy, sounddevice, tkinter/pill, cryptography, WinRT) load on demand
+# or right after global hotkeys, tray icon, and HTTP control bridge are live (< 1.5s logon ready).
+_LAZY_LOCK = threading.RLock()
+_HEAVY_PRELOAD_DONE = threading.Event()
+_UI_LAUNCH_LOCK = threading.Lock()
+_UI_LAST_LAUNCH_TS = 0.0
+_IS_AUTOSTART = any(str(a).strip().lower() in ("--autostart", "--hidden") for a in sys.argv[1:])
+
+
+def _import_pyperclip():
+    import pyperclip
+    return pyperclip
+
+
+def _import_numpy():
+    import numpy
+    return numpy
+
+
+def _import_sounddevice():
+    import sounddevice
+    return sounddevice
+
+
+def _import_pil_image():
+    from PIL import Image
+    return Image
+
+
+def _import_pil_draw():
+    from PIL import ImageDraw
+    return ImageDraw
+
+
+def _import_pystray():
+    import pystray
+    return pystray
+
+
+def _import_crypto_audio():
+    import crypto_audio
+    return crypto_audio
+
+
+def _import_pill():
+    from pill import FloatingPill
+    return FloatingPill
+
+
+def _import_dsp():
+    from dsp_pipeline import AudioDSP
+    return AudioDSP
+
+
+def _import_precursor():
+    from context_peeker import get_precursor_context
+    return get_precursor_context
+
+
+def _import_cascade():
+    from context_peeker import get_active_cascade_id
+    return get_active_cascade_id
+
+
+def _import_fmt_tx():
+    from formatter import format_transcript
+    return format_transcript
+
+
+def _import_cleanup_tx():
+    from formatter import cleanup_transcript
+    return cleanup_transcript
+
+
+def _import_batch():
+    import batch_transcriber
+    return batch_transcriber
+
+
+def _import_llm():
+    import llm_refiner
+    return llm_refiner
+
+
+def _import_audio_focus():
+    try:
+        import audio_focus
+        return audio_focus
+    except Exception:
+        return None
+
+
+def _import_system_context():
+    import system_context
+    return system_context
+
+
+def _import_prompts():
+    import prompts
+    return prompts
+
+
+_LAZY_LOADERS = {
+    "sd": _import_sounddevice,
+    "np": _import_numpy,
+    "pyperclip": _import_pyperclip,
+    "Image": _import_pil_image,
+    "ImageDraw": _import_pil_draw,
+    "pystray": _import_pystray,
+    "crypto_audio": _import_crypto_audio,
+    "FloatingPill": _import_pill,
+    "AudioDSP": _import_dsp,
+    "get_precursor_context": _import_precursor,
+    "get_active_cascade_id": _import_cascade,
+    "format_transcript": _import_fmt_tx,
+    "cleanup_transcript": _import_cleanup_tx,
+    "batch_transcriber": _import_batch,
+    "llm_refiner": _import_llm,
+    "audio_focus": _import_audio_focus,
+    "system_context": _import_system_context,
+    "prompts": _import_prompts,
+}
+
+
+def _ensure_symbol(name: str):
+    """Thread-safe lazy loader preserving module-level monkeypatches/mocks."""
+    g = globals()
+    if name in g:
+        return g[name]
+    loader = _LAZY_LOADERS.get(name)
+    if loader is None:
+        raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
+    with _LAZY_LOCK:
+        if name in g:
+            return g[name]
+        val = loader()
+        g[name] = val
+        return val
+
+
+def ensure_heavy_modules(names=None):
+    """Ensures heavy runtime dependencies are loaded before audio capture or processing."""
+    targets = names or (
+        "np", "sd", "AudioDSP", "llm_refiner", "system_context",
+        "audio_focus", "crypto_audio", "batch_transcriber",
+        "format_transcript", "cleanup_transcript",
+        "get_precursor_context", "get_active_cascade_id", "prompts",
+    )
+    for sym in targets:
+        try:
+            _ensure_symbol(sym)
+        except Exception:
+            pass
+    if names is None:
+        _HEAVY_PRELOAD_DONE.set()
+
+
+def __getattr__(name: str):
+    if name in _LAZY_LOADERS:
+        return _ensure_symbol(name)
+    raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 
 def log_uncaught_exception(exctype, value, tb):
     err_msg = "".join(traceback.format_exception(exctype, value, tb))
@@ -390,7 +535,8 @@ def _hostapi_rank(api_name: str) -> int:
 def _get_default_input_index() -> int:
     """Safely extracts the PortAudio default input device index from sounddevice._InputOutputPair or sequence."""
     try:
-        def_dev = getattr(sd.default, "device", None)
+        sd_mod = _ensure_symbol("sd")
+        def_dev = getattr(sd_mod.default, "device", None)
         if def_dev is None:
             return -1
         if isinstance(def_dev, int):
@@ -407,9 +553,10 @@ def _refresh_portaudio_table() -> bool:
     """Re-initializes PortAudio's device table safely under lock."""
     with _PORTAUDIO_REFRESH_LOCK:
         try:
-            if hasattr(sd, "_terminate") and hasattr(sd, "_initialize"):
-                sd._terminate()
-                sd._initialize()
+            sd_mod = _ensure_symbol("sd")
+            if hasattr(sd_mod, "_terminate") and hasattr(sd_mod, "_initialize"):
+                sd_mod._terminate()
+                sd_mod._initialize()
                 return True
         except Exception:
             pass
@@ -433,11 +580,12 @@ def _match_mme_prefix_or_exact(name_a: str, name_b: str, api_a_rank: int = 0, ap
 
 def enumerate_audio_input_devices(refresh: bool = False) -> list:
     """Lists unique active Windows microphone input devices cleanly, preferring WASAPI/DirectSound/MME over raw WDM-KS pins."""
+    sd_mod = _ensure_symbol("sd")
     if refresh:
         _refresh_portaudio_table()
     try:
-        devices = sd.query_devices() or []
-        hostapis = sd.query_hostapis() or []
+        devices = sd_mod.query_devices() or []
+        hostapis = sd_mod.query_hostapis() or []
         default_in_indices = set()
         global_def = _get_default_input_index()
         if global_def >= 0:
@@ -453,7 +601,7 @@ def enumerate_audio_input_devices(refresh: bool = False) -> list:
 
         default_in_name = ""
         try:
-            default_info = sd.query_devices(kind="input")
+            default_info = sd_mod.query_devices(kind="input")
             if isinstance(default_info, dict):
                 default_in_name = str(default_info.get("name") or "").strip().lower()
         except Exception:
@@ -530,8 +678,9 @@ def resolve_mic_device_candidates(device_name: str = "") -> list:
         return []
     desired_low = desired.lower()
     try:
-        devices = sd.query_devices() or []
-        hostapis = sd.query_hostapis() or []
+        sd_mod = _ensure_symbol("sd")
+        devices = sd_mod.query_devices() or []
+        hostapis = sd_mod.query_hostapis() or []
         default_idx = _get_default_input_index()
         std_matches = []
         fb_matches = []
@@ -597,11 +746,11 @@ def _build_mic_open_error_message(raw_err, perm_info=None) -> tuple:
 # 1. Fast In-Memory Discovery via psutil (< 25ms)
 # ---------------------------------------------------------------------------
 def discover_antigravity_server_with_meta(raise_on_error=False, auto_start=True):
-    return llm_refiner.discover_server_with_meta(raise_on_error=raise_on_error, auto_start=auto_start)
+    return _ensure_symbol("llm_refiner").discover_server_with_meta(raise_on_error=raise_on_error, auto_start=auto_start)
 
 
 def discover_antigravity_server(raise_on_error=False, auto_start=True):
-    return llm_refiner.discover_server(raise_on_error=raise_on_error, auto_start=auto_start)
+    return _ensure_symbol("llm_refiner").discover_server(raise_on_error=raise_on_error, auto_start=auto_start)
 
 
 _ANTIGRAVITY_STATUS_CACHE = {"ts": 0.0, "data": None}
@@ -615,7 +764,7 @@ def get_antigravity_status(refresh: bool = False) -> dict:
         cached = _ANTIGRAVITY_STATUS_CACHE.get("data")
         if cached is not None and not refresh and (now - float(_ANTIGRAVITY_STATUS_CACHE.get("ts") or 0.0)) < 5.0:
             return dict(cached)
-    info = llm_refiner.detect_antigravity_installation(check_running_process=True)
+    info = _ensure_symbol("llm_refiner").detect_antigravity_installation(check_running_process=True)
     with _ANTIGRAVITY_STATUS_LOCK:
         _ANTIGRAVITY_STATUS_CACHE["ts"] = time.monotonic()
         _ANTIGRAVITY_STATUS_CACHE["data"] = dict(info)
@@ -699,8 +848,194 @@ def _find_packaged_ui_exe():
             return cand
     return None
 
-def set_windows_autostart(enable: bool):
-    """Configures application to start instantly on Windows logon via unified HKCU Run registry key."""
+_STARTUP_TASK_NAME = "AntigravityFlowStartup"
+
+
+def _find_packaged_daemon_exe():
+    """Locates installed/packaged AntigravityFlowDaemon.exe across both --onedir and --onefile layouts."""
+    candidates = []
+    if getattr(sys, "frozen", False):
+        cur_exe = os.path.abspath(sys.executable)
+        if os.path.basename(cur_exe).lower() == "antigravityflowdaemon.exe":
+            return cur_exe
+        exe_dir = os.path.dirname(cur_exe)
+        candidates.append(os.path.join(exe_dir, "AntigravityFlowDaemon.exe"))
+    appdata_local = os.environ.get("LOCALAPPDATA", "")
+    prog_files = os.environ.get("ProgramFiles", "")
+    for root_dir in (
+        os.path.join(appdata_local, "Programs", "AntigravityFlow") if appdata_local else "",
+        os.path.join(prog_files, "AntigravityFlow") if prog_files else "",
+    ):
+        if root_dir:
+            candidates.append(os.path.join(root_dir, "resources", "bin", "AntigravityFlowDaemon", "AntigravityFlowDaemon.exe"))
+            candidates.append(os.path.join(root_dir, "resources", "bin", "AntigravityFlowDaemon.exe"))
+    for cand in candidates:
+        if cand and os.path.exists(cand):
+            return cand
+    return None
+
+
+def _resolve_autostart_launch_spec() -> dict:
+    """Resolves lightweight daemon-first startup binary/args so hotkeys & tray come up without browser lag."""
+    daemon_exe = _find_packaged_daemon_exe()
+    if daemon_exe:
+        return {
+            "command": daemon_exe,
+            "arguments": "--autostart",
+            "workdir": db.DATA_DIR,
+            "reg_cmd": f'"{daemon_exe}" --autostart',
+        }
+    installed_ui = _find_packaged_ui_exe()
+    if installed_ui:
+        return {
+            "command": installed_ui,
+            "arguments": "--hidden",
+            "workdir": os.path.dirname(installed_ui),
+            "reg_cmd": f'"{installed_ui}" --hidden',
+        }
+    python_exe = sys.executable
+    pythonw_exe = os.path.join(os.path.dirname(python_exe), "pythonw.exe")
+    exec_bin = pythonw_exe if os.path.exists(pythonw_exe) else python_exe
+    script_path = os.path.abspath(__file__)
+    return {
+        "command": exec_bin,
+        "arguments": f'"{script_path}" --autostart',
+        "workdir": os.path.dirname(script_path),
+        "reg_cmd": f'"{exec_bin}" "{script_path}" --autostart',
+    }
+
+
+def _is_task_manager_autostart_disabled() -> bool:
+    """Checks Windows StartupApproved\\Run binary byte so user Task Manager Disable choices are respected."""
+    if os.name != "nt":
+        return False
+    approved_path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, approved_path, 0, winreg.KEY_READ) as k:
+            val, _ = winreg.QueryValueEx(k, "AntigravityFlow")
+            if isinstance(val, (bytes, bytearray)) and len(val) >= 1:
+                return (int(val[0]) % 2) == 1
+    except FileNotFoundError:
+        return False
+    except Exception:
+        return False
+    return False
+
+
+def build_startup_task_xml(spec: dict, user_id: str = "") -> str:
+    """Generates per-user Task Scheduler LogonTrigger XML with zero delay and battery/unlimited lifetime flags."""
+    uid = (user_id or "").strip()
+    if not uid:
+        dom = (os.environ.get("USERDOMAIN") or "").strip()
+        usr = (os.environ.get("USERNAME") or "").strip()
+        uid = f"{dom}\\{usr}" if (dom and usr) else (usr or dom)
+    uid_esc = _xml_escape(uid)
+    cmd_esc = _xml_escape(spec.get("command") or "")
+    args_str = str(spec.get("arguments") or "").strip()
+    wd_str = str(spec.get("workdir") or "").strip()
+    args_tag = f"\n      <Arguments>{_xml_escape(args_str)}</Arguments>" if args_str else ""
+    wd_tag = f"\n      <WorkingDirectory>{_xml_escape(wd_str)}</WorkingDirectory>" if wd_str else ""
+    uid_tag = f"\n      <UserId>{uid_esc}</UserId>" if uid_esc else ""
+    principal_uid = f"\n      <UserId>{uid_esc}</UserId>" if uid_esc else ""
+    return (
+        '<?xml version="1.0" encoding="UTF-16"?>\r\n'
+        '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\r\n'
+        '  <RegistrationInfo>\r\n'
+        '    <Author>AntigravityFlow</Author>\r\n'
+        '    <Description>Starts AntigravityFlow background dictation engine at user logon.</Description>\r\n'
+        '  </RegistrationInfo>\r\n'
+        '  <Triggers>\r\n'
+        '    <LogonTrigger>\r\n'
+        '      <Enabled>true</Enabled>' + uid_tag + '\r\n'
+        '    </LogonTrigger>\r\n'
+        '  </Triggers>\r\n'
+        '  <Principals>\r\n'
+        '    <Principal id="Author">' + principal_uid + '\r\n'
+        '      <LogonType>InteractiveToken</LogonType>\r\n'
+        '      <RunLevel>LeastPrivilege</RunLevel>\r\n'
+        '    </Principal>\r\n'
+        '  </Principals>\r\n'
+        '  <Settings>\r\n'
+        '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n'
+        '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n'
+        '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n'
+        '    <AllowHardTerminate>false</AllowHardTerminate>\r\n'
+        '    <StartWhenAvailable>true</StartWhenAvailable>\r\n'
+        '    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\r\n'
+        '    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n'
+        '    <Enabled>true</Enabled>\r\n'
+        '    <Hidden>true</Hidden>\r\n'
+        '    <RunOnlyIfIdle>false</RunOnlyIfIdle>\r\n'
+        '    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n'
+        '    <Priority>6</Priority>\r\n'
+        '  </Settings>\r\n'
+        '  <Actions Context="Author">\r\n'
+        '    <Exec>\r\n'
+        f'      <Command>{cmd_esc}</Command>{args_tag}{wd_tag}\r\n'
+        '    </Exec>\r\n'
+        '  </Actions>\r\n'
+        '</Task>\r\n'
+    )
+
+
+def _sync_scheduled_startup_task(enable: bool, spec: dict = None) -> bool:
+    """Creates or removes zero-delay user logon Scheduled Task without requiring admin elevation."""
+    if os.name != "nt":
+        return False
+    creation_flags = 0x08000000
+    try:
+        if not enable:
+            subprocess.run(
+                ["schtasks.exe", "/Delete", "/TN", _STARTUP_TASK_NAME, "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creation_flags,
+                timeout=6,
+            )
+            return True
+        target_spec = spec or _resolve_autostart_launch_spec()
+        xml_text = build_startup_task_xml(target_spec)
+        fd, tmp_xml = tempfile.mkstemp(prefix="agf_task_", suffix=".xml")
+        os.close(fd)
+        try:
+            with open(tmp_xml, "wb") as f:
+                f.write(b"\xff\xfe" + xml_text.encode("utf-16-le"))
+            res = subprocess.run(
+                ["schtasks.exe", "/Create", "/TN", _STARTUP_TASK_NAME, "/XML", tmp_xml, "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=creation_flags,
+                timeout=8,
+            )
+            return res.returncode == 0
+        finally:
+            try:
+                if os.path.exists(tmp_xml):
+                    os.remove(tmp_xml)
+            except OSError:
+                pass
+    except Exception:
+        return False
+
+
+def register_windows_restart(args: str = "--autostart") -> bool:
+    """Registers the daemon with Windows Restart Manager for seamless OS update/recovery restarts."""
+    if os.name != "nt":
+        return False
+    try:
+        kernel32 = ctypes.windll.kernel32
+        fn = getattr(kernel32, "RegisterApplicationRestart", None)
+        if fn is None:
+            return False
+        fn.argtypes = [wintypes.LPCWSTR, wintypes.DWORD]
+        fn.restype = ctypes.c_long
+        return int(fn(str(args or "--autostart"), 0)) == 0
+    except Exception:
+        return False
+
+
+def set_windows_autostart(enable: bool, respect_task_manager: bool = False):
+    """Configures instant daemon-first logon via Task Scheduler LogonTrigger + HKCU Run registry key."""
     key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
     val_name = "AntigravityFlow"
     approved_path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
@@ -713,7 +1048,6 @@ def set_windows_autostart(enable: bool):
 
     _remove_startup_folder_shortcuts()
 
-    # Always purge legacy conflicting Run/StartupApproved keys to prevent duplicate launches
     for reg_subkey in (key_path, approved_path):
         try:
             k = winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_subkey, 0, winreg.KEY_SET_VALUE)
@@ -726,33 +1060,32 @@ def set_windows_autostart(enable: bool):
         except Exception:
             pass
 
-    # Resolve unified launch target: packaged AntigravityFlow.exe > dev Electron + ui/ > pythonw
-    installed_app_exe = _find_packaged_ui_exe() if getattr(sys, 'frozen', False) else None
-    electron_dev = os.path.join(UI_DIR, "node_modules", "electron", "dist", "electron.exe")
+    if respect_task_manager and enable and _is_task_manager_autostart_disabled():
+        _sync_scheduled_startup_task(False)
+        return False
 
-    if installed_app_exe:
-        cmd = f'"{installed_app_exe}" --hidden'
-    elif getattr(sys, 'frozen', False):
-        fallback_installed = _find_packaged_ui_exe()
-        cmd = f'"{fallback_installed}" --hidden' if fallback_installed else f'"{sys.executable}"'
-    elif os.path.exists(electron_dev) and os.path.isdir(UI_DIR):
-        cmd = f'"{electron_dev}" "{UI_DIR}" --hidden'
-    else:
-        fallback_installed = _find_packaged_ui_exe()
-        if fallback_installed:
-            cmd = f'"{fallback_installed}" --hidden'
-        else:
-            python_exe = sys.executable
-            pythonw_exe = os.path.join(os.path.dirname(python_exe), "pythonw.exe")
-            exec_bin = pythonw_exe if os.path.exists(pythonw_exe) else python_exe
-            script_path = os.path.abspath(__file__)
-            cmd = f'"{exec_bin}" "{script_path}"'
+    spec = _resolve_autostart_launch_spec()
+    cmd = spec["reg_cmd"]
 
     try:
         key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_SET_VALUE)
         if enable:
             winreg.SetValueEx(key, val_name, 0, winreg.REG_SZ, cmd)
-            # Clear any disabled marker in StartupApproved so Task Manager shows Enabled
+            if not respect_task_manager:
+                try:
+                    appr_key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, approved_path, 0, winreg.KEY_SET_VALUE)
+                    try:
+                        winreg.DeleteValue(appr_key, val_name)
+                    except FileNotFoundError:
+                        pass
+                    winreg.CloseKey(appr_key)
+                except Exception:
+                    pass
+        else:
+            try:
+                winreg.DeleteValue(key, val_name)
+            except FileNotFoundError:
+                pass
             try:
                 appr_key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, approved_path, 0, winreg.KEY_SET_VALUE)
                 try:
@@ -762,15 +1095,11 @@ def set_windows_autostart(enable: bool):
                 winreg.CloseKey(appr_key)
             except Exception:
                 pass
-        else:
-            try:
-                winreg.DeleteValue(key, val_name)
-            except FileNotFoundError:
-                pass
         winreg.CloseKey(key)
+        _sync_scheduled_startup_task(bool(enable), spec=spec)
         return True
     except Exception as e:
-        print(f"[Autostart] Error updating registry: {e}")
+        print(f"[Autostart] Error updating startup configuration: {e}")
         return False
 
 def play_sound(cue_type, enabled):
@@ -823,7 +1152,7 @@ def get_foreground_app():
 
 def paste_all_at_once(text: str, mode: str = "auto"):
     """Inserts formatted text via zero-clipboard SendInput Unicode (when eligible) or preserved clipboard Ctrl+V."""
-    system_context.paste_cleanly(text, mode=mode)
+    _ensure_symbol("system_context").paste_cleanly(text, mode=mode)
 
 _BRIDGE_TOKEN_LOCK = threading.Lock()
 _BRIDGE_TOKEN_CACHE = None
@@ -924,9 +1253,36 @@ def _post_ui_bridge(payload: dict, timeout: float = 0.35) -> bool:
     return False
 
 
+def _ensure_ui_and_replay_bridge(payload: dict):
+    """Launches Electron UI quietly on demand when an interactive hotkey fires before UI pre-warm."""
+    global _UI_LAST_LAUNCH_TS
+    action = str(payload.get("action") or "")
+    launch_args = ["--hidden", "--summon-assistant"] if action == "summon" else ["--hidden"]
+    if action == "show-dashboard":
+        launch_args = []
+    with _UI_LAUNCH_LOCK:
+        if not _is_ui_bridge_alive(timeout=0.25):
+            now_m = time.monotonic()
+            if (now_m - _UI_LAST_LAUNCH_TS) > 3.5:
+                _UI_LAST_LAUNCH_TS = now_m
+                _spawn_ui_process(launch_args)
+    deadline = time.monotonic() + 7.0
+    while time.monotonic() < deadline:
+        if _post_ui_bridge(payload, timeout=0.35):
+            return True
+        time.sleep(0.15)
+    return False
+
+
 def notify_assistant_bridge(action: str, text: str = "", state: str = "idle"):
-    """Notifies Electron Desktop Assistant window via authenticated local HTTP bridge."""
-    _post_ui_bridge({"action": action, "text": text, "state": state}, timeout=0.35)
+    """Notifies Electron Desktop Assistant window via authenticated local HTTP bridge, waking UI on demand if closed."""
+    payload = {"action": action, "text": text, "state": state}
+    if _post_ui_bridge(payload, timeout=0.35):
+        return
+    if action in ("summon", "query", "show", "toggle", "show-dashboard", "check-updates") or (
+        action == "voice-state" and state != "idle"
+    ):
+        _ensure_ui_and_replay_bridge(payload)
 
 def is_conversational_query(text: str) -> bool:
     """Detects whether spoken input is a conversational inquiry vs an active write/paste directive."""
@@ -1018,8 +1374,9 @@ def start_daemon_control_server(daemon_instance, port=48198):
                 self._send_json(200, {"success": True, "voices": voices})
                 return
             elif req_path == "/status":
+                llm_mod = _ensure_symbol("llm_refiner")
                 ag_info = get_antigravity_status()
-                local_auth = llm_refiner.get_antigravity_local_auth_state()
+                local_auth = llm_mod.get_antigravity_local_auth_state()
                 daemon_instance.reconcile_auth_state(local_auth)
                 ag_logged_out = bool(getattr(daemon_instance, "_auth_logged_out", False))
                 ag_email = (getattr(daemon_instance, "_auth_email", "") or local_auth.get("email") or "").strip()
@@ -1044,8 +1401,8 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     "antigravity_logged_out": ag_logged_out,
                     "antigravity_email": ag_email if ag_authenticated else "",
                     "antigravity_name": ag_name if ag_authenticated else "",
-                    "antigravity_download_url": ag_info.get("download_url", llm_refiner.ANTIGRAVITY_DOWNLOAD_URL),
-                    "antigravity_website_url": ag_info.get("website_url", llm_refiner.ANTIGRAVITY_WEBSITE_URL),
+                    "antigravity_download_url": ag_info.get("download_url", llm_mod.ANTIGRAVITY_DOWNLOAD_URL),
+                    "antigravity_website_url": ag_info.get("website_url", llm_mod.ANTIGRAVITY_WEBSITE_URL),
                 }
                 self._send_json(200, status_payload)
                 return
@@ -1164,7 +1521,7 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     if not os.path.exists(rec_path):
                         self._send_json(404, {"success": False, "error": "Recording audio file not found on disk."})
                         return
-                    wav_bytes = crypto_audio.load_decrypted_wav(rec_path)
+                    wav_bytes = _ensure_symbol("crypto_audio").load_decrypted_wav(rec_path)
                     self._send_json(200, {"success": True, "wav_base64": base64.b64encode(wav_bytes).decode("ascii")})
                     return
                 elif req_path == "/assistant/vault/cleanup":
@@ -1792,7 +2149,9 @@ class HotkeyManager:
             self.currently_pressed.clear()
 
     def handle_event(self, event):
-        if getattr(event, "extra_info", None) == getattr(system_context, "SYNTHETIC_KEY_EXTRA_INFO", None):
+        sys_ctx = globals().get("system_context")
+        synth_extra = getattr(sys_ctx, "SYNTHETIC_KEY_EXTRA_INFO", None)
+        if synth_extra is not None and getattr(event, "extra_info", None) == synth_extra:
             return
         name = event.name.lower() if event.name else ""
         sc = getattr(event, 'scan_code', None)
@@ -1810,7 +2169,7 @@ class HotkeyManager:
 
         with self._lock:
             # 0. Temporarily disable dictation trigger while recording new keys in settings or actively pasting
-            if self.is_paused or os.path.exists(KEY_RECORDING_LOCK) or getattr(system_context, "IS_PASTING", False):
+            if self.is_paused or os.path.exists(KEY_RECORDING_LOCK) or getattr(sys_ctx, "IS_PASTING", False):
                 if event.event_type == "up":
                     self.currently_pressed.discard(name)
                 return
@@ -2031,7 +2390,7 @@ class HotkeyManager:
 # 4. Core Dictation Engine: Real-Time gRPC-Web Audio Streaming
 # ---------------------------------------------------------------------------
 class DictationDaemon:
-    def __init__(self, pill_widget: FloatingPill = None, defer_connect: bool = False):
+    def __init__(self, pill_widget: "FloatingPill" = None, defer_connect: bool = False):
         self.cfg = db.load_config()
         self.enable_sound = self.cfg.get("enable_sound", True)
         self.auto_mute_media_on_dictate = self.cfg.get("auto_mute_media_on_dictate", True)
@@ -2071,7 +2430,7 @@ class DictationDaemon:
         self.stream_response = None
 
         self.session_pcm_bytes = bytearray()
-        self.dsp = AudioDSP()
+        self._dsp = None
         self.active_app_at_start = "Desktop"
         self.active_window_title = ""
 
@@ -2084,7 +2443,7 @@ class DictationDaemon:
         self.auto_paste = self.cfg.get("auto_paste", True)
         self.mic_device = (self.cfg.get("mic_device") or "").strip()
         self.enable_ai_polish = self.cfg.get("enable_ai_polish", False)
-        self.ai_model = self.cfg.get("ai_model", "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE")
+        self.ai_model = self.cfg.get("ai_model", "MODEL_PLACEHOLDER_M198")
         self.ai_preset_mode = self.cfg.get("ai_preset_mode", "flow")
         self.ai_system_prompt = self.cfg.get("ai_system_prompt", "")
         self.paste_last_hotkey = self.cfg.get("paste_last_hotkey", "alt+v")
@@ -2228,12 +2587,23 @@ class DictationDaemon:
             except Exception:
                 pass
 
+    @property
+    def dsp(self):
+        if self._dsp is None:
+            self._dsp = _ensure_symbol("AudioDSP")()
+        return self._dsp
+
+    @dsp.setter
+    def dsp(self, value):
+        self._dsp = value
+
     @staticmethod
-    def _compute_voice_bands(mono: np.ndarray, sample_rate: int, noise_floor: float = 0.0065):
+    def _compute_voice_bands(mono: "np.ndarray", sample_rate: int, noise_floor: float = 0.0065):
         """Computes noise-gated linear speech intensity (0..1) and 7 vocal FFT frequency bands."""
+        np_mod = _ensure_symbol("np")
         if mono is None or len(mono) == 0:
             return 0.0, [0.0] * 7
-        rms = float(np.sqrt(np.mean(np.square(mono))))
+        rms = float(np_mod.sqrt(np_mod.mean(np_mod.square(mono))))
         gate = max(0.001, min(0.04, float(noise_floor or 0.0065)))
         if rms <= gate:
             return 0.0, [0.0] * 7
@@ -2248,9 +2618,9 @@ class DictationDaemon:
         if n < 32 or sample_rate <= 0:
             return level, [level] * 7
 
-        windowed = (mono - float(np.mean(mono))) * np.hanning(n).astype(np.float32)
-        spec = np.abs(np.fft.rfft(windowed))
-        freqs = np.fft.rfftfreq(n, d=1.0 / float(sample_rate))
+        windowed = (mono - float(np_mod.mean(mono))) * np_mod.hanning(n).astype(np_mod.float32)
+        spec = np_mod.abs(np_mod.fft.rfft(windowed))
+        freqs = np_mod.fft.rfftfreq(n, d=1.0 / float(sample_rate))
         band_edges = (
             (85.0, 210.0),
             (210.0, 400.0),
@@ -2264,8 +2634,8 @@ class DictationDaemon:
         norm_denom = max(1.0, float(n) * 0.12)
         for lo, hi in band_edges:
             mask = (freqs >= lo) & (freqs < hi)
-            if np.any(mask):
-                mag = float(np.sqrt(np.mean(np.square(spec[mask])))) / norm_denom
+            if np_mod.any(mask):
+                mag = float(np_mod.sqrt(np_mod.mean(np_mod.square(spec[mask])))) / norm_denom
             else:
                 mag = adj_rms
             raw_vals.append(min(1.0, (mag ** 0.65) * 1.15))
@@ -2333,8 +2703,9 @@ class DictationDaemon:
                     mic_candidates = []
                     if cached_spec and cached_spec.get("device") == target_dev:
                         mic_candidates.append((cached_spec["sr"], cached_spec["ch"]))
+                    sd_mod = _ensure_symbol("sd")
                     try:
-                        dev_info = sd.query_devices(device=target_dev) if target_dev is not None else sd.query_devices(kind="input")
+                        dev_info = sd_mod.query_devices(device=target_dev) if target_dev is not None else sd_mod.query_devices(kind="input")
                         if isinstance(dev_info, dict):
                             dev_name = str(dev_info.get("name") or "").strip()
                             def_sr = int(round(float(dev_info.get("default_samplerate") or 0)))
@@ -2351,8 +2722,9 @@ class DictationDaemon:
                         continue
                     seen_cfg.add((target_dev, sr, ch))
                     try:
+                        sd_mod = _ensure_symbol("sd")
                         blk = max(320, int(round(sr * 0.04)))
-                        stream = sd.InputStream(
+                        stream = sd_mod.InputStream(
                             samplerate=sr,
                             channels=ch,
                             device=target_dev,
@@ -2394,6 +2766,8 @@ class DictationDaemon:
         """Temporarily opens the active microphone to stream real-time level meters for Settings calibration."""
         if self.is_recording:
             return {"success": False, "ok": False, "error": "Recording already active"}
+        ensure_heavy_modules(["sd", "np"])
+        np_mod = _ensure_symbol("np")
         self.stop_mic_test()
 
         def _test_cb(indata, frames, time_info, status):
@@ -2405,7 +2779,7 @@ class DictationDaemon:
                 mono = indata[:, 0]
             else:
                 mono = indata
-            rms_raw = float(np.sqrt(np.mean(np.square(mono)))) if len(mono) > 0 else 0.0
+            rms_raw = float(np_mod.sqrt(np_mod.mean(np_mod.square(mono)))) if len(mono) > 0 else 0.0
             level, bands = self._compute_voice_bands(mono, self._mic_test_rate, noise_floor=self.mic_noise_floor)
             now_m = time.monotonic()
             if (now_m - self._last_mic_test_emit) >= 0.045:
@@ -2493,7 +2867,7 @@ class DictationDaemon:
         with self.session_lock:
             if self.is_recording:
                 self.cancel_session()
-        if system_context.undo_last_paste():
+        if _ensure_symbol("system_context").undo_last_paste():
             play_sound("done", self.enable_sound)
             if self.pill:
                 self.pill.show_toast("Undid Paste", variant="success", duration_ms=1200)
@@ -2526,15 +2900,17 @@ class DictationDaemon:
                     conn.close()
                 except Exception:
                     pass
+        llm_mod = globals().get("llm_refiner")
         try:
-            if hasattr(llm_refiner, "reset_tls_connections"):
-                llm_refiner.reset_tls_connections(old_port)
+            if llm_mod and hasattr(llm_mod, "reset_tls_connections"):
+                llm_mod.reset_tls_connections(old_port)
         except Exception:
             pass
 
     def reconcile_auth_state(self, local_auth: dict = None):
         """Detects Antigravity logouts or account switches and clears stale caches immediately."""
-        local_auth = local_auth if local_auth is not None else llm_refiner.get_antigravity_local_auth_state()
+        llm_mod = _ensure_symbol("llm_refiner")
+        local_auth = local_auth if local_auth is not None else llm_mod.get_antigravity_local_auth_state()
         local_fp = local_auth.get("fingerprint") or ""
         local_email = (local_auth.get("email") or "").strip()
         local_name = (local_auth.get("name") or "").strip()
@@ -2590,7 +2966,8 @@ class DictationDaemon:
 
     def is_server_alive(self):
         """Checks if current connection matches current Antigravity account/auth and prefers live Hub."""
-        local_auth = llm_refiner.get_antigravity_local_auth_state()
+        llm_mod = _ensure_symbol("llm_refiner")
+        local_auth = llm_mod.get_antigravity_local_auth_state()
         if not self.reconcile_auth_state(local_auth):
             return False
         if not self.port or not self.csrf_token:
@@ -2617,11 +2994,12 @@ class DictationDaemon:
 
     def ensure_connected(self, auto_start=True):
         """Ensures active authenticated connection to language_server.exe for the current Antigravity user."""
+        llm_mod = _ensure_symbol("llm_refiner")
         if self.is_server_alive() and self._auth_authenticated:
             self._last_alive_check_ts = time.monotonic()
             return True
 
-        local_auth = llm_refiner.get_antigravity_local_auth_state()
+        local_auth = llm_mod.get_antigravity_local_auth_state()
         if not self.reconcile_auth_state(local_auth):
             return False
 
@@ -2686,13 +3064,15 @@ class DictationDaemon:
 
     def _get_vscdb_watch_sig(self):
         appdata = os.environ.get("APPDATA", "")
-        return llm_refiner._vscdb_stat_sig([
+        return _ensure_symbol("llm_refiner")._vscdb_stat_sig([
             os.path.join(appdata, "Antigravity", "User", "globalStorage", "state.vscdb"),
             os.path.join(appdata, "Antigravity IDE", "User", "globalStorage", "state.vscdb"),
         ])
 
     def _connection_watcher(self):
         """Event-triggered background watcher (~300ms stat check) for instant IDE launch/login/logout detection."""
+        _HEAVY_PRELOAD_DONE.wait(timeout=3.5)
+        llm_mod = _ensure_symbol("llm_refiner")
         last_rpc_check_ts = 0.0
         while not self._shutting_down:
             time.sleep(0.30)
@@ -2700,7 +3080,7 @@ class DictationDaemon:
                 continue
             try:
                 cur_vscdb_sig = self._get_vscdb_watch_sig()
-                cur_hub_sig = llm_refiner._get_hub_daemon_stat_sig()
+                cur_hub_sig = llm_mod._get_hub_daemon_stat_sig()
                 auth_changed = (cur_vscdb_sig != self._last_vscdb_stat_sig)
                 hub_changed = (cur_hub_sig != self._last_hub_stat_sig)
                 self._last_vscdb_stat_sig = cur_vscdb_sig
@@ -2720,10 +3100,11 @@ class DictationDaemon:
                 pass
 
     def _cascade_poller(self):
-        while True:
+        _HEAVY_PRELOAD_DONE.wait(timeout=4.5)
+        while not self._shutting_down:
             if not self.is_recording and self.enable_context_cascade and self.port and self.csrf_token:
                 try:
-                    cid = get_active_cascade_id(self.port, self.csrf_token)
+                    cid = _ensure_symbol("get_active_cascade_id")(self.port, self.csrf_token)
                     if cid:
                         self.cached_cascade_id = cid
                 except Exception:
@@ -2747,6 +3128,7 @@ class DictationDaemon:
 
     def start_session(self, mode="toggle", session_type="dictate"):
         self.stop_mic_test()
+        ensure_heavy_modules()
         with self.session_lock:
             if self.is_recording:
                 return
@@ -3196,9 +3578,10 @@ class DictationDaemon:
                         pass
                     self.input_stream = None
 
-                if audio_focus is not None:
+                af_mod = _ensure_symbol("audio_focus")
+                if af_mod is not None:
                     try:
-                        audio_focus.get_controller().restore()
+                        af_mod.get_controller().restore()
                     except Exception as e:
                         print(f"[Daemon] Audio focus restore error: {e}")
 
@@ -3388,9 +3771,10 @@ class DictationDaemon:
                     except Exception:
                         pass
                     self.input_stream = None
-                if audio_focus is not None:
+                af_mod = globals().get("audio_focus")
+                if af_mod is not None:
                     try:
-                        audio_focus.get_controller().restore()
+                        af_mod.get_controller().restore()
                     except Exception:
                         pass
                 if self.pill:
@@ -3427,9 +3811,10 @@ class DictationDaemon:
                 except Exception:
                     pass
                 self.input_stream = None
-            if audio_focus is not None:
+            af_mod = globals().get("audio_focus")
+            if af_mod is not None:
                 try:
-                    audio_focus.get_controller().restore()
+                    af_mod.get_controller().restore()
                 except Exception:
                     pass
 
@@ -3438,9 +3823,10 @@ class DictationDaemon:
             except Exception:
                 pass
 
-            if self.session_id and self.port and self.csrf_token:
+            llm_mod = globals().get("llm_refiner")
+            if self.session_id and self.port and self.csrf_token and llm_mod:
                 try:
-                    llm_refiner._post_grpc_json(
+                    llm_mod._post_grpc_json(
                         self.port,
                         self.csrf_token,
                         "EndAudioSession",
@@ -3455,7 +3841,7 @@ class DictationDaemon:
             self.dsp.reset()
             self.update_tray_tooltip(f"AntigravityFlow: Idle ({self.toggle_hotkey.upper()} / {self.ptt_hotkey.upper()})")
 
-    def shutdown(self, initiated_by_electron: bool = False):
+    def shutdown(self, initiated_by_electron: bool = False, fast_system_shutdown: bool = False):
         """Clean shutdown of daemon services, tray icon, floating pill, and child processes."""
         with self._shutdown_lock:
             if self._shutting_down:
@@ -3477,9 +3863,10 @@ class DictationDaemon:
                     self.input_stream = None
             except Exception:
                 pass
-            if audio_focus is not None:
+            af_mod = globals().get("audio_focus")
+            if af_mod is not None:
                 try:
-                    audio_focus.get_controller().restore(wait_smtc=True)
+                    af_mod.get_controller().restore(wait_smtc=(not fast_system_shutdown))
                 except Exception:
                     pass
             try:
@@ -3491,12 +3878,14 @@ class DictationDaemon:
                     self.tray_icon.stop()
             except Exception:
                 pass
-            try:
-                llm_refiner.terminate_spawned_language_server()
-            except Exception:
-                pass
+            llm_mod = globals().get("llm_refiner")
+            if llm_mod:
+                try:
+                    llm_mod.terminate_spawned_language_server()
+                except Exception:
+                    pass
 
-            if not initiated_by_electron:
+            if not initiated_by_electron and not fast_system_shutdown:
                 # Ask Electron UI on authenticated bridge 48199 to quit gracefully first
                 try:
                     if _post_ui_bridge({"action": "quit"}, timeout=0.6):
@@ -3512,28 +3901,29 @@ class DictationDaemon:
                 except Exception:
                     pass
 
-            try:
-                current_pid = os.getpid()
-                parent_pid = os.getppid()
-                for p in psutil.process_iter(['pid', 'name', 'cmdline']):
-                    try:
-                        if p.pid == current_pid:
-                            continue
-                        pname = (p.info.get('name') or '').lower()
-                        pcmd = ' '.join(p.info.get('cmdline') or []).lower()
-                        # Never kill our own PyInstaller parent bootloader so it can clean up _MEI temp dir and exit 0
-                        if p.pid == parent_pid and 'antigravityflowdaemon' in pname:
-                            continue
-                        if not initiated_by_electron and pname == 'antigravityflow.exe':
-                            p.kill()
-                        elif not initiated_by_electron and 'electron.exe' in pname and 'antigravityflow' in pcmd:
-                            p.kill()
-                        elif pname == 'antigravityflowdaemon.exe':
-                            p.kill()
-                    except Exception:
-                        pass
-            except Exception:
-                pass
+            if not fast_system_shutdown:
+                try:
+                    current_pid = os.getpid()
+                    parent_pid = os.getppid()
+                    for p in psutil.process_iter(['pid', 'name', 'cmdline']):
+                        try:
+                            if p.pid == current_pid:
+                                continue
+                            pname = (p.info.get('name') or '').lower()
+                            pcmd = ' '.join(p.info.get('cmdline') or []).lower()
+                            # Never kill our own PyInstaller parent bootloader so it can clean up _MEI temp dir and exit 0
+                            if p.pid == parent_pid and 'antigravityflowdaemon' in pname:
+                                continue
+                            if not initiated_by_electron and pname == 'antigravityflow.exe':
+                                p.kill()
+                            elif not initiated_by_electron and 'electron.exe' in pname and 'antigravityflow' in pcmd:
+                                p.kill()
+                            elif pname == 'antigravityflowdaemon.exe':
+                                p.kill()
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
 
             # Tear down Tkinter pill ONLY after all child/UI cleanups are done so mainloop() never aborts shutdown mid-flight
             try:
@@ -3542,10 +3932,11 @@ class DictationDaemon:
                     time.sleep(0.05)
             except Exception:
                 pass
-            try:
-                llm_refiner.reset_tls_connections()
-            except Exception:
-                pass
+            if llm_mod:
+                try:
+                    llm_mod.reset_tls_connections()
+                except Exception:
+                    pass
             try:
                 db.checkpoint_and_close_db()
             except Exception:
@@ -3555,7 +3946,7 @@ class DictationDaemon:
 
         os._exit(0)
 
-    def reload_config(self, connect_async: bool = False):
+    def reload_config(self, connect_async: bool = False, sync_autostart: bool = True):
         with self._reload_lock:
             self.cfg = db.load_config()
             try:
@@ -3568,11 +3959,13 @@ class DictationDaemon:
             self.dictation_mode = self.cfg.get("dictation_mode", "both")
             self.enable_sound = self.cfg.get("enable_sound", True)
             self.auto_mute_media_on_dictate = self.cfg.get("auto_mute_media_on_dictate", True)
-            if not self.auto_mute_media_on_dictate and audio_focus is not None:
-                try:
-                    audio_focus.get_controller().restore()
-                except Exception:
-                    pass
+            if not self.auto_mute_media_on_dictate:
+                af_mod = globals().get("audio_focus")
+                if af_mod is not None:
+                    try:
+                        af_mod.get_controller().restore()
+                    except Exception:
+                        pass
             self.enable_context_cascade = self.cfg.get("enable_context_cascade", True)
             self.auto_paste = self.cfg.get("auto_paste", True)
             self.mic_device = (self.cfg.get("mic_device") or "").strip()
@@ -3584,8 +3977,8 @@ class DictationDaemon:
                 self.mic_noise_floor = 0.0065
             self.stop_trailing_ms = max(100, min(1000, int(self.cfg.get("stop_trailing_ms") or 250)))
             self.enable_ai_polish = self.cfg.get("enable_ai_polish", False)
-            self.ai_model = self.cfg.get("ai_model", "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE")
-            self.ai_assistant_model = self.cfg.get("ai_assistant_model", "MODEL_GOOGLE_GEMINI_2_5_FLASH")
+            self.ai_model = self.cfg.get("ai_model", "MODEL_PLACEHOLDER_M198")
+            self.ai_assistant_model = self.cfg.get("ai_assistant_model", "MODEL_PLACEHOLDER_M198")
             self.ai_preset_mode = self.cfg.get("ai_preset_mode", "flow")
             self.ai_system_prompt = self.cfg.get("ai_system_prompt", "")
             self.start_on_login = self.cfg.get("start_on_login", True)
@@ -3601,8 +3994,8 @@ class DictationDaemon:
             self.ctx_history_limit = int(self.cfg.get("ctx_history_limit") or 5)
 
             # Sync Windows Startup unless Electron parent owns unified registry sync on this launch
-            if os.environ.get("ANTIGRAVITYFLOW_LAUNCHED_BY_UI") != "1":
-                set_windows_autostart(self.start_on_login)
+            if sync_autostart and os.environ.get("ANTIGRAVITYFLOW_LAUNCHED_BY_UI") != "1":
+                set_windows_autostart(self.start_on_login, respect_task_manager=True)
 
             if connect_async:
                 threading.Thread(target=lambda: self.ensure_connected(auto_start=True), daemon=True).start()
@@ -3700,8 +4093,10 @@ class DictationDaemon:
 # 5. Tray Icon & Application Loop
 # ---------------------------------------------------------------------------
 def create_tray_image():
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
+    img_cls = _ensure_symbol("Image")
+    draw_cls = _ensure_symbol("ImageDraw")
+    img = img_cls.new("RGBA", (64, 64), (0, 0, 0, 0))
+    draw = draw_cls.Draw(img)
     draw.ellipse((4, 4, 60, 60), fill=(20, 22, 28, 255))
     # Elegant gold emblem
     draw.rounded_rectangle((24, 14, 40, 36), radius=8, fill=(217, 163, 62, 255))
@@ -3728,41 +4123,45 @@ def _build_ui_spawn_env() -> dict:
     return env
 
 
-def prewarm_ui():
-    """Launches UI pre-warmed in background (--hidden) if daemon started standalone."""
-    if os.environ.get("ANTIGRAVITYFLOW_LAUNCHED_BY_UI") == "1":
-        return
-    if _is_ui_bridge_alive():
-        return
+def _spawn_ui_process(cli_args=None) -> bool:
+    """Unified launcher for packaged or development Electron UI with CREATE_NO_WINDOW."""
+    extra = list(cli_args or [])
+    cflags = 0x08000000 if os.name == "nt" else 0
     try:
         spawn_env = _build_ui_spawn_env()
         app_exe = _find_packaged_ui_exe()
         if getattr(sys, "frozen", False) and app_exe:
-            subprocess.Popen([app_exe, "--hidden"], cwd=os.path.dirname(app_exe), env=spawn_env)
-            return
+            subprocess.Popen([app_exe, *extra], cwd=os.path.dirname(app_exe), env=spawn_env, creationflags=cflags)
+            return True
         if os.path.exists(ELECTRON_EXE) and os.path.isdir(UI_DIR):
-            subprocess.Popen([ELECTRON_EXE, UI_DIR, "--hidden"], cwd=UI_DIR, env=spawn_env)
-            return
+            subprocess.Popen([ELECTRON_EXE, UI_DIR, *extra], cwd=UI_DIR, env=spawn_env, creationflags=cflags)
+            return True
         if app_exe:
-            subprocess.Popen([app_exe, "--hidden"], cwd=os.path.dirname(app_exe), env=spawn_env)
+            subprocess.Popen([app_exe, *extra], cwd=os.path.dirname(app_exe), env=spawn_env, creationflags=cflags)
+            return True
     except Exception as e:
-        print(f"[Daemon] prewarm_ui notice: {e}")
+        print(f"[Daemon] UI spawn notice: {e}")
+    return False
+
+
+def prewarm_ui(delay_sec: float = 0.0, keep_in_memory: bool = True):
+    """Defers Chromium UI pre-warming after logon settle (skips idle Chromium RAM in Low-RAM mode)."""
+    if os.environ.get("ANTIGRAVITYFLOW_LAUNCHED_BY_UI") == "1":
+        return
+    if not keep_in_memory:
+        return
+    if delay_sec and delay_sec > 0:
+        time.sleep(delay_sec)
+    if _is_ui_bridge_alive():
+        return
+    _spawn_ui_process(["--hidden"])
+
 
 def open_ui():
     """Triggers instant reveal of pre-warmed dashboard window or launches UI cleanly."""
     if _post_ui_bridge({"action": "show-dashboard"}, timeout=0.35):
         return
-
-    spawn_env = _build_ui_spawn_env()
-    app_exe = _find_packaged_ui_exe()
-    if getattr(sys, "frozen", False) and app_exe:
-        subprocess.Popen([app_exe], cwd=os.path.dirname(app_exe), env=spawn_env)
-        return
-    if os.path.exists(ELECTRON_EXE) and os.path.isdir(UI_DIR):
-        subprocess.Popen([ELECTRON_EXE, UI_DIR], cwd=UI_DIR, env=spawn_env)
-        return
-    if app_exe:
-        subprocess.Popen([app_exe], cwd=os.path.dirname(app_exe), env=spawn_env)
+    _spawn_ui_process([])
 
 def check_existing_instance():
     """Checks if an existing AntigravityFlow daemon is already running and serving on port 48198."""
@@ -3797,40 +4196,14 @@ def main():
             print("[+] AntigravityFlow daemon is already running on port 48198. Exiting cleanly.")
             sys.exit(0)
 
-        # Initialize daemon & control server FIRST so UI health checks connect immediately at logon
+        register_windows_restart("--autostart")
+
+        # Initialize daemon, HTTP control server, global hotkeys, and tray FIRST (<1.5s logon readiness)
         daemon = DictationDaemon(pill_widget=None, defer_connect=True)
         start_daemon_control_server(daemon, port=48198)
-        daemon.reload_config(connect_async=True)
+        daemon.reload_config(connect_async=False, sync_autostart=False)
 
-        # Pre-warm AntigravityFlow dashboard in background only if not already launched by Electron
-        threading.Thread(target=prewarm_ui, daemon=True).start()
-
-        # Initialize Tkinter floating pill with early-logon resilience
-        pill = None
-        for attempt in range(3):
-            try:
-                pill = FloatingPill(is_recording_fn=lambda: daemon.is_recording)
-                pill.apply_config(daemon.cfg)
-                if str(daemon.cfg.get("pill_visibility") or "active_only").lower() != "always":
-                    pill.hide()
-                break
-            except Exception as pill_err:
-                print(f"[Daemon] FloatingPill init retry ({attempt + 1}/3): {pill_err}")
-                pill = None
-                time.sleep(0.75)
-
-        daemon.pill = pill
-        if pill:
-            # Wire pill actions cleanly through ordered FIFO lifecycle queue so UI never blocks
-            pill.on_cancel = lambda: daemon.enqueue_session_action("cancel", None, None)
-            pill.on_confirm = lambda: daemon.enqueue_session_action("stop", None, None)
-            pill.on_idle_click = lambda: (
-                daemon.enqueue_session_action("start", "toggle", "dictate")
-                if not daemon.is_recording else daemon.enqueue_session_action("stop", None, None)
-            )
-            pill.apply_config(daemon.cfg)
-
-        # Hook dual-mode keyboard listener
+        # Hook dual-mode keyboard listener immediately before heavy numpy/Tkinter initialization
         try:
             keyboard.hook(daemon.hotkey_mgr.handle_event)
         except Exception as kb_err:
@@ -3850,48 +4223,104 @@ def main():
         def on_quit(icon, item):
             threading.Thread(target=daemon.shutdown, daemon=True).start()
 
-        def _build_tray_menu():
-            return pystray.Menu(
-                pystray.MenuItem("AntigravityFlow", lambda: None, enabled=False),
-                pystray.MenuItem(f"Dictate: Hold {daemon.ptt_hotkey.upper()} / Tap {daemon.toggle_hotkey.upper()}", lambda: None, enabled=False),
-                pystray.MenuItem(f"AI Assistant: Hold {daemon.ai_ptt_hotkey.upper()} / Tap {daemon.ai_toggle_hotkey.upper()}", lambda: None, enabled=False),
-                pystray.MenuItem(f"Quick Paste: Tap {daemon.paste_last_hotkey.upper()}", lambda: None, enabled=False),
-                pystray.MenuItem(f"Undo Last Paste ({daemon.undo_paste_hotkey.upper()})", lambda i, it: threading.Thread(target=daemon.trigger_undo_last_paste, daemon=True).start()),
-                pystray.Menu.SEPARATOR,
-                pystray.MenuItem("Open Dashboard", on_open_ui, default=True),
-                pystray.MenuItem("Check for Updates", on_check_updates),
-                pystray.MenuItem("Reload Configuration", on_reload),
-                pystray.Menu.SEPARATOR,
-                pystray.MenuItem("Exit AntigravityFlow", on_quit)
+        def _build_tray_menu(pystray_mod):
+            return pystray_mod.Menu(
+                pystray_mod.MenuItem("AntigravityFlow", lambda: None, enabled=False),
+                pystray_mod.MenuItem(f"Dictate: Hold {daemon.ptt_hotkey.upper()} / Tap {daemon.toggle_hotkey.upper()}", lambda: None, enabled=False),
+                pystray_mod.MenuItem(f"AI Assistant: Hold {daemon.ai_ptt_hotkey.upper()} / Tap {daemon.ai_toggle_hotkey.upper()}", lambda: None, enabled=False),
+                pystray_mod.MenuItem(f"Quick Paste: Tap {daemon.paste_last_hotkey.upper()}", lambda: None, enabled=False),
+                pystray_mod.MenuItem(f"Undo Last Paste ({daemon.undo_paste_hotkey.upper()})", lambda i, it: threading.Thread(target=daemon.trigger_undo_last_paste, daemon=True).start()),
+                pystray_mod.Menu.SEPARATOR,
+                pystray_mod.MenuItem("Open Dashboard", on_open_ui, default=True),
+                pystray_mod.MenuItem("Check for Updates", on_check_updates),
+                pystray_mod.MenuItem("Reload Configuration", on_reload),
+                pystray_mod.Menu.SEPARATOR,
+                pystray_mod.MenuItem("Exit AntigravityFlow", on_quit)
             )
 
         def _start_tray_with_retry():
+            pystray_mod = _ensure_symbol("pystray")
             img = create_tray_image()
+            # Wait briefly in small 0.25s steps if Explorer taskbar isn't ready yet during early logon
+            if os.name == "nt":
+                try:
+                    for _ in range(20):
+                        if getattr(daemon, "_shutting_down", False):
+                            return
+                        if ctypes.windll.user32.FindWindowW("Shell_TrayWnd", None):
+                            break
+                        time.sleep(0.25)
+                except Exception:
+                    pass
             for idx in range(4):
                 if getattr(daemon, "_shutting_down", False):
                     return
                 try:
-                    # Wait briefly if Windows Explorer taskbar shell isn't ready yet during cold logon
-                    if os.name == "nt" and idx == 0:
-                        try:
-                            if not ctypes.windll.user32.FindWindowW("Shell_TrayWnd", None):
-                                time.sleep(2.0)
-                        except Exception:
-                            pass
-                    icon = pystray.Icon(
+                    icon = pystray_mod.Icon(
                         "AntigravityFlow",
                         img,
                         f"AntigravityFlow (Dictate: {daemon.ptt_hotkey.upper()}, AI: {daemon.ai_ptt_hotkey.upper()})",
-                        _build_tray_menu()
+                        _build_tray_menu(pystray_mod)
                     )
                     icon.run_detached()
                     daemon.tray_icon = icon
                     return
                 except Exception as tray_err:
                     print(f"[Daemon] Tray icon retry ({idx + 1}/4): {tray_err}")
-                    time.sleep(2.5)
+                    time.sleep(1.5)
 
         threading.Thread(target=_start_tray_with_retry, daemon=True, name="TrayStartup").start()
+
+        def _preload_and_connect():
+            ensure_heavy_modules()
+            if getattr(daemon, "_shutting_down", False):
+                return
+            try:
+                _ = daemon.dsp
+            except Exception:
+                pass
+            if os.environ.get("ANTIGRAVITYFLOW_LAUNCHED_BY_UI") != "1":
+                try:
+                    set_windows_autostart(daemon.start_on_login, respect_task_manager=True)
+                except Exception:
+                    pass
+            try:
+                daemon.ensure_connected(auto_start=True)
+            except Exception:
+                pass
+            keep_ui = bool(daemon.cfg.get("keep_dashboard_in_memory", True))
+            prewarm_ui(delay_sec=(4.5 if _IS_AUTOSTART else 0.4), keep_in_memory=keep_ui)
+
+        threading.Thread(target=_preload_and_connect, daemon=True, name="PreloadEngine").start()
+
+        # Initialize Tkinter floating pill cleanly with WM_QUERYENDSESSION support AFTER hotkeys & tray are active
+        pill = None
+        pill_cls = _ensure_symbol("FloatingPill")
+        for attempt in range(3):
+            try:
+                pill = pill_cls(
+                    is_recording_fn=lambda: daemon.is_recording,
+                    on_system_shutdown=lambda: daemon.shutdown(initiated_by_electron=False, fast_system_shutdown=True),
+                )
+                pill.apply_config(daemon.cfg)
+                if str(daemon.cfg.get("pill_visibility") or "active_only").lower() != "always":
+                    pill.hide()
+                break
+            except Exception as pill_err:
+                print(f"[Daemon] FloatingPill init retry ({attempt + 1}/3): {pill_err}")
+                pill = None
+                time.sleep(0.5)
+
+        daemon.pill = pill
+        if pill:
+            # Wire pill actions cleanly through ordered FIFO lifecycle queue so UI never blocks
+            pill.on_cancel = lambda: daemon.enqueue_session_action("cancel", None, None)
+            pill.on_confirm = lambda: daemon.enqueue_session_action("stop", None, None)
+            pill.on_idle_click = lambda: (
+                daemon.enqueue_session_action("start", "toggle", "dictate")
+                if not daemon.is_recording else daemon.enqueue_session_action("stop", None, None)
+            )
+            pill.apply_config(daemon.cfg)
 
         print(f"\n[+] AntigravityFlow Dual-Lane Engine Active")
         print(f"[>] Dictation: Hold [{daemon.ptt_hotkey.upper()}] to speak & paste, Tap [{daemon.toggle_hotkey.upper()}] for hands-free.")
@@ -3945,7 +4374,7 @@ if __name__ == "__main__":
                 if not os.path.exists(rec_path):
                     safe_write_json({"success": False, "error": "Recording audio file not found on disk."})
                     sys.exit(1)
-                wav_bytes = crypto_audio.load_decrypted_wav(rec_path)
+                wav_bytes = _ensure_symbol("crypto_audio").load_decrypted_wav(rec_path)
                 safe_write_json({"success": True, "wav_base64": base64.b64encode(wav_bytes).decode("ascii")})
                 sys.exit(0)
             elif cmd == "vault-cleanup":
@@ -3979,6 +4408,13 @@ if __name__ == "__main__":
                     "devices": enumerate_audio_input_devices(refresh=do_refresh),
                     "permission": get_microphone_permission_status(),
                 })
+                sys.exit(0)
+            elif cmd == "autostart-sync":
+                cfg = db.load_config()
+                want_enable = cfg.get("start_on_login", True) is not False
+                force_clear = "--force" in sys.argv[2:]
+                ok = set_windows_autostart(want_enable, respect_task_manager=(not force_clear))
+                safe_write_json({"success": True, "enabled": want_enable, "applied": bool(ok)})
                 sys.exit(0)
             elif cmd in ("macro-get", "macros-get"):
                 safe_write_json({"success": True, "data": db.get_macros()})

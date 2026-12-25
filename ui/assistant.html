@@ -901,16 +901,16 @@
             <input id="policy-secret-redaction" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer shrink-0" checked>
           </label>
 
-          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+          <div class="flex items-center justify-between gap-2 p-2 rounded-xl border" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
             <div class="min-w-0">
               <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
                 <span data-icon="monitor" data-icon-class="w-3 h-3 text-cyan-400"></span>
-                <span class="truncate">Native 1080p Snapshots</span>
+                <span class="truncate">Screenshot Quality</span>
               </div>
-              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Sharp 1:1 text for dense UI/code</div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">720p default saves tokens</div>
             </div>
-            <input id="policy-native-res" type="checkbox" class="w-3.5 h-3.5 accent-cyan-500 rounded cursor-pointer shrink-0" checked>
-          </label>
+            <select id="policy-screen-res" class="border rounded-lg px-2 py-1 text-[10px] font-mono focus:outline-none cursor-pointer shrink-0" style="background: var(--input-bg); border-color: var(--input-border); color: var(--text-main);"></select>
+          </div>
         </div>
 
         <div class="flex items-center justify-between gap-2 pt-1 flex-wrap">
@@ -2848,7 +2848,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       autoGrowWindow();
     }
 
-    // Screenshot Capture (Native 1080p Screen Capture)
+    // Screenshot Capture (Monitor-aware resolution scaling, 720p default)
     async function takeScreenshot() {
       if (window.api && window.api.captureScreenshot) {
         try {
@@ -3891,8 +3891,51 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const policyTtsEnabled = document.getElementById('policy-tts-enabled');
     const policyTtsAutoSpeak = document.getElementById('policy-tts-autospeak');
     const policySecretRedaction = document.getElementById('policy-secret-redaction');
-    const policyNativeRes = document.getElementById('policy-native-res');
+    const policyScreenRes = document.getElementById('policy-screen-res');
     const policyThemeSelect = document.getElementById('policy-theme');
+    let assistantDisplayMeta = {
+      width: Math.round((window.screen?.width || 1920) * (window.devicePixelRatio || 1)),
+      height: Math.round((window.screen?.height || 1080) * (window.devicePixelRatio || 1)),
+    };
+
+    function populateAssistantScreenResOptions(savedVal = '720p', disp = assistantDisplayMeta) {
+      if (!policyScreenRes) return;
+      const physW = Math.max(640, Number(disp?.width) || 1920);
+      const physH = Math.max(480, Number(disp?.height) || 1080);
+      const isSmallScreen = physW <= 1366 && physH <= 800;
+      const is1080Monitor = physW >= 1800 && physW <= 2100 && physH <= 1250;
+      const is1440Monitor = physW >= 2400 && physW <= 2800 && physH <= 1650;
+      const is4kMonitor = physW >= 3400 && physH >= 1900;
+      const matchesStandard = isSmallScreen || is1080Monitor || is1440Monitor || is4kMonitor;
+
+      const options = [
+        { value: '720p', label: isSmallScreen ? `720p / Native (${physW}×${physH})` : '720p HD (Default)' },
+      ];
+      if (physW >= 1600 || physH >= 960) {
+        options.push({ value: '1080p', label: is1080Monitor ? '1080p (Monitor Native)' : '1080p Full HD' });
+      }
+      if (physW >= 2300 || physH >= 1300) {
+        options.push({ value: '1440p', label: is1440Monitor ? '1440p (Monitor Native)' : '1440p QHD' });
+      }
+      if (physW >= 3400 || physH >= 1900) {
+        options.push({ value: '4k', label: is4kMonitor ? '4K UHD (Monitor Native)' : '4K UHD' });
+      }
+      const normSaved = String(savedVal || '720p').trim().toLowerCase() || '720p';
+      if ((physW > 1366 && !matchesStandard) || normSaved === 'native') {
+        options.push({ value: 'native', label: `Native (${physW}×${physH})` });
+      }
+      if (!options.some(o => o.value === normSaved)) {
+        options.push({ value: normSaved, label: `${normSaved.toUpperCase()} (Auto-fit)` });
+      }
+      policyScreenRes.innerHTML = '';
+      options.forEach((o) => {
+        const opt = document.createElement('option');
+        opt.value = o.value;
+        opt.textContent = o.label;
+        policyScreenRes.appendChild(opt);
+      });
+      policyScreenRes.value = normSaved;
+    }
 
     function getExecModeMeta(mode, enabled = true) {
       if (!enabled || mode === 'disabled') {
@@ -3945,7 +3988,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (policyTtsEnabled) policyTtsEnabled.checked = cfg.tts_enabled !== false;
       if (policyTtsAutoSpeak) policyTtsAutoSpeak.checked = cfg.tts_auto_speak_voice !== false;
       if (policySecretRedaction) policySecretRedaction.checked = cfg.enable_secret_redaction !== false;
-      if (policyNativeRes) policyNativeRes.checked = cfg.screen_native_resolution !== false;
+      populateAssistantScreenResOptions(cfg.screen_capture_resolution || '720p');
 
       isScreenVisionEnabled = cfg.enable_screen_vision !== false;
       if (policyEnableVision) policyEnableVision.checked = isScreenVisionEnabled;
@@ -4468,10 +4511,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         }
       });
     }
-    if (policyNativeRes) {
-      policyNativeRes.addEventListener('change', async () => {
+    if (policyScreenRes) {
+      policyScreenRes.addEventListener('change', async () => {
+        const val = String(policyScreenRes.value || '720p').toLowerCase();
         if (window.api && window.api.saveConfig) {
-          await window.api.saveConfig({ screen_native_resolution: policyNativeRes.checked });
+          await window.api.saveConfig({
+            screen_capture_resolution: val,
+            screen_native_resolution: val !== '720p',
+          });
         }
       });
     }
@@ -4616,6 +4663,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
     (async function initAssistant() {
       if (typeof hydrateIcons === 'function') hydrateIcons(document);
+      if (window.api && window.api.getAppVersion) {
+        try {
+          const info = await window.api.getAppVersion();
+          if (info && info.display && info.display.width && info.display.height) {
+            assistantDisplayMeta = info.display;
+          }
+        } catch (_) {}
+      }
       const cfg = await loadNormalizedConfig();
       applyAssistantConfig(cfg);
       await refreshAssistantAntigravityStatus(false);

@@ -1421,13 +1421,14 @@
               </div>
             </label>
 
-            <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="ai-mirror-native-res" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
-              <div>
-                <div class="text-slate-200 font-medium">Native 1080p Screenshot Capture</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">1:1 crisp bitmap for dense code, UI text, and math formulas</div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <label for="ai-mirror-screen-res" class="text-slate-200 font-medium">Screenshot Resolution</label>
+                <span class="text-[9px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded">720p DEFAULT</span>
               </div>
-            </label>
+              <select id="ai-mirror-screen-res" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-[11px] focus:outline-none focus:border-amber-500 cursor-pointer"></select>
+              <div class="text-[11px] text-slate-500">Adapts options to your monitor; lower saves AI tokens &amp; speed.</div>
+            </div>
 
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
               <input id="ai-mirror-cascade" type="checkbox" class="w-4 h-4 accent-purple-500 rounded mt-0.5 cursor-pointer" checked>
@@ -2078,12 +2079,13 @@
               <input id="cfg-enable-screen-vision" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer shrink-0" checked>
             </div>
 
-            <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733]">
-              <div>
-                <div class="text-xs font-semibold text-white">Native 1080p Screenshot Capture</div>
-                <div class="text-[11px] text-slate-400 mt-0.5">1:1 pixel-perfect bitmap for dense code, punctuation, and math.</div>
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <label for="cfg-screen-capture-res" class="text-xs font-semibold text-white">Screenshot Capture Quality</label>
+                <span id="badge-detected-display" class="text-[9px] font-mono text-cyan-300 bg-cyan-500/10 border border-cyan-500/25 px-2 py-0.5 rounded">Display: Detecting...</span>
               </div>
-              <input id="cfg-screen-native-res" type="checkbox" class="w-4 h-4 accent-amber-500 rounded cursor-pointer shrink-0" checked>
+              <select id="cfg-screen-capture-res" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-500 cursor-pointer"></select>
+              <p class="text-[11px] text-slate-400">Defaults to 720p for fast AI replies &amp; low token usage; higher monitor-supported options stay available.</p>
             </div>
 
             <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733]">
@@ -3523,6 +3525,91 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       voiceSel.value = targetVoice;
     }
 
+    let detectedDisplayMeta = {
+      width: Math.round((window.screen?.width || 1920) * (window.devicePixelRatio || 1)),
+      height: Math.round((window.screen?.height || 1080) * (window.devicePixelRatio || 1)),
+    };
+
+    function populateMonitorScreenResSelect(selectEl, savedVal = '720p', disp = detectedDisplayMeta) {
+      if (!selectEl) return;
+      const physW = Math.max(640, Number(disp?.width) || 1920);
+      const physH = Math.max(480, Number(disp?.height) || 1080);
+      const badgeEl = document.getElementById('badge-detected-display');
+      if (badgeEl) badgeEl.textContent = `Monitor: ${physW}×${physH}`;
+
+      const isSmallScreen = physW <= 1366 && physH <= 800;
+      const is1080Monitor = physW >= 1800 && physW <= 2100 && physH <= 1250;
+      const is1440Monitor = physW >= 2400 && physW <= 2800 && physH <= 1650;
+      const is4kMonitor = physW >= 3400 && physH >= 1900;
+      const matchesStandard = isSmallScreen || is1080Monitor || is1440Monitor || is4kMonitor;
+
+      const options = [
+        {
+          value: '720p',
+          label: isSmallScreen
+            ? `720p / Native (${physW}×${physH} — Fast Default)`
+            : '720p HD (1280×720 — Fast & Token-Efficient Default)',
+        },
+      ];
+      if (physW >= 1600 || physH >= 960) {
+        options.push({
+          value: '1080p',
+          label: is1080Monitor
+            ? '1080p Full HD (1920×1080 — Monitor Native 1:1)'
+            : '1080p Full HD (1920×1080 — Crisp UI & Code)',
+        });
+      }
+      if (physW >= 2300 || physH >= 1300) {
+        options.push({
+          value: '1440p',
+          label: is1440Monitor
+            ? '1440p QHD (2560×1440 — Monitor Native 1:1)'
+            : '1440p QHD (2560×1440 — High Detail)',
+        });
+      }
+      if (physW >= 3400 || physH >= 1900) {
+        options.push({
+          value: '4k',
+          label: is4kMonitor
+            ? '4K UHD (3840×2160 — Monitor Native 1:1 • Higher Tokens)'
+            : '4K UHD (3840×2160 — Maximum Detail)',
+        });
+      }
+      const normSaved = String(savedVal || '720p').trim().toLowerCase() || '720p';
+      if ((physW > 1366 && !matchesStandard) || normSaved === 'native') {
+        options.push({
+          value: 'native',
+          label: `Monitor Native (${physW}×${physH} 1:1 Full Resolution)`,
+        });
+      }
+      if (!options.some(o => o.value === normSaved)) {
+        options.push({
+          value: normSaved,
+          label: `${normSaved.toUpperCase()} (Saved • Auto-fit to ${physW}×${physH})`,
+        });
+      }
+
+      selectEl.innerHTML = '';
+      options.forEach((o) => {
+        const opt = document.createElement('option');
+        opt.value = o.value;
+        opt.textContent = o.label;
+        selectEl.appendChild(opt);
+      });
+      selectEl.value = normSaved;
+    }
+
+    function syncAllScreenResolutionSelectors(preferredVal = null) {
+      const targetVal = String(
+        preferredVal ||
+        document.getElementById('cfg-screen-capture-res')?.value ||
+        currentConfig.screen_capture_resolution ||
+        '720p'
+      ).trim().toLowerCase() || '720p';
+      populateMonitorScreenResSelect(document.getElementById('cfg-screen-capture-res'), targetVal);
+      populateMonitorScreenResSelect(document.getElementById('ai-mirror-screen-res'), targetVal);
+    }
+
     function populateConfigUI(cfg) {
       if (!cfg) cfg = currentConfig;
       
@@ -3582,7 +3669,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setVal('cfg-command-timeout', String(cfg.command_timeout_seconds || 30));
       applyExecutionModeUI(execModeVal, cmdsEnabled);
       setCheck('ai-mirror-screen-vision', cfg.enable_screen_vision !== false);
-      setCheck('ai-mirror-native-res', cfg.screen_native_resolution !== false);
+      const screenCaptureRes = String(cfg.screen_capture_resolution || '720p').trim().toLowerCase() || '720p';
+      syncAllScreenResolutionSelectors(screenCaptureRes);
       setCheck('ai-mirror-cascade', cfg.enable_context_cascade !== false);
 
       // Microphone Input & Software Update Controls
@@ -3653,7 +3741,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const themeChoice = cfg.theme || 'auto';
       setVal('cfg-theme', themeChoice);
       syncDashboardTheme(themeChoice);
-      setCheck('cfg-screen-native-res', cfg.screen_native_resolution !== false);
+      syncAllScreenResolutionSelectors(String(cfg.screen_capture_resolution || '720p').trim().toLowerCase() || '720p');
 
       // AI Floating Window & Flow Indicator Customization
       const asstFontSize = Number(cfg.assistant_font_size ?? 13) || 13;
@@ -3875,7 +3963,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       // Assistant configuration values
       const asstModelEl = document.getElementById('cfg-asst-model');
-      const asstModelToSave = (asstModelEl && asstModelEl.value) ? asstModelEl.value : (currentConfig.ai_assistant_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH');
+      const asstModelToSave = (asstModelEl && asstModelEl.value) ? asstModelEl.value : (currentConfig.ai_assistant_model || 'MODEL_PLACEHOLDER_M198');
 
       const asstThinkingEl = document.getElementById('cfg-asst-thinking-level');
       const asstThinkingEffort = asstThinkingEl?.value || currentConfig.ai_assistant_thinking_level || 'high';
@@ -3900,14 +3988,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const themeEl = document.getElementById('cfg-theme');
       const themeVal = themeEl?.value || currentConfig.theme || 'auto';
 
-      const screenNativeResEl = document.getElementById('cfg-screen-native-res');
-      const screenNativeRes = screenNativeResEl ? screenNativeResEl.checked : (currentConfig.screen_native_resolution !== false);
+      const screenCapResEl = document.getElementById('cfg-screen-capture-res');
+      const screenCapRes = (screenCapResEl && screenCapResEl.value) ? screenCapResEl.value : (currentConfig.screen_capture_resolution || '720p');
+      const screenNativeRes = screenCapRes !== '720p';
 
       const aiPolishEl = document.getElementById('cfg-ai-enabled');
       const aiPolishVal = aiPolishEl ? aiPolishEl.checked : (currentConfig.enable_ai_polish === true);
 
       const aiModelEl = document.getElementById('cfg-ai-model');
-      const aiModelVal = (aiModelEl && aiModelEl.value) ? aiModelEl.value : (currentConfig.ai_model || 'MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE');
+      const aiModelVal = (aiModelEl && aiModelEl.value) ? aiModelEl.value : (currentConfig.ai_model || 'MODEL_PLACEHOLDER_M198');
 
       const soundEl = document.getElementById('cfg-sound');
       const soundVal = soundEl ? soundEl.checked : (currentConfig.enable_sound !== false);
@@ -4027,6 +4116,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         tts_auto_speak_voice: ttsAutoSpeak,
         tts_rate: ttsRate,
         theme: themeVal,
+        screen_capture_resolution: screenCapRes,
         screen_native_resolution: screenNativeRes,
         assistant_font_size: parseInt(document.getElementById('cfg-asst-font-size')?.value || '13', 10) || 13,
         assistant_bg_opacity: parseInt(document.getElementById('cfg-asst-bg-opacity')?.value || '92', 10) || 92,
@@ -4195,7 +4285,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     // Instant real-time auto-save listeners on all settings toggles
-    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-smart-cursor-formatting', 'cfg-offline-fallback', 'cfg-app-profiles-enabled', 'cfg-paste-insertion-mode', 'cfg-voice-commands', 'cfg-secret-redaction', 'cfg-encrypt-text-history', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-audio-retention-days', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-screen-native-res', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
+    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-smart-cursor-formatting', 'cfg-offline-fallback', 'cfg-app-profiles-enabled', 'cfg-paste-insertion-mode', 'cfg-voice-commands', 'cfg-secret-redaction', 'cfg-encrypt-text-history', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-audio-retention-days', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
         el.addEventListener('change', () => {
@@ -4346,7 +4436,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     [
       ['ai-mirror-system-commands', 'cfg-enable-system-commands'],
       ['ai-mirror-screen-vision', 'cfg-enable-screen-vision'],
-      ['ai-mirror-native-res', 'cfg-screen-native-res'],
       ['ai-mirror-cascade', 'cfg-cascade-enabled'],
       ['ai-mirror-secret-redaction', 'cfg-secret-redaction'],
       ['macros-mirror-voice-commands', 'cfg-voice-commands'],
@@ -4370,6 +4459,19 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         });
       }
     });
+
+    const cfgScreenResEl = document.getElementById('cfg-screen-capture-res');
+    const aiMirrorScreenResEl = document.getElementById('ai-mirror-screen-res');
+    if (cfgScreenResEl && aiMirrorScreenResEl) {
+      cfgScreenResEl.addEventListener('change', () => {
+        aiMirrorScreenResEl.value = cfgScreenResEl.value;
+        saveAllConfig();
+      });
+      aiMirrorScreenResEl.addEventListener('change', () => {
+        cfgScreenResEl.value = aiMirrorScreenResEl.value;
+        saveAllConfig();
+      });
+    }
 
     document.getElementById('btn-jump-app-profiles')?.addEventListener('click', () => {
       switchView('ai');
@@ -6469,6 +6571,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             }
             const curEl = document.getElementById('upd-current-version');
             if (curEl) curEl.textContent = `v${info.version}`;
+            if (info.display && info.display.width && info.display.height) {
+              detectedDisplayMeta = info.display;
+              syncAllScreenResolutionSelectors(currentConfig.screen_capture_resolution || '720p');
+            }
           }
         } catch (_) {}
       }

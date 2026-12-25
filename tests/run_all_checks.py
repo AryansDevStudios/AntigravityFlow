@@ -790,6 +790,161 @@ def test_audio_device_enumeration_and_mic_test():
     print("[PASS] Audio Device Enumeration + HostAPI Fallback + Mic Test + Permission Formatting")
 
 
+def test_fast_startup_and_scheduler():
+    """Verifies deferred heavy imports on daemon load, Task Scheduler XML, WM_QUERYENDSESSION safety, and UI wiring."""
+    import ctypes
+    from ctypes import wintypes
+    import subprocess
+    import xml.etree.ElementTree as ET
+    import daemon as daemon_mod
+    import pill as pill_mod
+
+    # 1. Verify fresh `import daemon` does NOT eagerly import heavy numpy / sounddevice / tkinter / pystray
+    probe_code = (
+        "import sys, time; t0 = time.perf_counter(); import daemon; "
+        "dt = round((time.perf_counter() - t0) * 1000, 1); "
+        "heavy = [m for m in ('numpy', 'sounddevice', 'tkinter', 'pystray', 'PIL') if m in sys.modules]; "
+        "import json; print(json.dumps({'ms': dt, 'heavy': heavy}))"
+    )
+    cflags = 0x08000000 if os.name == "nt" else 0
+    raw_probe = subprocess.check_output(
+        [sys.executable, "-c", probe_code],
+        cwd=ROOT_DIR,
+        creationflags=cflags,
+        timeout=15,
+    ).decode("utf-8").strip()
+    probe = json.loads(raw_probe)
+    assert not probe["heavy"], f"Daemon imported heavy modules eagerly on startup: {probe['heavy']}"
+
+    # 2. Verify Task Scheduler LogonTrigger XML schema and zero-delay / battery / unlimited lifetime flags
+    spec = {
+        "command": r"C:\Users\Dev & Ops\AntigravityFlowDaemon.exe",
+        "arguments": "--autostart",
+        "workdir": r"C:\Users\Dev & Ops\Data",
+    }
+    xml_out = daemon_mod.build_startup_task_xml(spec, user_id="TESTDOM\\alice")
+    root = ET.fromstring(xml_out)
+    ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+    assert root.find(".//t:LogonTrigger/t:Enabled", ns).text == "true"
+    assert root.find(".//t:LogonTrigger/t:Delay", ns) is None, "Startup task must not include any login Delay"
+    assert root.find(".//t:Settings/t:DisallowStartIfOnBatteries", ns).text == "false"
+    assert root.find(".//t:Settings/t:ExecutionTimeLimit", ns).text == "PT0S"
+    assert root.find(".//t:Settings/t:Priority", ns).text == "6"
+    assert root.find(".//t:Actions/t:Exec/t:Command", ns).text == spec["command"]
+    assert root.find(".//t:Actions/t:Exec/t:Arguments", ns).text == "--autostart"
+
+    # 3. Verify Win32 WM_QUERYENDSESSION subclass accepts Windows shutdown without veto (eliminates Event 10001)
+    if os.name == "nt":
+        p = pill_mod.FloatingPill(is_recording_fn=lambda: False)
+        try:
+            p.hide()
+            assert getattr(p, "_wndproc_ref", None) is not None and p.target_hwnd
+            user32 = ctypes.windll.user32
+            user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.SendMessageW.restype = ctypes.c_ssize_t
+            ans = int(user32.SendMessageW(p.target_hwnd, 0x0011, 0, 0))  # WM_QUERYENDSESSION
+            assert ans == 1, f"Expected WM_QUERYENDSESSION to return 1 (accept shutdown), got {ans}"
+        finally:
+            try:
+                p.root.destroy()
+            except Exception:
+                pass
+
+    # 4. Verify UI & NSIS installer hooks align on Daemon-First startup and Task Manager respect
+    with open(os.path.join(ROOT_DIR, "ui", "main.js"), "r", encoding="utf-8") as f:
+        main_js = f.read()
+    with open(os.path.join(ROOT_DIR, "ui", "installer.nsh"), "r", encoding="utf-8") as f:
+        nsh = f.read()
+    for token in ("AntigravityFlowStartup", "respectTaskManager", "--summon-assistant", "--autostart", "DisallowStartIfOnBatteries"):
+        assert token in main_js, f"Missing '{token}' in ui/main.js"
+    assert "AntigravityFlowDaemon.exe\" --autostart" in nsh, "NSIS installer must register Daemon-First --autostart"
+    assert "AntigravityFlowStartup" in nsh, "NSIS uninstaller must clean up AntigravityFlowStartup task"
+
+    print(f"[PASS] Fast Lazy Startup ({probe['ms']} ms import, 0 heavy modules) + Task Scheduler XML + WM_QUERYENDSESSION")
+
+
+def test_flash_lite_default_selection():
+    """Verifies dynamic Gemini Flash Lite ranking (3.5 > 3.1 > 2.5), graceful fallback, and config parity."""
+    import db
+    import llm_refiner
+
+    # 1. Config default parity across db.py and ui/main.js
+    assert db.DEFAULT_CONFIG.get("ai_model") == llm_refiner.PRIMARY_MODEL
+    assert db.DEFAULT_CONFIG.get("ai_assistant_model") == llm_refiner.PRIMARY_MODEL
+    with open(os.path.join(ROOT_DIR, "ui", "main.js"), "r", encoding="utf-8") as f:
+        main_js = f.read()
+    assert f"ai_model: '{llm_refiner.PRIMARY_MODEL}'" in main_js
+    assert f"ai_assistant_model: '{llm_refiner.PRIMARY_MODEL}'" in main_js
+
+    # 2. Highest Flash Lite version wins when multiple variants exist (3.5 > 3.1 > 2.5)
+    catalog_all = [
+        {"modelId": "MODEL_PLACEHOLDER_M556", "key": "gemini-helium-high", "label": "Gemini Helium (High)"},
+        {"modelId": "MODEL_GOOGLE_GEMINI_2_5_FLASH", "key": "gemini-2.5-flash", "label": "Gemini 2.5 Flash"},
+        {"modelId": "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE", "key": "gemini-2.5-flash-lite", "label": "Gemini 2.5 Flash Lite"},
+        {"modelId": "MODEL_PLACEHOLDER_M50", "key": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite"},
+        {"modelId": "MODEL_PLACEHOLDER_M198", "key": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash Lite"},
+    ]
+    assert llm_refiner.select_preferred_flash_lite_model(catalog_all) == "MODEL_PLACEHOLDER_M198"
+
+    # 3. Falls back seamlessly to 3.1 Flash Lite when 3.5 is unavailable
+    catalog_no_35 = [m for m in catalog_all if m["modelId"] != "MODEL_PLACEHOLDER_M198"]
+    assert llm_refiner.select_preferred_flash_lite_model(catalog_no_35) == "MODEL_PLACEHOLDER_M50"
+
+    # 4. Falls back cleanly to 2.5 Flash Lite when only 2.5 Flash Lite exists
+    catalog_only_25 = [m for m in catalog_no_35 if m["modelId"] != "MODEL_PLACEHOLDER_M50"]
+    assert llm_refiner.select_preferred_flash_lite_model(catalog_only_25) == "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE"
+
+    # 5. Explicitly handles future newer Flash Lite versions (e.g. Gemini 4.0 Flash Lite)
+    catalog_future = catalog_all + [
+        {"modelId": "MODEL_FUTURE_40_LITE", "key": "gemini-4.0-flash-lite", "label": "Gemini 4.0 Flash Lite"},
+    ]
+    assert llm_refiner.select_preferred_flash_lite_model(catalog_future) == "MODEL_FUTURE_40_LITE"
+
+    # 6. resolve_model_id resolves default/unavailable ID to active Flash Lite in live_ids
+    live_ids_31 = {m["modelId"] for m in catalog_no_35}
+    assert llm_refiner.resolve_model_id("MODEL_PLACEHOLDER_M198", live_ids=live_ids_31) == "MODEL_PLACEHOLDER_M50"
+    assert llm_refiner.resolve_model_id("MODEL_PLACEHOLDER_M556", live_ids=live_ids_31) == "MODEL_PLACEHOLDER_M556"
+
+    print("[PASS] Dynamic Gemini Flash Lite Default Selection + Cross-Config Parity")
+
+
+def test_screen_capture_resolution_presets():
+    """Verify 720p-default config invariant and monitor-aware resolution preset clamping."""
+    import db
+    import assistant_service
+
+    assert db.DEFAULT_CONFIG.get("screen_capture_resolution") == "720p", (
+        f"Expected default screen_capture_resolution='720p', got {db.DEFAULT_CONFIG.get('screen_capture_resolution')!r}"
+    )
+    assert db.DEFAULT_CONFIG.get("screen_native_resolution") is False, (
+        f"Expected default screen_native_resolution=False, got {db.DEFAULT_CONFIG.get('screen_native_resolution')!r}"
+    )
+
+    assert assistant_service.resolve_screen_capture_limits({}) == (1280, 720, 82, "720p")
+    assert assistant_service.resolve_screen_capture_limits({"screen_capture_resolution": "720p"}) == (1280, 720, 82, "720p")
+    assert assistant_service.resolve_screen_capture_limits({"screen_native_resolution": True}) == (1280, 720, 82, "720p")
+    assert assistant_service.resolve_screen_capture_limits({"screen_capture_resolution": "1080p"}) == (1920, 1080, 88, "1080p")
+    assert assistant_service.resolve_screen_capture_limits({"screen_capture_resolution": "1440p"}) == (2560, 1440, 90, "1440p")
+    assert assistant_service.resolve_screen_capture_limits({"screen_capture_resolution": "4k"}) == (3840, 2160, 90, "4k")
+    assert assistant_service.resolve_screen_capture_limits({"screen_capture_resolution": "native"}) == (4096, 2560, 90, "native")
+
+    with open(os.path.join(ROOT_DIR, "ui", "main.js"), "r", encoding="utf-8") as f:
+        main_js = f.read()
+    assert "screen_capture_resolution: '720p'" in main_js
+    assert "SCREEN_CAPTURE_PRESETS" in main_js
+    assert "getPrimaryDisplayMeta" in main_js
+
+    with open(os.path.join(ROOT_DIR, "ui", "index.html"), "r", encoding="utf-8") as f:
+        index_html = f.read()
+    assert "populateMonitorScreenResSelect" in index_html
+
+    with open(os.path.join(ROOT_DIR, "ui", "assistant.html"), "r", encoding="utf-8") as f:
+        assistant_html = f.read()
+    assert "populateAssistantScreenResOptions" in assistant_html
+
+    print("[PASS] Screenshot Resolution Presets (720p default + monitor-aware preset resolver + UI sync)")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -800,6 +955,9 @@ def main():
     test_dsp_accumulator_profiles_and_offline()
     test_vault_text_redaction_voice_cmds_and_unicode()
     test_audio_device_enumeration_and_mic_test()
+    test_fast_startup_and_scheduler()
+    test_flash_lite_default_selection()
+    test_screen_capture_resolution_presets()
     print("\nAll automated security & architecture checks PASSED!")
 
 

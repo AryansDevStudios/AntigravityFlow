@@ -26,6 +26,7 @@ for btn_id in [
     "cfg-smart-cursor-formatting", "cfg-offline-fallback", "cfg-app-profiles-enabled",
     "cfg-paste-insertion-mode", "cfg-voice-commands", "cfg-mic-noise-floor", "btn-test-mic",
     "cfg-mic-device", "btn-refresh-mics", "cfg-mic-perm-banner", "btn-open-mic-privacy",
+    "cfg-screen-capture-res", "ai-mirror-screen-res", "badge-detected-display",
     "cfg-secret-redaction", "cfg-encrypt-text-history",
     "btn-export-transcripts-csv", "btn-export-transcripts-md", "btn-export-diagnostics",
     "btn-open-onboarding", "btn-open-onboarding-maint", "onboarding-modal",
@@ -49,7 +50,7 @@ for asst_id in [
     "pill-cust-visibility", "pill-cust-layout", "pill-cust-scale", "pill-cust-text-size",
     "pill-cust-opacity", "pill-cust-blur", "pill-cust-sensitivity", "btn-preview-pill",
     "btn-voice-finish", "btn-voice-cancel", "btn-pin-prompt",
-    "btn-pinned-menu", "pinned-snippets-popover", "policy-secret-redaction", "policy-native-res",
+    "btn-pinned-menu", "pinned-snippets-popover", "policy-secret-redaction", "policy-screen-res",
     "asst-powered-ag"
 ]:
     assert f'id="{asst_id}"' in asst_html, f"Missing assistant element #{asst_id}"

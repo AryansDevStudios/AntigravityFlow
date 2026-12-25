@@ -54,13 +54,31 @@ ctx.verify_mode = ssl.CERT_NONE
 
 ASSISTANT_SYSTEM_PROMPT = prompts.PROMPT_ASSISTANT_GENERAL
 
+_SCREEN_CAPTURE_PRESETS = {
+    "720p": (1280, 720, 82, "720p"),
+    "1080p": (1920, 1080, 88, "1080p"),
+    "1440p": (2560, 1440, 90, "1440p"),
+    "4k": (3840, 2160, 90, "4k"),
+    "native": (4096, 2560, 90, "native"),
+}
+
+
+def resolve_screen_capture_limits(cfg: dict = None) -> tuple:
+    """Resolves (max_w, max_h, jpeg_quality, preset_label) for screenshots, defaulting to fast 720p."""
+    c = cfg if isinstance(cfg, dict) else {}
+    raw = str(c.get("screen_capture_resolution") or "").strip().lower()
+    if raw in _SCREEN_CAPTURE_PRESETS:
+        return _SCREEN_CAPTURE_PRESETS[raw]
+    return _SCREEN_CAPTURE_PRESETS["720p"]
+
+
 def capture_screen(save_path: str = None, enforce_policy: bool = True) -> dict:
-    """Captures the primary monitor screen and returns base64 JPEG and resolution."""
+    """Captures the primary monitor screen scaled cleanly to the configured preset and returns base64 JPEG."""
     try:
         cfg = db.load_config() if hasattr(db, "load_config") else {}
         if enforce_policy and not cfg.get("enable_screen_vision", True):
             return {"success": False, "error": "Screen Vision is disabled in Settings."}
-        native_res = cfg.get("screen_native_resolution", True)
+        max_w, max_h, jpg_quality, res_label = resolve_screen_capture_limits(cfg)
 
         # Flash visual feedback on desktop
         try:
@@ -209,10 +227,9 @@ def capture_screen(save_path: str = None, enforce_policy: bool = True) -> dict:
         if img is None:
             return {"success": False, "error": "Screen capture failed"}
 
-        max_w, max_h = (1920, 1080) if native_res else (1280, 720)
-        jpg_quality = 88 if native_res else 75
         if img.width > max_w or img.height > max_h:
-            img.thumbnail((max_w, max_h), Image.Resampling.BILINEAR)
+            resamp = Image.Resampling.LANCZOS if max_w <= 1920 else Image.Resampling.BILINEAR
+            img.thumbnail((max_w, max_h), resamp)
 
         target_file = save_path or os.path.join(db.DATA_DIR, "latest_screenshot.jpg")
         os.makedirs(os.path.dirname(target_file), exist_ok=True)
@@ -225,6 +242,7 @@ def capture_screen(save_path: str = None, enforce_policy: bool = True) -> dict:
             "success": True,
             "width": img.width,
             "height": img.height,
+            "resolutionPreset": res_label,
             "file_path": target_file,
             "data_url": f"data:image/jpeg;base64,{b64}"
         }
@@ -1062,6 +1080,16 @@ def get_available_models_catalog() -> dict:
                 cached_email = str(cached.get("accountEmail") or "").strip().lower()
                 email_matches = (not expected_email) or (not cached_email) or (cached_email == expected_email)
                 if email_matches and isinstance(cached, dict) and cached.get("catalogVersion", 1) >= 2 and cached.get("allModels"):
+                    flash_def = llm_refiner.select_preferred_flash_lite_model(
+                        cached["allModels"],
+                        fallback=cached.get("defaultAssistantModel") or "",
+                    )
+                    if flash_def:
+                        for cm in cached["allModels"]:
+                            if isinstance(cm, dict):
+                                cm["isDefault"] = (cm.get("modelId") == flash_def)
+                        cached["defaultAssistantModel"] = flash_def
+                        cached["defaultRefinerModel"] = flash_def
                     return {**cached, "cached": True, "authenticated": True, "loggedOut": False}
             except Exception:
                 pass
@@ -1171,29 +1199,17 @@ def get_available_models_catalog() -> dict:
             "section": "other"
         })
 
-    # Determine optimal live defaults (avoid deleted/unentitled models automatically)
+    # Determine optimal live defaults — prefer fastest available Gemini Flash Lite model (e.g. 3.5 > 3.1 > 2.5)
     active_ids = {m["modelId"] for m in all_models}
-    if default_asst_id not in active_ids:
-        default_asst_id = next((m["modelId"] for m in all_models if m["isPrimary"]), "") or (all_models[0]["modelId"] if all_models else "")
+    ide_fallback_asst = default_asst_id if default_asst_id in active_ids else (
+        next((m["modelId"] for m in all_models if m["isPrimary"]), "") or (all_models[0]["modelId"] if all_models else "")
+    )
+    preferred_flash_lite = llm_refiner.select_preferred_flash_lite_model(all_models, fallback=ide_fallback_asst)
+    default_refiner_id = preferred_flash_lite
+    default_asst_id = preferred_flash_lite
 
-    default_refiner_id = ""
-    for pref_id in (
-        "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE",
-        "MODEL_PLACEHOLDER_M198",
-        "MODEL_PLACEHOLDER_M50",
-        "MODEL_GOOGLE_GEMINI_2_5_FLASH",
-    ):
-        if pref_id in active_ids:
-            default_refiner_id = pref_id
-            break
-    if not default_refiner_id:
-        for m in all_models:
-            combined_low = f"{m.get('label', '')} {m.get('key', '')}".lower()
-            if "lite" in combined_low or "(low)" in combined_low:
-                default_refiner_id = m["modelId"]
-                break
-    if not default_refiner_id:
-        default_refiner_id = default_asst_id
+    for m in all_models:
+        m["isDefault"] = (m.get("modelId") == default_asst_id)
 
     primary_models = [m for m in all_models if m.get("isPrimary")]
     if not primary_models:
@@ -1202,7 +1218,7 @@ def get_available_models_catalog() -> dict:
     account_email = (user_status.get("email") or auth_state.get("email") or "").strip()
     result = {
         "success": True,
-        "catalogVersion": 2,
+        "catalogVersion": 3,
         "authenticated": True,
         "loggedOut": False,
         "accountEmail": account_email,
@@ -2686,8 +2702,13 @@ def query_gemini_assistant(
 
     cfg = db.load_config() if hasattr(db, "load_config") else {}
     live_cache = llm_refiner._read_live_models_cache()
-    default_live_asst = live_cache.get("defaultAssistantModel") or "MODEL_GOOGLE_GEMINI_2_5_FLASH"
-    target_model = model or cfg.get("ai_assistant_model") or default_live_asst
+    default_live_asst = (
+        live_cache.get("defaultAssistantModel")
+        or llm_refiner.select_preferred_flash_lite_model()
+        or llm_refiner.PRIMARY_MODEL
+    )
+    requested_model = model or cfg.get("ai_assistant_model") or default_live_asst
+    target_model = llm_refiner.resolve_model_id(requested_model, default=default_live_asst)
     target_thinking_level = thinking_level or cfg.get("ai_assistant_thinking_level") or "high"
     exec_mode = get_effective_execution_mode(cfg)
     enable_system_commands = (exec_mode != "disabled")
@@ -3022,13 +3043,18 @@ def query_gemini_assistant(
             display_title = f"{app_title} ({win_title})" if win_title else app_title
             lines_c = screen_intel.get("lines_count", 0) if screen_intel else 0
             did_capture = not has_explicit_image
+            _cap_w, _cap_h, _cap_q, cap_label = resolve_screen_capture_limits(cfg)
+            if isinstance(screenshot_info, dict) and screenshot_info.get("width") and screenshot_info.get("height"):
+                cap_desc = f"{screenshot_info.get('width')}x{screenshot_info.get('height')}"
+            else:
+                cap_desc = cap_label
             steps_executed.append({
                 "step": 1,
                 "type": "screen_vision",
                 "action": "capture_screen" if did_capture else "analyze_image",
                 "tool": "screen_vision",
                 "target": display_title,
-                "command": "capture_screen(1080p, pixel_perfect=True)" if did_capture else "analyze_attached_image()",
+                "command": f"capture_screen({cap_desc})" if did_capture else "analyze_attached_image()",
                 "stdout": (f"Captured and analyzed active screen: {display_title}" if did_capture else f"Analyzed attached image in context: {display_title}") + (f" ({lines_c} lines contextual text detected)" if lines_c else ""),
                 "stderr": "",
                 "exit_code": 0,

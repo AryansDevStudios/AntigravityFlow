@@ -19,11 +19,13 @@
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.AntigravityFlow"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "AntigravityFlow"
 
-  ; Register unified instant Windows Registry startup entry (launches silently in tray)
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AntigravityFlow" '"$INSTDIR\AntigravityFlow.exe" --hidden'
+  ; Register unified instant Windows logon startup (Daemon-first HKCU Run + zero-delay Task Scheduler LogonTrigger)
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AntigravityFlow" '"$INSTDIR\resources\bin\AntigravityFlowDaemon\AntigravityFlowDaemon.exe" --autostart'
+  nsExec::Exec '"$INSTDIR\resources\bin\AntigravityFlowDaemon\AntigravityFlowDaemon.exe" autostart-sync'
 !macroend
 
 !macro customUnInstall
+  nsExec::Exec 'schtasks.exe /Delete /TN "AntigravityFlowStartup" /F'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AntigravityFlow"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.antigravityflow.app"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.AntigravityFlow"
