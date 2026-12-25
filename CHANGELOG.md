@@ -2,6 +2,11 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [2.3.3] - 2026-12-25
+
+### Fixed
+- **HP Laptop `F1` Emoji Key / Hardware Macro Conflict (`daemon.py`, `tests/run_all_checks.py`)**: Prevented Windows OEM Emoji / Office hardware macro chords (such as HP's `F1` Emoji key sending `Ctrl+Win+Alt+Shift+Space` or `Win+Ctrl+...`) and multi-key OS shortcuts (`Win+Ctrl+D`) from falsely triggering the `Win+Ctrl` AntigravityFlow AI Assistant popup or `Win+Alt` dictation. Updated `_blocked_keys_for()` to reject all unrequested modifier keys (`Shift` included), introduced a `65ms` pure-modifier chord settle & poisoning window (`_arm_pending_ptt`, `_cancel_pending_ptt`, `_extra_physical_keys_down`, `>= 18ms` tap guard), stopped aliasing extended Pause/Break scan code `57629` (`0xE11D`) to `ctrl`, and added regression test `test_hp_emoji_macro_and_modifier_chord_isolation()`.
+
 ## [2.3.2] - 2026-12-25
 
 ### Fixed

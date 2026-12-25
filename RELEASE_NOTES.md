@@ -1,22 +1,19 @@
-## AntigravityFlow v2.3.2
+## AntigravityFlow v2.3.3
 
-**Reliability Hotfix: Eliminates `"Empty model response"` Failures Across Fresh Installs, Quota Limits & Account Tiers via Multi-Frame gRPC Decoding, Live Catalog Auto-Refresh, Thinking/Tool Downgrade Retries & Clear Error Surfacing.**
+**Hotfix Release: Prevents HP Laptop `F1` Emoji Key & Windows Hardware Macro Chords from Accidentally Opening AntigravityFlow AI.**
 
 ---
 
-### 🔧 Fixes Included in v2.3.2
+### 🔧 Fix Included in v2.3.3
 
-- **Live Model Auto-Refresh & Quota-Aware Cascade Fallback (`assistant_service.py`)**:
-  - Automatically fetches `get_available_models_catalog()` when `models_cache.json` is missing on a fresh installation or when initial candidate models fail, prioritizing healthy (`remainingFraction > 0`) models available on the active Google Antigravity account.
-  - Recovers cleanly from cold standalone `language_server.exe` warm-up (`codeAssistClient is nil` / `UNAVAILABLE`) and retries once without `thinkingLevel` when a reasoning budget consumes output without emitting text.
-  - Surfaces actual upstream `grpc-message`, quota, sign-in (`logged_out`), and `stopReason` diagnostics instead of collapsing every upstream failure into `"Empty model response"`.
-- **Multi-Frame gRPC-Web Parsing & Compatibility Retries (`llm_refiner.py`)**:
-  - Added `_parse_grpc_web_unary_body()` to decode multiple `0x00` response frames and extract `grpc-status` / percent-decoded `grpc-message` trailers (`0x80`), preventing multi-frame responses or body trailers from looking like empty JSON replies.
-  - Automatically retries `GetModelResponse` without `thinkingLevel` or `tools` when a model or Antigravity version returns `INVALID_ARGUMENT` (`grpc-status: 3` / `12`).
+- **HP Emoji Key / Windows Macro Chord Isolation (`daemon.py`)**:
+  - Dedicated laptop Emoji/Office hardware keys (such as the HP `F1` Emoji key) emit rapid composite modifier macros (`Ctrl + Win + Alt + Shift + Space` / `Win + Ctrl + ...`) that previously matched the `Win + Ctrl` quick-tap (`< 220ms`) trigger and popped up the AntigravityFlow AI window unexpectedly.
+  - Updated `HotkeyManager._blocked_keys_for()` to block all extraneous modifier keys (including `Shift`), added exact-combo validation and a `65ms` pure-modifier settle & combo-poisoning window (`_arm_pending_ptt()`, `_cancel_pending_ptt()`, `_extra_physical_keys_down()`, and an `18ms` minimum physical tap threshold) so OEM macro bursts and OS shortcuts (`Win + Ctrl + D`, `Shift + Win + Ctrl + ...`) never fire AI or dictation while clean `Win + Ctrl` taps/holds and `Win + Ctrl + H` toggles continue working normally.
+  - Removed Pause/Break extended prefix scan code `57629` (`0xE11D`) from aliasing to `ctrl`.
 - **Regression Coverage (`tests/run_all_checks.py`)**:
-  - Added `test_assistant_cascade_error_and_multiframe_recovery()` verifying multi-frame decoding, `0x80` trailer errors, `thinkingLevel`/`tools` downgrade retries, live catalog refresh fallback, and real upstream error surfacing.
+  - Added `test_hp_emoji_macro_and_modifier_chord_isolation()` verifying Emoji hardware macros (`Ctrl+Win+Alt+Shift+Space`), reversed macro order, OS chords, sub-18ms bursts, Pause scan code `57629`, and clean `Win+Ctrl` / `Win+Ctrl+H` activation.
 
-*(Includes all `v2.3.1` & `v2.3.0` updates: fixed `bubbleApi is not defined` AI panel crash, always-on deterministic pre-AI & AI-Off transcript cleanup, PIL `textbbox` pill capsule sizing, organized **Pill Bar & Windows** settings, full-width AI header drag, and lock-free silent `/S` updater handoff.)*
+*(Includes all `v2.3.2`–`v2.3.0` improvements: multi-frame gRPC decoding & live model auto-refresh, fixed `bubbleApi is not defined` AI panel crash, always-on deterministic pre-AI & AI-Off transcript cleanup, PIL `textbbox` pill sizing, organized Pill Bar & Windows settings, and lock-free silent `/S` updater handoff.)*
 
 ---
 
@@ -24,7 +21,7 @@
 
 Each installer below is an **all-in-one standalone installer & updater** bundling the Electron UI, native daemon, Edge TTS voices, and Antigravity bridges (no Python installation required):
 
-- **[AntigravityFlow-Installer-2.3.2-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.2/AntigravityFlow-Installer-2.3.2-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
-- **[AntigravityFlow-Setup-2.3.2-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.2/AntigravityFlow-Setup-2.3.2-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
-- **[AntigravityFlow-Setup-2.3.2-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.2/AntigravityFlow-Setup-2.3.2-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
-- **[AntigravityFlow-Setup-2.3.2-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.2/AntigravityFlow-Setup-2.3.2-x32.exe)**: Windows 32-bit (x86 PCs)
+- **[AntigravityFlow-Installer-2.3.3-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.3/AntigravityFlow-Installer-2.3.3-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
+- **[AntigravityFlow-Setup-2.3.3-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.3/AntigravityFlow-Setup-2.3.3-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
+- **[AntigravityFlow-Setup-2.3.3-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.3/AntigravityFlow-Setup-2.3.3-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
+- **[AntigravityFlow-Setup-2.3.3-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.3/AntigravityFlow-Setup-2.3.3-x32.exe)**: Windows 32-bit (x86 PCs)

@@ -1932,7 +1932,8 @@ class HotkeyManager:
         on_mode_change=None,
         on_paste_last=None,
         on_undo_paste=None,
-        on_cancel=None
+        on_cancel=None,
+        on_summon=None,
     ):
         self.mode_setting = mode  # "both", "push_to_talk", "toggle"
         self.dictate_toggle_keys = self._normalize_combo(toggle_hotkey)
@@ -1960,6 +1961,7 @@ class HotkeyManager:
         self.on_paste_last = on_paste_last
         self.on_undo_paste = on_undo_paste
         self.on_cancel = on_cancel
+        self.on_summon = on_summon
 
         self.currently_pressed = set()
         self.current_session_mode = None  # "ptt", "toggle", "ai_ptt", "ai_toggle"
@@ -1973,7 +1975,99 @@ class HotkeyManager:
         self.ai_toggle_active_press = False
         self.is_paused = False
         self._lock = threading.RLock()
+        self._pending_ptt = None
+        self._pending_seq = 0
+        self._poisoned_combos = set()
+        self._ptt_settle_sec = 0.065
+        self._min_human_tap_sec = 0.018
 
+    def _emit_summon(self):
+        if callable(self.on_summon):
+            self._emit_action(self.on_summon)
+        else:
+            threading.Thread(target=notify_assistant_bridge, args=("summon", ""), daemon=True).start()
+
+    def _is_pure_modifier_combo(self, combo: set) -> bool:
+        return bool(combo) and combo.issubset({"windows", "alt", "ctrl", "shift"})
+
+    def _extra_physical_keys_down(self, combo: set) -> bool:
+        """Checks Win32 async key state for extra modifiers or OS macro keys (e.g. Shift/Alt/Space/Period/F1)."""
+        if os.name != "nt" or not self._is_pure_modifier_combo(combo):
+            return False
+        try:
+            u32 = ctypes.windll.user32
+            for mod_name in ("windows", "alt", "ctrl", "shift"):
+                if mod_name not in combo:
+                    for vk in self._key_name_to_vks(mod_name):
+                        if u32.GetAsyncKeyState(vk) & 0x8000:
+                            return True
+            for extra_vk in (0x20, 0xBE, 0xBA, 0x70):  # Space, Period (.), Semicolon (;), F1
+                if u32.GetAsyncKeyState(extra_vk) & 0x8000:
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def _cancel_pending_ptt(self, poison: bool = False):
+        pending = self._pending_ptt
+        if pending is None:
+            return
+        timer = pending.get("timer")
+        if timer is not None:
+            try:
+                timer.cancel()
+            except Exception:
+                pass
+        if poison and pending.get("combo"):
+            self._poisoned_combos.add(frozenset(pending["combo"]))
+        self._pending_ptt = None
+
+    def _arm_pending_ptt(self, mode: str, session_type: str, combo_set: set):
+        """Buffers pure-modifier PTT start briefly so multi-key OEM/OS macros (e.g. HP Emoji F1) can cancel cleanly."""
+        self._cancel_pending_ptt(poison=False)
+        self._pending_seq += 1
+        token = self._pending_seq
+        combo_copy = set(combo_set)
+        press_mono = time.monotonic()
+        press_wall = time.time()
+        timer = threading.Timer(self._ptt_settle_sec, self._commit_pending_ptt, args=(token,))
+        timer.daemon = True
+        self._pending_ptt = {
+            "token": token,
+            "mode": mode,
+            "session_type": session_type,
+            "combo": combo_copy,
+            "press_mono": press_mono,
+            "press_wall": press_wall,
+            "timer": timer,
+        }
+        timer.start()
+
+    def _commit_pending_ptt(self, token: int):
+        with self._lock:
+            pending = self._pending_ptt
+            if pending is None or pending.get("token") != token:
+                return
+            self._pending_ptt = None
+            combo = pending["combo"]
+            if (
+                self.is_recording
+                or self.is_paused
+                or frozenset(combo) in self._poisoned_combos
+                or self.currently_pressed != combo
+                or self._extra_physical_keys_down(combo)
+            ):
+                return
+            mode = pending["mode"]
+            session_type = pending["session_type"]
+            if mode == "ai_ptt":
+                self.ai_ptt_press_time = pending["press_wall"]
+            self.is_recording = True
+            self.session_from_hotkey = True
+            self.current_session_type = session_type
+            self.current_session_mode = mode
+            self._start_ptt_watchdog(mode, combo)
+            self._emit_action(self.on_start, mode, session_type)
     def _emit_action(self, cb, *args):
         if not cb:
             return
@@ -2078,7 +2172,7 @@ class HotkeyManager:
                             press_dur = time.time() - getattr(self, "ai_ptt_press_time", 0)
                             if press_dur < 0.22:
                                 self._emit_action(self.on_cancel)
-                                threading.Thread(target=notify_assistant_bridge, args=("summon", ""), daemon=True).start()
+                                self._emit_summon()
                             else:
                                 self._emit_action(self.on_stop, "ai_ptt", "ai")
                         else:
@@ -2101,6 +2195,7 @@ class HotkeyManager:
                 if session_type is not None:
                     self.current_session_type = session_type
             else:
+                self._cancel_pending_ptt(poison=False)
                 self.current_session_mode = None
                 self.active_ptt_combo = set()
                 self.toggle_active_press = False
@@ -2182,7 +2277,7 @@ class HotkeyManager:
             other_combos.append(self.undo_paste_keys)
 
         modifiers = {"windows", "alt", "ctrl", "shift"}
-        blocked = set()
+        blocked = set(modifiers - active_keys)
         for c in other_combos:
             if c == active_keys:
                 continue
@@ -2194,6 +2289,8 @@ class HotkeyManager:
     def clear_pressed_keys(self):
         """Resets any stuck virtual modifier states (e.g. after Windows Sleep/Wake)."""
         with self._lock:
+            self._cancel_pending_ptt(poison=False)
+            self._poisoned_combos.clear()
             self.currently_pressed.clear()
 
     def handle_event(self, event):
@@ -2208,7 +2305,7 @@ class HotkeyManager:
             name = "windows"
         elif sc in (56, 57400) or "alt" in name or "menu" in name:
             name = "alt"
-        elif sc in (29, 57373, 57629) or "ctrl" in name or "control" in name:
+        elif sc in (29, 57373) or "ctrl" in name or "control" in name:
             name = "ctrl"
         elif sc in (42, 54) or "shift" in name:
             name = "shift"
@@ -2244,6 +2341,11 @@ class HotkeyManager:
 
                 is_new_press = name not in self.currently_pressed
                 self.currently_pressed.add(name)
+
+                # If a pure-modifier PTT chord (e.g. Win+Ctrl / Win+Alt) is waiting to settle and any extra key
+                # arrives (such as HP Emoji F1 macro keys Alt/Shift/Space/.), cancel & poison that combo cleanly.
+                if self._pending_ptt is not None and name not in self._pending_ptt["combo"]:
+                    self._cancel_pending_ptt(poison=True)
 
                 # Quick-Paste Last Dictation check (e.g. Alt+V) - Absolute Top Priority
                 if is_new_press and self.paste_last_keys and self.paste_last_keys.issubset(self.currently_pressed):
@@ -2356,14 +2458,24 @@ class HotkeyManager:
                     # 2. AI Assistant Push-to-Talk Hold (e.g. Win + Ctrl)
                     if self.enable_ai_hotkey and self.ai_mode in ("both", "hold"):
                         if self.ai_ptt_keys and self.ai_ptt_keys.issubset(self.currently_pressed):
-                            if is_new_press and name in self.ai_ptt_keys and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.ai_ptt_keys)):
-                                self.ai_ptt_press_time = time.time()
-                                self.is_recording = True
-                                self.session_from_hotkey = True
-                                self.current_session_type = "ai"
-                                self.current_session_mode = "ai_ptt"
-                                self._start_ptt_watchdog("ai_ptt", self.ai_ptt_keys)
-                                self._emit_action(self.on_start, "ai_ptt", "ai")
+                            if (
+                                is_new_press
+                                and name in self.ai_ptt_keys
+                                and frozenset(self.ai_ptt_keys) not in self._poisoned_combos
+                                and not (self.currently_pressed - self.ai_ptt_keys)
+                                and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.ai_ptt_keys))
+                                and not self._extra_physical_keys_down(self.ai_ptt_keys)
+                            ):
+                                if self._is_pure_modifier_combo(self.ai_ptt_keys):
+                                    self._arm_pending_ptt("ai_ptt", "ai", self.ai_ptt_keys)
+                                else:
+                                    self.ai_ptt_press_time = time.time()
+                                    self.is_recording = True
+                                    self.session_from_hotkey = True
+                                    self.current_session_type = "ai"
+                                    self.current_session_mode = "ai_ptt"
+                                    self._start_ptt_watchdog("ai_ptt", self.ai_ptt_keys)
+                                    self._emit_action(self.on_start, "ai_ptt", "ai")
                                 return
 
                     # 3. AI Assistant Shortcut Alias (e.g. Win + Ctrl + A) when distinct from ai_ptt/ai_toggle
@@ -2396,16 +2508,40 @@ class HotkeyManager:
                     # 5. Dictation Push-to-Talk Hold (e.g. Win + Alt or Ctrl + Space)
                     if self.mode_setting in ("both", "push_to_talk"):
                         if self.dictate_ptt_keys and self.dictate_ptt_keys.issubset(self.currently_pressed):
-                            if is_new_press and name in self.dictate_ptt_keys and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.dictate_ptt_keys)):
-                                self.is_recording = True
-                                self.session_from_hotkey = True
-                                self.current_session_type = "dictate"
-                                self.current_session_mode = "ptt"
-                                self._start_ptt_watchdog("ptt", self.dictate_ptt_keys)
-                                self._emit_action(self.on_start, "ptt", "dictate")
+                            if (
+                                is_new_press
+                                and name in self.dictate_ptt_keys
+                                and frozenset(self.dictate_ptt_keys) not in self._poisoned_combos
+                                and not (self.currently_pressed - self.dictate_ptt_keys)
+                                and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.dictate_ptt_keys))
+                                and not self._extra_physical_keys_down(self.dictate_ptt_keys)
+                            ):
+                                if self._is_pure_modifier_combo(self.dictate_ptt_keys):
+                                    self._arm_pending_ptt("ptt", "dictate", self.dictate_ptt_keys)
+                                else:
+                                    self.is_recording = True
+                                    self.session_from_hotkey = True
+                                    self.current_session_type = "dictate"
+                                    self.current_session_mode = "ptt"
+                                    self._start_ptt_watchdog("ptt", self.dictate_ptt_keys)
+                                    self._emit_action(self.on_start, "ptt", "dictate")
                                 return
 
             elif event.event_type == "up":
+                # Handle fast clean release of a pure-modifier chord before settle timer fired
+                if self._pending_ptt is not None and name in self._pending_ptt["combo"]:
+                    pending = self._pending_ptt
+                    hold_dur = time.monotonic() - pending["press_mono"]
+                    is_clean_tap = (
+                        frozenset(pending["combo"]) not in self._poisoned_combos
+                        and self.currently_pressed.issubset(pending["combo"])
+                        and not self._extra_physical_keys_down(pending["combo"])
+                        and hold_dur >= self._min_human_tap_sec
+                    )
+                    self._cancel_pending_ptt(poison=False)
+                    if is_clean_tap and pending["mode"] == "ai_ptt":
+                        self._emit_summon()
+
                 # If AI Push-to-Talk was recording and ANY of its combo keys is released, stop immediately!
                 if self.is_recording and self.current_session_mode == "ai_ptt":
                     if name in self.ai_ptt_keys or (self.ai_alias_keys and name in self.ai_alias_keys):
@@ -2417,7 +2553,7 @@ class HotkeyManager:
                         if press_dur < 0.22:
                             # Quick tap (< 220ms): Summon assistant and focus prompt for typing!
                             self._emit_action(self.on_cancel)
-                            threading.Thread(target=notify_assistant_bridge, args=("summon", ""), daemon=True).start()
+                            self._emit_summon()
                         else:
                             self._emit_action(self.on_stop, "ai_ptt", "ai")
 
@@ -2431,6 +2567,8 @@ class HotkeyManager:
                         self._emit_action(self.on_stop, "ptt", "dictate")
 
                 self.currently_pressed.discard(name)
+                if self._poisoned_combos:
+                    self._poisoned_combos = {c for c in self._poisoned_combos if (c & self.currently_pressed)}
                 if not self.dictate_toggle_keys or not self.dictate_toggle_keys.issubset(self.currently_pressed):
                     if self.mode_setting == "toggle" or self.dictate_toggle_keys == self.dictate_ptt_keys or not self.dictate_ptt_keys or not self.dictate_ptt_keys.issubset(self.currently_pressed):
                         self.toggle_active_press = False

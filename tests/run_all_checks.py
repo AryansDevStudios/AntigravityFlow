@@ -1612,6 +1612,149 @@ def test_assistant_cascade_error_and_multiframe_recovery():
     print("[PASS] Assistant Cascade Multi-Frame Parsing, Fallback Refresh & Real Error Surfacing")
 
 
+def test_hp_emoji_macro_and_modifier_chord_isolation():
+    """Verifies HP Emoji F1 macro bursts (Ctrl+Win+Alt+Shift+Space), Pause scancode 57629, and OS chords never summon AI, while clean Win+Ctrl taps/holds still work."""
+    import ctypes
+    import daemon as daemon_mod
+
+    class _Evt:
+        def __init__(self, name, et, sc=0, extra_info=0):
+            self.name = name
+            self.event_type = et
+            self.scan_code = sc
+            self.extra_info = extra_info
+
+    class _FakeUser32:
+        def __init__(self):
+            self.down_vks = set()
+
+        def GetAsyncKeyState(self, vk):
+            return 0x8000 if vk in self.down_vks else 0
+
+    fake_u32 = _FakeUser32()
+    orig_u32 = ctypes.windll.user32
+    ctypes.windll.user32 = fake_u32
+
+    starts = []
+    stops = []
+    cancels = []
+    summons = []
+
+    hm = daemon_mod.HotkeyManager(
+        mode="both",
+        toggle_hotkey="windows+alt+h",
+        ptt_hotkey="windows+alt",
+        ai_ptt_hotkey="windows+ctrl",
+        ai_toggle_hotkey="windows+ctrl+h",
+        ai_mode="both",
+        on_start=lambda *a: starts.append(a),
+        on_stop=lambda *a: stops.append(a),
+        on_cancel=lambda: cancels.append(True),
+        on_summon=lambda: summons.append(True),
+    )
+
+    vk_map = {
+        "ctrl": (0x11, 0xA2),
+        "windows": (0x5B,),
+        "alt": (0x12, 0xA4),
+        "shift": (0x10, 0xA0),
+        "space": (0x20,),
+        "h": (ord("H"),),
+        "d": (ord("D"),),
+    }
+
+    def press(key, sc=0):
+        for v in vk_map.get(key, ()):
+            fake_u32.down_vks.add(v)
+        hm.handle_event(_Evt(key, "down", sc=sc))
+
+    def release(key, sc=0):
+        for v in vk_map.get(key, ()):
+            fake_u32.down_vks.discard(v)
+        hm.handle_event(_Evt(key, "up", sc=sc))
+
+    try:
+        # 1. Pause/Break extended prefix sc=57629 must not alias to 'ctrl'
+        hm.handle_event(_Evt("pause", "down", sc=57629))
+        assert "ctrl" not in hm.currently_pressed
+        hm.handle_event(_Evt("pause", "up", sc=57629))
+
+        # 2. HP / Windows hardware Emoji macro: Ctrl + Win + Alt + Shift + Space burst MUST NOT trigger AI summon or mic
+        press("ctrl", sc=29)
+        press("windows", sc=91)
+        press("alt", sc=56)
+        press("shift", sc=42)
+        press("space", sc=57)
+        time.sleep(0.08)
+        for k in ("space", "shift", "alt", "windows", "ctrl"):
+            release(k)
+        assert not starts and not summons, f"HP Emoji macro unexpectedly triggered AI: starts={starts}, summons={summons}"
+
+        # 3. Reversed macro order (Shift first, then Ctrl+Win+Space) MUST NOT trigger AI
+        press("shift", sc=42)
+        press("ctrl", sc=29)
+        press("windows", sc=91)
+        press("space", sc=57)
+        time.sleep(0.08)
+        for k in ("space", "windows", "ctrl", "shift"):
+            release(k)
+        assert not starts and not summons, f"Reversed Emoji macro triggered AI: starts={starts}, summons={summons}"
+
+        # 4. OS Virtual Desktop / shortcut Ctrl+Win+D pressed cleanly within settle window MUST NOT summon AI
+        press("ctrl", sc=29)
+        press("windows", sc=91)
+        time.sleep(0.01)
+        press("d", sc=32)
+        time.sleep(0.08)
+        for k in ("d", "windows", "ctrl"):
+            release(k)
+        assert not starts and not summons, f"Win+Ctrl+D triggered AI: starts={starts}, summons={summons}"
+
+        # 5. Sub-18ms empty micro-burst Ctrl+Win MUST NOT trigger AI summon
+        press("ctrl", sc=29)
+        press("windows", sc=91)
+        release("windows", sc=91)
+        release("ctrl", sc=29)
+        assert not starts and not summons, f"Sub-18ms firmware packet unexpectedly triggered AI: summons={summons}"
+
+        # 6. Clean human Win+Ctrl quick-tap (~40ms, zero extra keys) MUST summon AI cleanly
+        press("windows", sc=91)
+        press("ctrl", sc=29)
+        time.sleep(0.04)
+        release("ctrl", sc=29)
+        release("windows", sc=91)
+        assert len(summons) == 1 and not starts, f"Expected 1 clean quick-tap summon without mic start, got summons={summons}, starts={starts}"
+
+        # 7. Clean Win+Ctrl+H toggle chord pressed rapidly MUST trigger ai_toggle cleanly
+        summons.clear()
+        starts.clear()
+        press("windows", sc=91)
+        press("ctrl", sc=29)
+        press("h", sc=35)
+        time.sleep(0.08)
+        assert ("ai_toggle", "ai") in starts, f"Expected ai_toggle start, got {starts}"
+        for k in ("h", "ctrl", "windows"):
+            release(k)
+        hm.sync_session_state(False)
+
+        # 8. Clean Win+Ctrl hold (>= 240ms) MUST start ai_ptt and stop on release without summoning prompt box
+        starts.clear()
+        stops.clear()
+        summons.clear()
+        press("windows", sc=91)
+        press("ctrl", sc=29)
+        time.sleep(0.25)
+        assert ("ai_ptt", "ai") in starts, f"Expected ai_ptt start after hold settle, got {starts}"
+        release("ctrl", sc=29)
+        release("windows", sc=91)
+        assert ("ai_ptt", "ai") in stops and not summons, f"Expected ai_ptt stop without summon, got stops={stops}, summons={summons}"
+    finally:
+        hm._cancel_pending_ptt(poison=False)
+        ctypes.windll.user32 = orig_u32
+
+    print("[PASS] HP Emoji F1 Macro Isolation + Pure-Modifier Chord Settle + Clean Win+Ctrl Taps/Holds")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -1633,6 +1776,7 @@ def main():
     test_pre_polish_and_no_ai_deterministic_cleanup()
     test_assistant_bubble_stream_no_ref_error()
     test_assistant_cascade_error_and_multiframe_recovery()
+    test_hp_emoji_macro_and_modifier_chord_isolation()
     print("\nAll automated security & architecture checks PASSED!")
 
 
