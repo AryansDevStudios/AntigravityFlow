@@ -127,11 +127,145 @@ def _edge_rate_to_sapi_rate(rate_str: str) -> int:
     return max(-10, min(10, int(round(num / 10.0))))
 
 
-def synthesize_wav_offline(text: str, rate: str = "+0%") -> dict:
-    """Generates WAV speech audio offline via Windows System.Speech.Synthesis."""
+def _pick_sapi_voice_token(tokens, preferred_voice: str = ""):
+    """Selects the best matching Windows OneCore / SAPI5 voice token for the user's locale & gender."""
+    if not tokens or tokens.Count <= 0:
+        return None
+    pref = (preferred_voice or "").strip().lower()
+    want_india = "en-in" in pref or "neerja" in pref or "prabhat" in pref or "heera" in pref or "ravi" in pref
+    want_male = any(k in pref for k in ("prabhat", "guy", "christopher", "ryan", "ravi", "david", "mark"))
+    want_female = any(k in pref for k in ("neerja", "jenny", "aria", "sonia", "heera", "zira"))
+
+    best_tok = tokens.Item(0)
+    best_score = -999
+    for idx in range(tokens.Count):
+        try:
+            tok = tokens.Item(idx)
+            desc = (tok.GetDescription() or "").lower()
+            tok_id = (getattr(tok, "Id", "") or "").lower()
+            hay = f"{desc} {tok_id}"
+            score = 0
+            if pref and (pref == tok_id or pref in desc):
+                score += 100
+            if want_india and ("india" in hay or "enin" in hay or "heera" in hay or "ravi" in hay):
+                score += 40
+            elif not want_india and ("united states" in hay or "enus" in hay):
+                score += 12
+            if want_male and any(m in hay for m in ("ravi", "mark", "david")):
+                score += 20
+                if "ravi" in hay and want_india:
+                    score += 15
+                elif "mark" in hay and not want_india:
+                    score += 8
+            elif want_female and any(f in hay for f in ("heera", "zira")):
+                score += 20
+                if "heera" in hay and want_india:
+                    score += 15
+                elif "zira" in hay and not want_india:
+                    score += 10
+            if "desktop" not in hay:
+                # Prefer newer Windows 10/11 OneCore voices when available
+                score += 4
+            if score > best_score:
+                best_score = score
+                best_tok = tok
+        except Exception:
+            continue
+    return best_tok
+
+
+def _synthesize_sapi_com_wav(text: str, rate: str = "+0%", voice: str = "") -> dict:
+    """In-process Windows SAPI5 + OneCore COM speech synthesis (~25-60ms, zero shell spawn)."""
+    if os.name != "nt":
+        return {"success": False, "error": "Non-Windows OS"}
+    try:
+        import pythoncom  # type: ignore
+        import win32com.client  # type: ignore
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+    did_init = False
+    try:
+        pythoncom.CoInitialize()
+        did_init = True
+    except Exception:
+        pass
+
+    try:
+        sp = win32com.client.Dispatch("SAPI.SpVoice")
+        chosen_desc = "Windows OneCore Native"
+        selected = False
+        try:
+            cat = win32com.client.Dispatch("SAPI.SpObjectTokenCategory")
+            cat.SetId(r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices", False)
+            tokens = cat.EnumerateTokens()
+            if tokens and tokens.Count > 0:
+                tok = _pick_sapi_voice_token(tokens, preferred_voice=voice)
+                if tok is not None:
+                    sp.Voice = tok
+                    chosen_desc = tok.GetDescription() or chosen_desc
+                    selected = True
+        except Exception:
+            selected = False
+
+        if not selected:
+            try:
+                tokens = sp.GetVoices()
+                if tokens and tokens.Count > 0:
+                    tok = _pick_sapi_voice_token(tokens, preferred_voice=voice)
+                    if tok is not None:
+                        sp.Voice = tok
+                        chosen_desc = tok.GetDescription() or "Windows SAPI5 Native"
+            except Exception:
+                pass
+
+        sp.Rate = _edge_rate_to_sapi_rate(rate)
+        ms = win32com.client.Dispatch("SAPI.SpMemoryStream")
+        wf = ms.Format.GetWaveFormatEx()
+        sp.AudioOutputStream = ms
+        sp.Speak(text)
+        pcm = bytes(ms.GetData() or b"")
+        if not pcm:
+            return {"success": False, "error": "Windows SAPI produced empty PCM"}
+
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(max(1, int(getattr(wf, "Channels", 1) or 1)))
+            w.setsampwidth(max(1, int(getattr(wf, "BitsPerSample", 16) or 16) // 8))
+            w.setframerate(max(8000, int(getattr(wf, "SamplesPerSec", 22050) or 22050)))
+            w.writeframes(pcm)
+        wav_bytes = buf.getvalue()
+        wav_b64 = base64.b64encode(wav_bytes).decode("ascii")
+        return {
+            "success": True,
+            "engine": "windows-native",
+            "voice": chosen_desc,
+            "rate": str(rate or "+0%"),
+            "data_url": f"data:audio/wav;base64,{wav_b64}",
+            "audio_b64": wav_b64,
+            "format": "audio/wav",
+            "bytes_length": len(wav_bytes),
+            "offline_fallback": True,
+        }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+    finally:
+        if did_init:
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+
+
+def synthesize_wav_offline(text: str, rate: str = "+0%", voice: str = "") -> dict:
+    """Generates WAV speech audio offline via in-process Windows SAPI5/OneCore, with PowerShell fallback."""
     clean = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", str(text or "")).strip()
     if os.name != "nt" or not clean:
         return {"success": False, "error": "Offline TTS unavailable"}
+
+    com_res = _synthesize_sapi_com_wav(clean, rate=rate, voice=voice)
+    if com_res.get("success"):
+        return com_res
 
     sapi_rate = _edge_rate_to_sapi_rate(rate)
     b64_text = base64.b64encode(clean.encode("utf-8")).decode("ascii")
@@ -158,6 +292,7 @@ try {{
             wav_bytes = base64.b64decode(wav_b64)
             return {
                 "success": True,
+                "engine": "windows-native",
                 "voice": "Windows-SystemSpeech-Offline",
                 "rate": str(rate or "+0%"),
                 "data_url": f"data:audio/wav;base64,{wav_b64}",
@@ -166,7 +301,7 @@ try {{
                 "bytes_length": len(wav_bytes),
                 "offline_fallback": True,
             }
-        return {"success": False, "error": err or "Offline speech synthesis failed"}
+        return {"success": False, "error": err or com_res.get("error") or "Offline speech synthesis failed"}
     except Exception as e:
         return {"success": False, "error": str(e)}
 

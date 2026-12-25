@@ -158,13 +158,39 @@ def normalize_rate(rate: str) -> str:
     val = min(150, val)
     return f"+{val}%"
 
-async def _synthesize_once_async(text: str, voice: str, rate: str, pitch: str) -> bytes:
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
-    audio_data = bytearray()
-    async for chunk in communicate.stream():
-        if chunk["type"] == "audio":
-            audio_data.extend(chunk["data"])
-    return bytes(audio_data)
+def normalize_tts_service(service: str = None) -> str:
+    """Normalizes TTS engine identifier to 'edge-tts' (default) or 'windows-native'."""
+    raw = str(service or "").strip().lower()
+    if raw in ("windows-native", "windows_native", "windows", "native", "local", "offline", "sapi", "sapi5"):
+        return "windows-native"
+    return "edge-tts"
+
+
+async def _synthesize_once_async(
+    text: str,
+    voice: str,
+    rate: str,
+    pitch: str,
+    connect_timeout: int = 4,
+    receive_timeout: int = 7,
+    attempt_timeout: float = 8.0,
+) -> bytes:
+    async def _collect() -> bytes:
+        communicate = edge_tts.Communicate(
+            text=text,
+            voice=voice,
+            rate=rate,
+            pitch=pitch,
+            connect_timeout=connect_timeout,
+            receive_timeout=receive_timeout,
+        )
+        audio_data = bytearray()
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio_data.extend(chunk["data"])
+        return bytes(audio_data)
+
+    return await asyncio.wait_for(_collect(), timeout=attempt_timeout)
 
 
 async def _synthesize_with_retries_async(
@@ -172,23 +198,27 @@ async def _synthesize_with_retries_async(
     voice: str = "en-IN-NeerjaNeural",
     rate: str = "+0%",
     pitch: str = "+0Hz",
-    max_attempts: int = 4,
+    max_attempts: int = 2,
     allow_fallback: bool = True,
 ) -> tuple:
-    """Synthesizes speech with retries against transient Edge-TTS NoAudioReceived drops."""
+    """Synthesizes speech with tight per-attempt timeouts so transient Edge stalls fail over quickly."""
     last_err = None
-    attempts = [(voice, rate, d) for d in (0.0, 0.15, 0.35, 0.65)[:max_attempts]]
+    attempts = [(voice, rate, d) for d in (0.0, 0.12)[:max(1, max_attempts)]]
 
     if allow_fallback:
-        for fb_voice in ("en-IN-NeerjaNeural", "en-US-JennyNeural"):
-            if fb_voice != voice:
-                attempts.append((fb_voice, rate, 0.25))
+        fb_voice = "en-US-JennyNeural" if voice == "en-IN-NeerjaNeural" else "en-IN-NeerjaNeural"
+        attempts.append((fb_voice, rate, 0.1))
 
     for idx, (target_voice, target_rate, delay_sec) in enumerate(attempts):
         if idx > 0 and delay_sec > 0:
             await asyncio.sleep(delay_sec)
         try:
-            data = await _synthesize_once_async(text=text, voice=target_voice, rate=target_rate, pitch=pitch)
+            data = await _synthesize_once_async(
+                text=text,
+                voice=target_voice,
+                rate=target_rate,
+                pitch=pitch,
+            )
             if data:
                 return data, target_voice
             last_err = RuntimeError("Empty audio generated")
@@ -198,12 +228,21 @@ async def _synthesize_with_retries_async(
     raise last_err if last_err else RuntimeError("Edge TTS failed without returning audio.")
 
 
+def _store_audio_cache(cache_key: str, entry: dict) -> None:
+    with _CACHE_LOCK:
+        while len(_AUDIO_CACHE) >= _MAX_TTS_CACHE_ITEMS:
+            _AUDIO_CACHE.popitem(last=False)
+        _AUDIO_CACHE[cache_key] = entry
+        _AUDIO_CACHE.move_to_end(cache_key)
+
+
 def synthesize_text(
     text: str,
     voice: str = "en-IN-NeerjaNeural",
     rate: str = "+0%",
     pitch: str = "+0Hz",
     allow_fallback: bool = True,
+    service: str = None,
 ) -> dict:
     if not text or not text.strip():
         return {"success": False, "error": "Empty text"}
@@ -211,8 +250,15 @@ def synthesize_text(
     clean_text = text.strip()
     norm_voice = (voice or "en-IN-NeerjaNeural").strip()
     norm_rate = normalize_rate(rate)
+    if service is None:
+        try:
+            service = db.load_config().get("tts_service", "edge-tts")
+        except Exception:
+            service = "edge-tts"
+    active_service = normalize_tts_service(service)
+
     text_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()[:24]
-    cache_key = f"{norm_voice}_{norm_rate}_{pitch}_{text_hash}"
+    cache_key = f"{active_service}_{norm_voice}_{norm_rate}_{pitch}_{text_hash}"
     with _CACHE_LOCK:
         cached_entry = _AUDIO_CACHE.get(cache_key)
         if cached_entry is not None:
@@ -221,101 +267,131 @@ def synthesize_text(
         if isinstance(cached_entry, dict):
             return {
                 "success": True,
+                "engine": cached_entry.get("engine") or active_service,
                 "voice": cached_entry.get("voice") or norm_voice,
                 "data_url": cached_entry.get("data_url", ""),
                 "audio_b64": cached_entry.get("audio_b64", ""),
                 "format": cached_entry.get("format", "audio/mp3"),
+                "fallback_used": bool(cached_entry.get("fallback_used", False)),
                 "cached": True
             }
         else:
             b64_part = cached_entry.split(",")[-1] if "," in cached_entry else cached_entry
             return {
                 "success": True,
+                "engine": active_service,
                 "voice": norm_voice,
                 "data_url": cached_entry,
                 "audio_b64": b64_part,
                 "format": "audio/mp3",
+                "fallback_used": False,
                 "cached": True
             }
 
-    try:
-        t0 = time.time()
-        spoken_text = clean_text_for_speech(clean_text)
-        if not spoken_text:
-            spoken_text = clean_text
-        # Strip XML control bytes that can trigger Edge-TTS SSML rejection
-        spoken_text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", spoken_text).strip()
-        if not spoken_text or not re.search(r"[^\W_]", spoken_text, re.UNICODE):
-            return {"success": False, "error": "No speakable words in text"}
+    spoken_text = clean_text_for_speech(clean_text) or clean_text
+    # Strip XML control bytes that can trigger Edge-TTS SSML rejection
+    spoken_text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", spoken_text).strip()
+    if not spoken_text or not re.search(r"[^\W_]", spoken_text, re.UNICODE):
+        return {"success": False, "error": "No speakable words in text"}
 
+    t0 = time.time()
+    if active_service == "windows-native":
+        local_res = offline_fallback.synthesize_wav_offline(spoken_text, rate=norm_rate, voice=norm_voice)
+        if local_res.get("success"):
+            out = {
+                **local_res,
+                "engine": "windows-native",
+                "fallback_used": False,
+                "offline_fallback": False,
+                "duration_sec": round(time.time() - t0, 3),
+            }
+            if len(clean_text) <= _MAX_TTS_CACHE_CHARS:
+                _store_audio_cache(cache_key, {
+                    "engine": "windows-native",
+                    "voice": out.get("voice"),
+                    "data_url": out.get("data_url", ""),
+                    "audio_b64": out.get("audio_b64", ""),
+                    "format": "audio/wav",
+                    "fallback_used": False,
+                })
+            return out
+        return {"success": False, "error": local_res.get("error") or "Windows native speech synthesis failed"}
+
+    try:
         raw_mp3, used_voice = _run_tts_coro(
             _synthesize_with_retries_async(
                 spoken_text,
                 voice=norm_voice,
                 rate=norm_rate,
                 pitch=pitch,
-                max_attempts=4,
+                max_attempts=2,
                 allow_fallback=allow_fallback,
-            )
+            ),
+            timeout=14.0,
         )
         if not raw_mp3:
-            return {"success": False, "error": "Empty audio generated"}
+            raise RuntimeError("Empty audio generated")
 
         b64 = base64.b64encode(raw_mp3).decode("ascii")
         data_url = f"data:audio/mp3;base64,{b64}"
 
         if len(clean_text) <= _MAX_TTS_CACHE_CHARS:
-            with _CACHE_LOCK:
-                while len(_AUDIO_CACHE) >= _MAX_TTS_CACHE_ITEMS:
-                    _AUDIO_CACHE.popitem(last=False)
-                _AUDIO_CACHE[cache_key] = {
-                    "voice": used_voice,
-                    "data_url": data_url,
-                    "audio_b64": b64,
-                    "format": "audio/mp3"
-                }
-                _AUDIO_CACHE.move_to_end(cache_key)
+            _store_audio_cache(cache_key, {
+                "engine": "edge-tts",
+                "voice": used_voice,
+                "data_url": data_url,
+                "audio_b64": b64,
+                "format": "audio/mp3",
+                "fallback_used": False,
+            })
 
         return {
             "success": True,
+            "engine": "edge-tts",
             "voice": used_voice,
             "rate": norm_rate,
             "data_url": data_url,
             "audio_b64": b64,
             "format": "audio/mp3",
             "bytes_length": len(raw_mp3),
-            "duration_sec": round(time.time() - t0, 2)
+            "fallback_used": False,
+            "duration_sec": round(time.time() - t0, 3)
         }
     except Exception as e:
         try:
             cfg = db.load_config()
             if allow_fallback and cfg.get("enable_offline_fallback", True):
-                spoken_fb = clean_text_for_speech(clean_text) or clean_text
-                fb = offline_fallback.synthesize_wav_offline(spoken_fb, rate=norm_rate)
+                fb = offline_fallback.synthesize_wav_offline(spoken_text, rate=norm_rate, voice=norm_voice)
                 if fb.get("success"):
+                    fb_out = {
+                        **fb,
+                        "engine": "windows-native",
+                        "fallback_used": True,
+                        "fallback_reason": str(e),
+                        "duration_sec": round(time.time() - t0, 3),
+                    }
                     if len(clean_text) <= _MAX_TTS_CACHE_CHARS:
-                        with _CACHE_LOCK:
-                            while len(_AUDIO_CACHE) >= _MAX_TTS_CACHE_ITEMS:
-                                _AUDIO_CACHE.popitem(last=False)
-                            _AUDIO_CACHE[cache_key] = {
-                                "voice": fb.get("voice"),
-                                "data_url": fb.get("data_url", ""),
-                                "audio_b64": fb.get("audio_b64", ""),
-                                "format": "audio/wav",
-                            }
-                            _AUDIO_CACHE.move_to_end(cache_key)
-                    return fb
+                        _store_audio_cache(cache_key, {
+                            "engine": "windows-native",
+                            "voice": fb_out.get("voice"),
+                            "data_url": fb_out.get("data_url", ""),
+                            "audio_b64": fb_out.get("audio_b64", ""),
+                            "format": "audio/wav",
+                            "fallback_used": True,
+                        })
+                    return fb_out
         except Exception:
             pass
         return {"success": False, "error": str(e)}
 
 
-def get_demo_audio(voice: str = "en-IN-NeerjaNeural", rate: str = "+0%") -> dict:
+def get_demo_audio(voice: str = "en-IN-NeerjaNeural", rate: str = "+0%", service: str = None) -> dict:
     matched = next((v for v in EDGE_VOICES if v["id"] == voice), None)
     if not matched:
         matched = EDGE_VOICES[0]
     sample_text = matched["sample"]
-    return synthesize_text(sample_text, voice=matched["id"], rate=rate, allow_fallback=False)
+    norm_svc = normalize_tts_service(service) if service is not None else "edge-tts"
+    return synthesize_text(sample_text, voice=matched["id"], rate=rate, allow_fallback=False, service=norm_svc)
 
 
 def get_voices_catalog() -> list:

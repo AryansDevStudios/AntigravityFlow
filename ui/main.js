@@ -751,6 +751,13 @@ const DEFAULT_APP_CONFIG = {
   pill_accent: 'gold',
   pill_position: 'right',
   pill_hide_from_capture: false,
+  pill_show_transcript: true,
+  pill_transcript_size: 12,
+  pill_transcript_opacity: 58,
+  pill_transcript_max_width: 320,
+  pill_auto_orient: true,
+  pill_custom_x: -1,
+  pill_custom_y: -1,
   undo_paste_hotkey: 'alt+z',
   smart_cursor_formatting: true,
   enable_offline_fallback: true,
@@ -3631,19 +3638,23 @@ ipcMain.handle('get-tts-voices', async () => {
 ipcMain.handle('play-tts-demo', async (event, payload) => {
   const voice = typeof payload === 'string' ? payload : (payload && payload.voice) || 'en-IN-NeerjaNeural';
   let rate = (payload && typeof payload === 'object' && payload.rate) ? payload.rate : null;
-  if (!rate && fs.existsSync(CONFIG_PATH)) {
+  let service = (payload && typeof payload === 'object' && (payload.service || payload.tts_service))
+    ? (payload.service || payload.tts_service)
+    : null;
+  if ((!rate || !service) && fs.existsSync(CONFIG_PATH)) {
     try {
       const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8') || '{}');
-      rate = cfg.tts_rate || '+0%';
+      if (!rate) rate = cfg.tts_rate || '+0%';
+      if (!service) service = cfg.tts_service || 'edge-tts';
     } catch (_) {}
   }
-  const reqPayload = { voice, rate: rate || '+0%' };
+  const reqPayload = { voice, rate: rate || '+0%', service: service || 'edge-tts' };
   try {
-    const res = await callDaemonControl('/tts/demo', reqPayload, 15000);
+    const res = await callDaemonControl('/tts/demo', reqPayload, 14000);
     if (res && typeof res === 'object' && ('success' in res)) return res;
   } catch (_) {}
   return new Promise((resolve) => {
-    runBackendCommand('tts-demo', [JSON.stringify(reqPayload)], { timeout: 15000, maxBuffer: 10 * 1024 * 1024 }, (error, stdout) => {
+    runBackendCommand('tts-demo', [JSON.stringify(reqPayload)], { timeout: 14000, maxBuffer: 10 * 1024 * 1024 }, (error, stdout) => {
       if (!error && stdout) {
         try { return resolve(parseBackendJson(stdout)); } catch (_) {}
       }
@@ -3653,12 +3664,17 @@ ipcMain.handle('play-tts-demo', async (event, payload) => {
 });
 
 ipcMain.handle('synthesize-speech', async (event, params) => {
+  const reqParams = (params && typeof params === 'object') ? { ...params } : {};
+  if (!reqParams.service && reqParams.tts_service) {
+    reqParams.service = reqParams.tts_service;
+  }
+  const timeoutMs = reqParams.service === 'windows-native' ? 8000 : 15000;
   try {
-    const res = await callDaemonControl('/tts/synth', params, 18000);
+    const res = await callDaemonControl('/tts/synth', reqParams, timeoutMs);
     if (res && typeof res === 'object' && ('success' in res)) return res;
   } catch (_) {}
   return new Promise((resolve) => {
-    runBackendCommand('tts-synth', [JSON.stringify(params || {})], { timeout: 18000, maxBuffer: 10 * 1024 * 1024 }, (error, stdout) => {
+    runBackendCommand('tts-synth', [JSON.stringify(reqParams)], { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024 }, (error, stdout) => {
       if (!error && stdout) {
         try { return resolve(parseBackendJson(stdout)); } catch (_) {}
       }

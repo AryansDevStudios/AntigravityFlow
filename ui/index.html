@@ -1916,16 +1916,27 @@
             </div>
           </div>
 
-          <!-- Microsoft Edge Online Natural Voice & Speech Engine (TTS) Sub-Panel -->
+          <!-- Hybrid Voice Output & Speech Engine (TTS) Sub-Panel -->
           <div class="p-4 rounded-xl border border-amber-500/20 bg-amber-950/10 space-y-3.5">
             <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center justify-between flex-wrap gap-2">
-              <span class="flex items-center gap-2"><span class="text-amber-400 inline-flex items-center" data-icon="volume-2" data-icon-class="w-4 h-4"></span> Microsoft Edge Online Natural Voice &amp; Speech Engine</span>
-              <span class="text-[9px] font-mono text-amber-300 bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 rounded">NEURAL TTS</span>
+              <span class="flex items-center gap-2"><span class="text-amber-400 inline-flex items-center" data-icon="volume-2" data-icon-class="w-4 h-4"></span> Voice Output &amp; Speech Engine</span>
+              <span id="badge-tts-engine" class="text-[9px] font-mono text-amber-300 bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 rounded">NEURAL + LOCAL FALLBACK</span>
+            </div>
+
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div class="min-w-0">
+                <label for="cfg-tts-service" class="text-slate-200 font-semibold text-xs block">Speech Processing Engine</label>
+                <div class="text-[11px] text-slate-400 mt-0.5">Default uses fast sentence-pipelined Microsoft Edge Neural and falls back automatically to Windows On-Device SAPI if offline.</div>
+              </div>
+              <select id="cfg-tts-service" class="bg-[#111319] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer shrink-0">
+                <option value="edge-tts">Microsoft Edge Neural (Default — Auto Fallback)</option>
+                <option value="windows-native">Windows Native On-Device (~30ms Instant Local)</option>
+              </select>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div class="space-y-1.5">
-                <label class="block text-slate-300 font-semibold text-xs">Neural Voice Character &amp; Regional Model</label>
+                <label class="block text-slate-300 font-semibold text-xs">Voice Character &amp; Regional Profile</label>
                 <div class="flex items-center gap-2">
                   <select id="cfg-tts-voice" class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer">
                     <option value="en-IN-NeerjaNeural">[IN] Neerja (English - India, Natural Female)</option>
@@ -1966,7 +1977,7 @@
                 <input id="cfg-tts-enabled" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
                 <div>
                   <div class="text-slate-200 font-medium">Enable Real-Time Voice Speech Output</div>
-                  <div class="text-[11px] text-slate-500 mt-0.5">Synthesizes AI responses via Microsoft Edge Neural Natural voices</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Synthesizes AI responses via Microsoft Edge Neural (sentence-pipelined) or Windows Native SAPI</div>
                 </div>
               </label>
 
@@ -2349,12 +2360,18 @@
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="text-xs font-semibold text-white flex items-center gap-1.5">
                 <span class="text-emerald-400 inline-flex items-center" data-icon="layers" data-icon-class="w-3.5 h-3.5"></span>
-                <span>Floating Flow Indicator</span>
+                <span>Floating Flow Indicator &amp; Live Transcription</span>
               </div>
-              <button id="btn-dash-preview-pill" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 transition">
-                <span data-icon="eye" data-icon-class="w-3 h-3"></span>
-                <span>Preview Indicator</span>
-              </button>
+              <div class="flex items-center gap-2">
+                <button id="btn-dash-reset-pill-pos" type="button" class="px-2.5 py-1 rounded-lg bg-[#14151b] hover:bg-[#1e212b] text-slate-300 border border-[#2b2e3b] text-[11px] font-medium cursor-pointer inline-flex items-center gap-1 transition" title="Snap indicator back to selected edge">
+                  <span data-icon="rotate-ccw" data-icon-class="w-3 h-3"></span>
+                  <span>Reset Position</span>
+                </button>
+                <button id="btn-dash-preview-pill" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 transition">
+                  <span data-icon="eye" data-icon-class="w-3 h-3"></span>
+                  <span>Preview Indicator</span>
+                </button>
+              </div>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -2425,6 +2442,41 @@
                   <span class="text-slate-200 font-medium">Hide from Screen Share</span>
                   <input id="cfg-pill-hide-capture" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer">
                 </label>
+              </div>
+            </div>
+
+            <!-- Live Side Transcription & Draggable Auto-Orient Controls -->
+            <div class="pt-3 border-t border-[#242733] space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <span data-icon="type" data-icon-class="w-3.5 h-3.5"></span>
+                  <span>Faint Real-Time Transcription Overlay &amp; Drag Behavior</span>
+                </span>
+                <span class="text-[10px] text-slate-400">Drag the bar anywhere: left/right switches Vertical, top/bottom switches Horizontal</span>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <div class="flex flex-col justify-center gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733]">
+                  <label class="flex items-center justify-between gap-2 cursor-pointer">
+                    <span class="text-slate-200 font-medium">Live Transcription Beside Bar</span>
+                    <input id="cfg-pill-show-transcript" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
+                  </label>
+                  <label class="flex items-center justify-between gap-2 cursor-pointer">
+                    <span class="text-slate-200 font-medium">Auto-Orient on Drag</span>
+                    <input id="cfg-pill-auto-orient" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
+                  </label>
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Opacity (Faint)</span><span id="badge-pill-transcript-opacity" class="font-mono text-amber-400">58%</span></div>
+                  <input id="cfg-pill-transcript-opacity" type="range" min="20" max="95" step="1" value="58" class="w-full accent-amber-500 cursor-pointer">
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Font Size</span><span id="badge-pill-transcript-size" class="font-mono text-amber-400">12px</span></div>
+                  <input id="cfg-pill-transcript-size" type="range" min="9" max="20" step="1" value="12" class="w-full accent-amber-500 cursor-pointer">
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Max Width</span><span id="badge-pill-transcript-width" class="font-mono text-amber-400">320px</span></div>
+                  <input id="cfg-pill-transcript-width" type="range" min="180" max="520" step="10" value="320" class="w-full accent-amber-500 cursor-pointer">
+                </div>
               </div>
             </div>
           </div>
@@ -3725,7 +3777,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const asstPrompt = cfg.ai_assistant_system_prompt || savedAsstPresets[asstMode] || ASST_PRESETS[asstMode] || ASST_PRESETS.general;
       setVal('cfg-asst-prompt', asstPrompt);
 
-      // Edge TTS & Theme Settings
+      // Voice Engine (Edge Neural Default vs Windows Native On-Device) & Theme Settings
+      const ttsServiceChoice = (cfg.tts_service === 'windows-native') ? 'windows-native' : 'edge-tts';
+      setVal('cfg-tts-service', ttsServiceChoice);
+      const ttsEngineBadge = document.getElementById('badge-tts-engine');
+      if (ttsEngineBadge) {
+        ttsEngineBadge.textContent = ttsServiceChoice === 'windows-native' ? 'ON-DEVICE SAPI' : 'NEURAL + LOCAL FALLBACK';
+      }
       const desiredVoice = cfg.tts_voice || 'en-IN-NeerjaNeural';
       setVal('cfg-tts-voice', desiredVoice);
       loadTtsVoicesToUI(desiredVoice);
@@ -3786,6 +3844,17 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const bPSens = document.getElementById('badge-pill-sensitivity'); if (bPSens) bPSens.textContent = `${pillSens.toFixed(1)}x`;
       setCheck('cfg-pill-show-text', Boolean(cfg.pill_show_text));
       setCheck('cfg-pill-hide-capture', Boolean(cfg.pill_hide_from_capture));
+      setCheck('cfg-pill-show-transcript', cfg.pill_show_transcript !== false);
+      setCheck('cfg-pill-auto-orient', cfg.pill_auto_orient !== false);
+      const tOp = Math.max(20, Math.min(95, Number(cfg.pill_transcript_opacity ?? 58) || 58));
+      const tSize = Math.max(9, Math.min(20, Number(cfg.pill_transcript_size ?? 12) || 12));
+      const tWidth = Math.max(180, Math.min(520, Number(cfg.pill_transcript_max_width ?? 320) || 320));
+      setVal('cfg-pill-transcript-opacity', tOp);
+      const bTOp = document.getElementById('badge-pill-transcript-opacity'); if (bTOp) bTOp.textContent = `${tOp}%`;
+      setVal('cfg-pill-transcript-size', tSize);
+      const bTSize = document.getElementById('badge-pill-transcript-size'); if (bTSize) bTSize.textContent = `${tSize}px`;
+      setVal('cfg-pill-transcript-width', tWidth);
+      const bTW = document.getElementById('badge-pill-transcript-width'); if (bTW) bTW.textContent = `${tWidth}px`;
     }
 
     let liveModelsCatalogLoaded = false;
@@ -3972,7 +4041,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const asstPromptEl = document.getElementById('cfg-asst-prompt');
       const asstPromptVal = (asstPromptEl && asstPromptEl.value.trim()) ? asstPromptEl.value.trim() : (currentConfig.ai_assistant_system_prompt || ASST_PRESETS[asstMode] || ASST_PRESETS.general);
 
-      // Edge TTS & Theme values
+      // Voice Engine (Edge Neural vs Windows Native) & Theme values
+      const ttsServiceEl = document.getElementById('cfg-tts-service');
+      const ttsService = (ttsServiceEl?.value === 'windows-native') ? 'windows-native' : (ttsServiceEl ? 'edge-tts' : (currentConfig.tts_service || 'edge-tts'));
+
       const ttsVoiceEl = document.getElementById('cfg-tts-voice');
       const ttsVoice = ttsVoiceEl?.value || currentConfig.tts_voice || 'en-IN-NeerjaNeural';
 
@@ -4110,7 +4182,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         ai_assistant_system_prompt: asstPromptVal,
         ai_assistant_custom_prompt: (asstMode === 'custom') ? asstPromptVal : (currentConfig.ai_assistant_custom_prompt || ASST_PRESETS.custom),
         ai_assistant_presets: asstPresets,
-        tts_service: 'edge-tts',
+        tts_service: ttsService,
         tts_voice: ttsVoice,
         tts_enabled: ttsEnabled,
         tts_auto_speak_voice: ttsAutoSpeak,
@@ -4138,7 +4210,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         pill_blur: parseInt(document.getElementById('cfg-pill-blur')?.value ?? '35', 10),
         pill_sensitivity: parseFloat(document.getElementById('cfg-pill-sensitivity')?.value || '1.2') || 1.2,
         pill_show_text: Boolean(document.getElementById('cfg-pill-show-text')?.checked),
-        pill_hide_from_capture: Boolean(document.getElementById('cfg-pill-hide-capture')?.checked)
+        pill_hide_from_capture: Boolean(document.getElementById('cfg-pill-hide-capture')?.checked),
+        pill_show_transcript: document.getElementById('cfg-pill-show-transcript')?.checked !== false,
+        pill_transcript_size: parseInt(document.getElementById('cfg-pill-transcript-size')?.value || '12', 10) || 12,
+        pill_transcript_opacity: parseInt(document.getElementById('cfg-pill-transcript-opacity')?.value ?? '58', 10),
+        pill_transcript_max_width: parseInt(document.getElementById('cfg-pill-transcript-width')?.value || '320', 10) || 320,
+        pill_auto_orient: document.getElementById('cfg-pill-auto-orient')?.checked !== false,
+        pill_custom_x: Number.isFinite(Number(currentConfig.pill_custom_x)) ? Number(currentConfig.pill_custom_x) : -1,
+        pill_custom_y: Number.isFinite(Number(currentConfig.pill_custom_y)) ? Number(currentConfig.pill_custom_y) : -1
       };
 
       if (ttsRateEl) ttsRateEl.value = ttsRate;
@@ -4164,6 +4243,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const btnPlayVoiceDemoSettings = document.getElementById('btn-play-voice-demo-settings');
     if (btnPlayVoiceDemoSettings) {
       btnPlayVoiceDemoSettings.addEventListener('click', async () => {
+        const s = document.getElementById('cfg-tts-service')?.value || 'edge-tts';
         const v = document.getElementById('cfg-tts-voice')?.value || 'en-IN-NeerjaNeural';
         const r = normalizeTtsRate(document.getElementById('cfg-tts-rate')?.value || '+0%');
         const statusEl = document.getElementById('tts-demo-status');
@@ -4177,7 +4257,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         btnPlayVoiceDemoSettings.innerHTML = `<span class="inline-flex items-center gap-1.5">${_icon('loader', 'w-3.5 h-3.5 animate-spin')}<span>Playing...</span></span>`;
         try {
           if (window.api && window.api.playTtsDemo) {
-            const res = await window.api.playTtsDemo({ voice: v, rate: r });
+            const res = await window.api.playTtsDemo({ voice: v, rate: r, service: s });
             if (res && res.success) {
               const audioSrc = res.data_url || (res.audio_b64 ? `data:${res.format || 'audio/mp3'};base64,${res.audio_b64}` : '');
               if (audioSrc) {
@@ -4285,7 +4365,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     // Instant real-time auto-save listeners on all settings toggles
-    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-smart-cursor-formatting', 'cfg-offline-fallback', 'cfg-app-profiles-enabled', 'cfg-paste-insertion-mode', 'cfg-voice-commands', 'cfg-secret-redaction', 'cfg-encrypt-text-history', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-audio-retention-days', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
+    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-smart-cursor-formatting', 'cfg-offline-fallback', 'cfg-app-profiles-enabled', 'cfg-paste-insertion-mode', 'cfg-voice-commands', 'cfg-secret-redaction', 'cfg-encrypt-text-history', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-audio-retention-days', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-service', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
         el.addEventListener('change', () => {
@@ -4294,22 +4374,36 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           } else if (id === 'cfg-app-profiles-enabled') {
             const box = document.getElementById('app-profiles-list');
             if (box) box.classList.toggle('opacity-45', !el.checked);
+          } else if (id === 'cfg-tts-service') {
+            const b = document.getElementById('badge-tts-engine');
+            if (b) b.textContent = el.value === 'windows-native' ? 'ON-DEVICE SAPI' : 'NEURAL + LOCAL FALLBACK';
           }
           saveAllConfig();
         });
       }
     });
 
-    ['cfg-pill-visibility', 'cfg-pill-layout', 'cfg-pill-position', 'cfg-pill-accent', 'cfg-pill-show-text', 'cfg-pill-hide-capture'].forEach(id => {
+    ['cfg-pill-visibility', 'cfg-pill-layout', 'cfg-pill-position', 'cfg-pill-accent', 'cfg-pill-show-text', 'cfg-pill-hide-capture', 'cfg-pill-show-transcript', 'cfg-pill-auto-orient'].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
         el.addEventListener('change', async () => {
+          if (id === 'cfg-pill-position') {
+            currentConfig.pill_custom_x = -1;
+            currentConfig.pill_custom_y = -1;
+          }
           await saveAllConfig();
           if (id !== 'cfg-pill-visibility' || el.value !== 'hidden') {
             window.api?.previewPill?.({ duration: 3.0 }).catch(() => {});
           }
         });
       }
+    });
+
+    document.getElementById('btn-dash-reset-pill-pos')?.addEventListener('click', async () => {
+      currentConfig.pill_custom_x = -1;
+      currentConfig.pill_custom_y = -1;
+      await saveAllConfig();
+      window.api?.previewPill?.({ duration: 3.0 }).catch(() => {});
     });
 
     [
@@ -4323,6 +4417,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       ['cfg-pill-opacity', 'badge-pill-opacity', v => `${v}%`, true],
       ['cfg-pill-blur', 'badge-pill-blur', v => `${v}%`, true],
       ['cfg-pill-sensitivity', 'badge-pill-sensitivity', v => `${parseFloat(v).toFixed(1)}x`, true],
+      ['cfg-pill-transcript-opacity', 'badge-pill-transcript-opacity', v => `${v}%`, true],
+      ['cfg-pill-transcript-size', 'badge-pill-transcript-size', v => `${v}px`, true],
+      ['cfg-pill-transcript-width', 'badge-pill-transcript-width', v => `${v}px`, true],
       ['cfg-mic-noise-floor', 'badge-mic-noise-floor', v => parseFloat(v).toFixed(4), false]
     ].forEach(([id, badgeId, fmt, isPill]) => {
       const el = document.getElementById(id);

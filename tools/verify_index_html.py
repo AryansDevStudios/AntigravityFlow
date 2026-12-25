@@ -22,6 +22,7 @@ for btn_id in [
     "cfg-asst-blur", "cfg-asst-corner-radius", "cfg-asst-always-on-top", "cfg-asst-hide-capture",
     "cfg-pill-visibility", "cfg-pill-layout", "cfg-pill-scale", "cfg-pill-text-size",
     "cfg-pill-opacity", "cfg-pill-blur", "cfg-pill-sensitivity", "btn-dash-preview-pill",
+    "cfg-pill-show-transcript", "cfg-pill-auto-orient", "cfg-pill-transcript-opacity", "cfg-pill-transcript-size", "cfg-pill-transcript-width", "btn-dash-reset-pill-pos",
     "cfg-undo-paste-hotkey", "btn-record-undo-paste",
     "cfg-smart-cursor-formatting", "cfg-offline-fallback", "cfg-app-profiles-enabled",
     "cfg-paste-insertion-mode", "cfg-voice-commands", "cfg-mic-noise-floor", "btn-test-mic",
@@ -33,7 +34,8 @@ for btn_id in [
     "ob-user-name", "ob-mic-device", "btn-ob-refresh-mics", "ob-mic-perm-banner",
     "btn-ob-open-mic-privacy", "ob-btn-test-mic", "ob-ptt-hotkey", "ob-paste-mode",
     "macros-mirror-voice-commands", "gen-mirror-app-profiles", "ai-mirror-secret-redaction",
-    "ai-pinned-prompts-list", "ai-new-pinned-input", "btn-ai-add-pinned", "about-ag-credit"
+    "ai-pinned-prompts-list", "ai-new-pinned-input", "btn-ai-add-pinned", "about-ag-credit",
+    "cfg-tts-service", "badge-tts-engine"
 ]:
     assert f'id="{btn_id}"' in html, f"Missing element #{btn_id}"
     print(f"[OK] Found element #{btn_id}")
@@ -49,9 +51,10 @@ for asst_id in [
     "asst-cust-font-size", "asst-cust-bg-opacity", "asst-cust-win-opacity", "asst-cust-blur",
     "pill-cust-visibility", "pill-cust-layout", "pill-cust-scale", "pill-cust-text-size",
     "pill-cust-opacity", "pill-cust-blur", "pill-cust-sensitivity", "btn-preview-pill",
+    "pill-cust-show-transcript", "pill-cust-auto-orient", "pill-cust-transcript-opacity", "pill-cust-transcript-size",
     "btn-voice-finish", "btn-voice-cancel", "btn-pin-prompt",
     "btn-pinned-menu", "pinned-snippets-popover", "policy-secret-redaction", "policy-screen-res",
-    "asst-powered-ag"
+    "policy-tts-service", "asst-powered-ag"
 ]:
     assert f'id="{asst_id}"' in asst_html, f"Missing assistant element #{asst_id}"
 assert 'http-equiv="Content-Security-Policy"' in asst_html, "Missing Content-Security-Policy meta tag in assistant.html"

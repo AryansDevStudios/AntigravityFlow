@@ -945,6 +945,79 @@ def test_screen_capture_resolution_presets():
     print("[PASS] Screenshot Resolution Presets (720p default + monitor-aware preset resolver + UI sync)")
 
 
+def test_instant_rendering_and_hybrid_tts():
+    """Verify fake UI typewriter throttling removal, sentence-pipelined Edge TTS, and local SAPI fallback."""
+    import edge_tts_service
+    import offline_fallback
+    import db
+
+    assert db.DEFAULT_CONFIG.get("tts_service") == "edge-tts", (
+        f"Expected default tts_service='edge-tts', got {db.DEFAULT_CONFIG.get('tts_service')!r}"
+    )
+    assert edge_tts_service.normalize_tts_service("edge-tts") == "edge-tts"
+    assert edge_tts_service.normalize_tts_service("windows-native") == "windows-native"
+    assert edge_tts_service.normalize_tts_service("local") == "windows-native"
+
+    # Real in-process Windows SAPI5/OneCore synthesis check (Option 2 engine)
+    if os.name == "nt":
+        local_res = edge_tts_service.synthesize_text(
+            "Hello! Testing local Windows speech engine speed.",
+            voice="en-IN-NeerjaNeural",
+            rate="+0%",
+            service="windows-native",
+        )
+        assert local_res.get("success") is True, f"Windows native TTS failed: {local_res}"
+        assert local_res.get("engine") == "windows-native"
+        assert local_res.get("format") == "audio/wav"
+        assert str(local_res.get("data_url", "")).startswith("data:audio/wav;base64,")
+        assert int(local_res.get("bytes_length", 0)) > 1000
+        # Ensure SAPI COM wav generator matches locale voice selection cleanly
+        direct_wav = offline_fallback.synthesize_wav_offline(
+            "Quick latency check.", rate="+10%", voice="en-IN-PrabhatNeural"
+        )
+        assert direct_wav.get("success") is True and direct_wav.get("format") == "audio/wav"
+
+    # Simulate Edge failure -> verify automatic Windows Native fallback when Edge fails
+    if os.name == "nt":
+        orig_coro = edge_tts_service._run_tts_coro
+        try:
+            def _boom(coro, *_args, **_kwargs):
+                try:
+                    coro.close()
+                except Exception:
+                    pass
+                raise RuntimeError("Simulated Edge offline/timeout")
+            edge_tts_service._run_tts_coro = _boom
+            fb_res = edge_tts_service.synthesize_text(
+                "Unique fallback test sentence ninety-two.",
+                voice="en-US-JennyNeural",
+                rate="+0%",
+                service="edge-tts",
+                allow_fallback=True,
+            )
+            assert fb_res.get("success") is True, f"Edge->local fallback failed: {fb_res}"
+            assert fb_res.get("engine") == "windows-native"
+            assert fb_res.get("fallback_used") is True
+        finally:
+            edge_tts_service._run_tts_coro = orig_coro
+
+    # Verify UI invariants: no fake 14ms token-interval throttling, no 1500-char blocking batch
+    with open(os.path.join(ROOT_DIR, "ui", "assistant.html"), "r", encoding="utf-8") as f:
+        asst_html = f.read()
+    assert "setInterval(() => {" not in asst_html, "Found removed fake typewriter setInterval in assistant.html"
+    assert "fullCleaned.length <= 1500" not in asst_html, "Found removed 1500-char synchronous TTS batch block"
+    assert "splitSpeechChunks(" in asst_html and "_schedulePrefetch(" in asst_html
+    assert 'id="policy-tts-service"' in asst_html
+
+    with open(os.path.join(ROOT_DIR, "ui", "index.html"), "r", encoding="utf-8") as f:
+        index_html = f.read()
+    assert 'id="cfg-tts-service"' in index_html
+    assert "tts_service: ttsService" in index_html
+    assert "tts_service: 'edge-tts'" not in index_html, "Found old hardcoded tts_service string in index.html"
+
+    print("[PASS] Instant Native Rendering + Pipelined Edge TTS & Windows OneCore SAPI Fallback")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -958,6 +1031,7 @@ def main():
     test_fast_startup_and_scheduler()
     test_flash_lite_default_selection()
     test_screen_capture_resolution_presets()
+    test_instant_rendering_and_hybrid_tts()
     print("\nAll automated security & architecture checks PASSED!")
 
 

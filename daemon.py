@@ -1742,7 +1742,8 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     res = edge_tts_service.synthesize_text(
                         text=data.get("text", ""),
                         voice=data.get("voice", "en-IN-NeerjaNeural"),
-                        rate=data.get("rate", "+0%")
+                        rate=data.get("rate", "+0%"),
+                        service=data.get("service") or data.get("tts_service"),
                     )
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/json')
@@ -1753,7 +1754,8 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     import edge_tts_service
                     res = edge_tts_service.get_demo_audio(
                         voice=data.get("voice", "en-IN-NeerjaNeural"),
-                        rate=data.get("rate", "+0%")
+                        rate=data.get("rate", "+0%"),
+                        service=data.get("service") or data.get("tts_service"),
                     )
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/json')
@@ -4313,6 +4315,22 @@ def main():
 
         daemon.pill = pill
         if pill:
+            def _save_dragged_pill_pos(cx: int, cy: int, edge: str, layout: str):
+                def _persist():
+                    try:
+                        patch = {
+                            "pill_custom_x": int(cx),
+                            "pill_custom_y": int(cy),
+                            "pill_position": str(edge or "right"),
+                            "pill_layout": str(layout or "vertical"),
+                        }
+                        if isinstance(daemon.cfg, dict):
+                            daemon.cfg.update(patch)
+                        db.save_config(patch)
+                    except Exception:
+                        pass
+                threading.Thread(target=_persist, daemon=True, name="PillPosSave").start()
+
             # Wire pill actions cleanly through ordered FIFO lifecycle queue so UI never blocks
             pill.on_cancel = lambda: daemon.enqueue_session_action("cancel", None, None)
             pill.on_confirm = lambda: daemon.enqueue_session_action("stop", None, None)
@@ -4320,6 +4338,7 @@ def main():
                 daemon.enqueue_session_action("start", "toggle", "dictate")
                 if not daemon.is_recording else daemon.enqueue_session_action("stop", None, None)
             )
+            pill.on_position_changed = _save_dragged_pill_pos
             pill.apply_config(daemon.cfg)
 
         print(f"\n[+] AntigravityFlow Dual-Lane Engine Active")

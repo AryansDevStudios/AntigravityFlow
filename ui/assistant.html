@@ -872,9 +872,9 @@
             <div class="min-w-0">
               <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
                 <span data-icon="volume-2" data-icon-class="w-3 h-3 text-amber-400"></span>
-                <span class="truncate">Neural Voice Replies</span>
+                <span class="truncate">Voice Replies (TTS)</span>
               </div>
-              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Enable Edge TTS speech engine</div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Speak answers via Edge or Local</div>
             </div>
             <input id="policy-tts-enabled" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0" checked>
           </label>
@@ -889,6 +889,20 @@
             </div>
             <input id="policy-tts-autospeak" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0" checked>
           </label>
+
+          <div class="sm:col-span-2 flex items-center justify-between gap-2 p-2 rounded-xl border" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="min-w-0">
+              <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
+                <span data-icon="cpu" data-icon-class="w-3 h-3 text-amber-400"></span>
+                <span class="truncate">Voice Output Engine</span>
+              </div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Default uses Edge Neural + auto Windows Native fallback</div>
+            </div>
+            <select id="policy-tts-service" class="border rounded-lg px-2 py-1 text-[10px] font-medium focus:outline-none cursor-pointer shrink-0" style="background: var(--input-bg); border-color: var(--input-border); color: var(--text-main);">
+              <option value="edge-tts">Edge Neural (Default)</option>
+              <option value="windows-native">Windows Native (On-Device)</option>
+            </select>
+          </div>
 
           <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
             <div class="min-w-0">
@@ -1110,6 +1124,28 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <span class="text-[10px] font-medium truncate" style="color: var(--text-main);">Live Transcription Beside Bar</span>
+            <input id="pill-cust-show-transcript" type="checkbox" class="cursor-pointer shrink-0" checked>
+          </label>
+          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <span class="text-[10px] font-medium truncate" style="color: var(--text-main);">Auto-Orient on Drag</span>
+            <input id="pill-cust-auto-orient" type="checkbox" class="cursor-pointer shrink-0" checked>
+          </label>
+          <div class="p-2 rounded-xl border space-y-1.5" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="flex items-center justify-between text-[10px]">
+              <span class="font-medium" style="color: var(--text-main);">Transcript Faintness</span>
+              <span id="pill-val-transcript-opacity" class="font-mono text-amber-400">58%</span>
+            </div>
+            <input id="pill-cust-transcript-opacity" type="range" min="20" max="95" step="1" value="58" class="asst-slider w-full">
+          </div>
+          <div class="p-2 rounded-xl border space-y-1.5" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="flex items-center justify-between text-[10px]">
+              <span class="font-medium" style="color: var(--text-main);">Transcript Font Size</span>
+              <span id="pill-val-transcript-size" class="font-mono text-amber-400">12px</span>
+            </div>
+            <input id="pill-cust-transcript-size" type="range" min="9" max="20" step="1" value="12" class="asst-slider w-full">
+          </div>
           <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
             <span class="text-[10px] font-medium truncate" style="color: var(--text-main);">Show Status Text</span>
             <input id="pill-cust-show-text" type="checkbox" class="cursor-pointer shrink-0">
@@ -1497,8 +1533,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     }
 
+    function normalizeTtsServiceName(svc) {
+      const raw = String(svc || '').trim().toLowerCase();
+      if (['windows-native', 'windows_native', 'windows', 'native', 'local', 'offline', 'sapi', 'sapi5'].includes(raw)) {
+        return 'windows-native';
+      }
+      return 'edge-tts';
+    }
+
     // =========================================================================
-    // Edge TTS Online Speech Engine with Streaming Pipeline Queue
+    // Hybrid Pipelined Voice Output Engine (Edge Neural + Windows On-Device)
     // =========================================================================
     class EdgeTTSQueue {
       constructor() {
@@ -1508,10 +1552,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         this.isPaused = false;
         this.audioPlayer = new Audio();
         this.enabled = true;
+        this.service = 'edge-tts';
         this.selectedVoice = 'en-IN-NeerjaNeural';
         this.rate = '+0%';
-        this.prefetchAudioSrc = null;
-        this.prefetchText = null;
+        this.prefetchMap = new Map();
+        this._maxPrefetchAhead = 2;
+        this._activeStatusLabel = 'Speaking...';
         this._playSessionId = 0;
 
         this.audioPlayer.addEventListener('ended', () => {
@@ -1525,7 +1571,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         });
       }
 
-      updatePillUI(isSpeaking, isPaused = false) {
+      updatePillUI(isSpeaking, isPaused = false, statusLabel = '') {
         if (!ttsSpeakingPill) return;
         if (isSpeaking) {
           ttsSpeakingPill.classList.remove('hidden');
@@ -1535,7 +1581,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             btnTtsPause.innerHTML = `${ic}<span>${isPaused ? 'Resume' : 'Pause'}</span>`;
           }
           if (ttsSpeakingText) {
-            ttsSpeakingText.textContent = isPaused ? 'Speech Paused' : 'Speaking...';
+            ttsSpeakingText.textContent = isPaused ? 'Speech Paused' : (statusLabel || this._activeStatusLabel || 'Speaking...');
           }
         } else {
           ttsSpeakingPill.classList.add('hidden');
@@ -1566,12 +1612,153 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           .trim();
       }
 
+      _splitLongSentence(sentence, maxLen) {
+        const s = String(sentence || '').trim();
+        if (!s || s.length <= maxLen) return s ? [s] : [];
+        const parts = [];
+        let remaining = s;
+        while (remaining.length > maxLen) {
+          let splitAt = -1;
+          const windowStr = remaining.slice(0, maxLen + 1);
+          const punctMatch = windowStr.match(/^.*[,;:—–-](?=\s)/);
+          if (punctMatch && punctMatch[0].length >= Math.floor(maxLen * 0.45)) {
+            splitAt = punctMatch[0].length;
+          } else {
+            splitAt = windowStr.lastIndexOf(' ');
+          }
+          if (splitAt <= Math.floor(maxLen * 0.35)) {
+            splitAt = maxLen;
+          }
+          const head = remaining.slice(0, splitAt).trim();
+          if (head) parts.push(head);
+          remaining = remaining.slice(splitAt).trim();
+        }
+        if (remaining) parts.push(remaining);
+        return parts;
+      }
+
+      splitSpeechChunks(text) {
+        const rawParas = String(text || '').split(/\r?\n\s*\r?\n|\r?\n/);
+        const rawSentences = [];
+        for (const para of rawParas) {
+          const cleaned = this.cleanChunk(para);
+          if (!cleaned || cleaned.length < 2 || !/[a-zA-Z0-9\p{L}\p{N}]/u.test(cleaned)) continue;
+          const segs = cleaned.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [cleaned];
+          for (const seg of segs) {
+            const st = seg.trim();
+            if (st && /[a-zA-Z0-9\p{L}\p{N}]/u.test(st)) {
+              rawSentences.push(st);
+            }
+          }
+        }
+        if (rawSentences.length === 0) return [];
+
+        // Keep Chunk 0 small (first sentence, <= 160 chars) so playback begins rapidly,
+        // while batching follow-up sentences up to ~280 chars for concurrent prefetch.
+        const chunks = [];
+        const FIRST_CHUNK_MAX = 160;
+        const NEXT_CHUNK_MAX = 280;
+
+        const firstPieces = this._splitLongSentence(rawSentences[0], FIRST_CHUNK_MAX);
+        chunks.push(firstPieces[0]);
+        const leftoverQueue = firstPieces.slice(1).concat(rawSentences.slice(1));
+
+        let currentChunk = '';
+        for (const item of leftoverQueue) {
+          const pieces = this._splitLongSentence(item, NEXT_CHUNK_MAX);
+          for (const piece of pieces) {
+            if (!currentChunk) {
+              currentChunk = piece;
+            } else if ((currentChunk.length + 1 + piece.length) <= NEXT_CHUNK_MAX) {
+              currentChunk = `${currentChunk} ${piece}`;
+            } else {
+              chunks.push(currentChunk);
+              currentChunk = piece;
+            }
+          }
+        }
+        if (currentChunk) chunks.push(currentChunk);
+        return chunks.filter(c => c && c.length >= 2 && /[a-zA-Z0-9\p{L}\p{N}]/u.test(c));
+      }
+
       feedToken(token) {
-        // No-op: Speech synthesis is strictly deferred until the entire message is completely generated and rendered
+        // Real-time assistant rendering is immediate; full speech starts via speakFullText() at t=0.
       }
 
       flush() {
-        // No-op: Full text is spoken via speakFullText when the complete response has arrived
+        // No-op: handled by speakFullText() sentence pipeline
+      }
+
+      _cacheKey(chunkText, serviceName, voiceName, rateStr) {
+        return `${serviceName}|${voiceName}|${rateStr}|${chunkText}`;
+      }
+
+      _synthesizeChunk(chunkText, expectedSid, overrideService = null) {
+        const svc = normalizeTtsServiceName(overrideService || this.service);
+        const voice = this.selectedVoice || 'en-IN-NeerjaNeural';
+        const rate = normalizeTtsRate(this.rate);
+        const key = this._cacheKey(chunkText, svc, voice, rate);
+
+        if (this.prefetchMap.has(key)) {
+          return this.prefetchMap.get(key);
+        }
+
+        const reqPromise = (async () => {
+          if (!(window.api && window.api.synthesizeSpeech)) return null;
+          let res = null;
+          try {
+            res = await window.api.synthesizeSpeech({
+              text: chunkText,
+              voice,
+              rate,
+              service: svc,
+            });
+          } catch (_) {
+            res = null;
+          }
+
+          if (expectedSid !== this._playSessionId || !this.isPlaying) return null;
+
+          // Defense-in-depth: if Edge Neural failed/timed out at IPC layer, retry on Windows Native local voice
+          if ((!res || !res.success) && svc !== 'windows-native') {
+            try {
+              const fbRes = await window.api.synthesizeSpeech({
+                text: chunkText,
+                voice,
+                rate,
+                service: 'windows-native',
+              });
+              if (fbRes && fbRes.success) {
+                res = { ...fbRes, fallback_used: true };
+              }
+            } catch (_) {}
+          }
+
+          if (res && res.success) {
+            const audioSrc = res.data_url || (res.audio_b64 ? `data:${res.format || 'audio/mp3'};base64,${res.audio_b64}` : '');
+            if (audioSrc) {
+              return {
+                audioSrc,
+                engine: res.engine || svc,
+                fallbackUsed: Boolean(res.fallback_used || res.offline_fallback),
+              };
+            }
+          }
+          return null;
+        })();
+
+        this.prefetchMap.set(key, reqPromise);
+        return reqPromise;
+      }
+
+      _schedulePrefetch(expectedSid) {
+        const count = Math.min(this._maxPrefetchAhead, this.queue.length);
+        for (let i = 0; i < count; i++) {
+          const nextText = this.queue[i];
+          if (nextText) {
+            this._synthesizeChunk(nextText, expectedSid).catch(() => {});
+          }
+        }
       }
 
       enqueue(passage) {
@@ -1584,73 +1771,42 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       async playNext() {
         if (this.queue.length === 0) {
           this.isPlaying = false;
-          this.prefetchAudioSrc = null;
-          this.prefetchText = null;
+          this.prefetchMap.clear();
           this.updatePillUI(false);
           return;
         }
 
         const sid = ++this._playSessionId;
         this.isPlaying = true;
-        this.updatePillUI(true, false);
+        this._activeStatusLabel = this.service === 'windows-native' ? 'Speaking (On-Device)...' : 'Speaking...';
+        this.updatePillUI(true, false, this._activeStatusLabel);
         const textToSpeak = this.queue.shift();
 
+        // Launch concurrent synthesis of upcoming sentences right away while Chunk 0 synthesizes/plays
+        this._schedulePrefetch(sid);
+
         try {
-          let audioSrc = null;
-          if (this.prefetchAudioSrc && this.prefetchText === textToSpeak) {
-            audioSrc = this.prefetchAudioSrc;
-            this.prefetchAudioSrc = null;
-            this.prefetchText = null;
-          } else {
-            if (window.api && window.api.synthesizeSpeech) {
-              const res = await window.api.synthesizeSpeech({
-                text: textToSpeak,
-                voice: this.selectedVoice,
-                rate: normalizeTtsRate(this.rate)
-              });
-
-              if (sid !== this._playSessionId || !this.isPlaying) return;
-              if (res && res.success) {
-                audioSrc = res.data_url || (res.audio_b64 ? `data:${res.format || 'audio/mp3'};base64,${res.audio_b64}` : '');
-              }
-            }
-          }
-
+          const synth = await this._synthesizeChunk(textToSpeak, sid);
           if (sid !== this._playSessionId || !this.isPlaying) return;
-          if (audioSrc) {
-            // Trigger background prefetch for next chunk (if any) while current audio plays
-            if (this.queue.length > 0) {
-              this.prefetchNextChunk(this.queue[0], sid);
+          if (synth && synth.audioSrc) {
+            if (synth.engine === 'windows-native') {
+              this._activeStatusLabel = (this.service === 'windows-native')
+                ? 'Speaking (On-Device)...'
+                : 'Speaking (Local Fallback)...';
+            } else {
+              this._activeStatusLabel = 'Speaking...';
             }
-            this.audioPlayer.src = audioSrc;
+            this.updatePillUI(true, false, this._activeStatusLabel);
+            this.audioPlayer.src = synth.audioSrc;
             await this.audioPlayer.play();
             return;
           }
         } catch (e) {
-          console.error('Edge TTS playback error:', e);
+          console.error('TTS playback error:', e);
         }
 
         if (sid !== this._playSessionId || !this.isPlaying) return;
-        // Advance to next chunk if error or empty
         this.playNext();
-      }
-
-      async prefetchNextChunk(nextText, expectedSid = this._playSessionId) {
-        if (!nextText || this.prefetchAudioSrc) return;
-        try {
-          if (window.api && window.api.synthesizeSpeech) {
-            const res = await window.api.synthesizeSpeech({
-              text: nextText,
-              voice: this.selectedVoice,
-              rate: normalizeTtsRate(this.rate)
-            });
-            if (expectedSid !== this._playSessionId || !this.isPlaying) return;
-            if (res && res.success) {
-              this.prefetchAudioSrc = res.data_url || (res.audio_b64 ? `data:${res.format || 'audio/mp3'};base64,${res.audio_b64}` : '');
-              this.prefetchText = nextText;
-            }
-          }
-        } catch (_) {}
       }
 
       pause() {
@@ -1664,7 +1820,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       resume() {
         if (this.isPaused) {
           this.isPaused = false;
-          this.updatePillUI(true, false);
+          this.updatePillUI(true, false, this._activeStatusLabel);
           this.audioPlayer.play().catch(() => {});
         }
       }
@@ -1673,8 +1829,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         this._playSessionId++;
         this.queue = [];
         this.bufferedText = '';
-        this.prefetchAudioSrc = null;
-        this.prefetchText = null;
+        this.prefetchMap.clear();
         this.isPlaying = false;
         this.isPaused = false;
         try {
@@ -1689,55 +1844,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         this.cancel();
         if (!this.enabled || !text) return;
 
-        const rawParas = String(text).split(/\r?\n\s*\r?\n/);
-        const fullCleaned = this.cleanChunk(text);
-        if (!fullCleaned || fullCleaned.length < 2) return;
-
-        // If the entire message is within typical speech length (<= 1500 chars),
-        // synthesize the entire message in a single audio call for completely fluid, natural speech.
-        if (fullCleaned.length <= 1500) {
-          this.enqueue(fullCleaned);
-          return;
-        }
-
-        // Group by major paragraphs BEFORE collapsing newlines, keeping natural cadence.
-        let chunks = [];
-        let currentChunk = '';
-        for (const p of rawParas) {
-          const pt = this.cleanChunk(p);
-          if (!pt) continue;
-          if (currentChunk && (currentChunk.length + pt.length) > 1000) {
-            chunks.push(currentChunk);
-            currentChunk = pt;
-          } else {
-            currentChunk = currentChunk ? (currentChunk + ' ' + pt) : pt;
-          }
-        }
-        if (currentChunk) chunks.push(currentChunk);
-
-        // Fallback sentence-grouping if no paragraph breaks produced multiple chunks
-        if (chunks.length <= 1) {
-          chunks = [];
-          const sentences = fullCleaned.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [fullCleaned];
-          let sChunk = '';
-          for (const s of sentences) {
-            const st = s.trim();
-            if (!st) continue;
-            if (sChunk && (sChunk.length + st.length) > 1000) {
-              chunks.push(sChunk);
-              sChunk = st;
-            } else {
-              sChunk = sChunk ? (sChunk + ' ' + st) : st;
-            }
-          }
-          if (sChunk) chunks.push(sChunk);
-        }
-
-        for (const chunk of chunks) {
-          const c = chunk.trim();
-          if (c && c.length >= 2 && /[a-zA-Z0-9]/.test(c)) {
-            this.enqueue(c);
-          }
+        const chunks = this.splitSpeechChunks(text);
+        if (!chunks.length) return;
+        this.queue.push(...chunks);
+        if (!this.isPlaying && !this.isPaused) {
+          this.playNext();
         }
       }
     }
@@ -2567,77 +2678,19 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           wireButtons(currentRawText);
         },
         streamText: (rawText, citations = [], steps = [], screenIntel = null, autoSpeak = false) => {
-          return new Promise((resolve) => {
-            currentRawText = rawText;
-            badgeEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span><span>STREAMING</span>`;
-
-            const tokens = rawText.match(/\S+\s*/g) || [rawText];
-            let tokenIndex = 0;
-            let displayedText = "";
-
-            textContainerEl.innerHTML = `
-              <span class="streamed-tokens font-sans break-words [overflow-wrap:anywhere] inline-block max-w-full"></span><span class="streaming-cursor inline-block w-1.5 h-3.5 bg-amber-400 animate-pulse ml-0.5 rounded-sm align-middle"></span>
-            `;
-
-            const tokensEl = textContainerEl.querySelector('.streamed-tokens');
-
-            function finalizeDisplay() {
-              if (streamTimer) clearInterval(streamTimer);
-              const parsedHtml = parseMarkdownWithMath(rawText);
-
-              let citationsHtml = '';
-              if (citations && citations.length > 0) {
-                citationsHtml = `
-                  <div class="pt-2 border-t border-white/[0.06] mt-2 space-y-1 min-w-0 max-w-full overflow-hidden">
-                    <span class="text-[9px] uppercase tracking-wider font-semibold text-slate-400">Web Sources:</span>
-                    <div class="flex items-center gap-1.5 flex-wrap min-w-0 max-w-full">
-                      ${citations.map((c, i) => {
-                        const rawUrl = String((c && c.url) || '');
-                        const safeUrl = (rawUrl.startsWith('https://') || rawUrl.startsWith('http://')) ? rawUrl : '#';
-                        const safeTitle = escapeHtml((c && (c.title || c.url)) || 'Source');
-                        return `
-                        <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-md border text-amber-300 font-mono text-[9px] transition flex items-center gap-1 no-underline min-w-0 max-w-full" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" title="${safeTitle}">
-                          <span class="shrink-0">[${i+1}]</span>
-                          <span class="truncate min-w-0">${safeTitle}</span>
-                        </a>
-                      `;
-                      }).join('')}
-                    </div>
-                  </div>
-                `;
-              }
-
-              textContainerEl.innerHTML = parsedHtml + citationsHtml;
-              badgeEl.innerHTML = `<span>AI_RESPONSE</span>`;
-
-              renderMath(textContainerEl);
-              enhanceTables(textContainerEl);
-              enhanceCodeBlocks(textContainerEl);
-              wireButtons(rawText);
-
-              scrollToBottom();
-              autoGrowWindow();
-
-              // Start Text-to-Speech only AFTER the complete message has arrived and rendered in the app
-              if (autoSpeak) {
-                ttsQueue.speakFullText(rawText);
-              }
-
-              resolve();
-            }
-
-            streamTimer = setInterval(() => {
-              if (tokenIndex < tokens.length) {
-                const batch = tokens.slice(tokenIndex, tokenIndex + 2).join('');
-                displayedText += batch;
-                tokensEl.textContent = displayedText;
-                tokenIndex += 2;
-                scrollToBottom();
-              } else {
-                finalizeDisplay();
-              }
-            }, 14);
-          });
+          if (streamTimer) {
+            clearInterval(streamTimer);
+            streamTimer = null;
+          }
+          const finalRaw = rawText || '';
+          // Kick off TTS synthesis immediately alongside native Markdown/code DOM rendering (no fake typewriter delay)
+          if (autoSpeak) {
+            ttsQueue.speakFullText(finalRaw);
+          }
+          bubbleApi.renderInstant(finalRaw, citations);
+          scrollToBottom();
+          autoGrowWindow();
+          return Promise.resolve();
         },
         error: (errMsg) => {
           if (streamTimer) clearInterval(streamTimer);
@@ -3890,6 +3943,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const policyEnableVision = document.getElementById('policy-enable-vision');
     const policyTtsEnabled = document.getElementById('policy-tts-enabled');
     const policyTtsAutoSpeak = document.getElementById('policy-tts-autospeak');
+    const policyTtsService = document.getElementById('policy-tts-service');
     const policySecretRedaction = document.getElementById('policy-secret-redaction');
     const policyScreenRes = document.getElementById('policy-screen-res');
     const policyThemeSelect = document.getElementById('policy-theme');
@@ -3981,12 +4035,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       applyThemeSetting(cfg.theme || 'auto');
       if (policyThemeSelect) policyThemeSelect.value = cfg.theme || 'auto';
 
+      if (cfg.tts_service !== undefined) ttsQueue.service = normalizeTtsServiceName(cfg.tts_service);
       if (cfg.tts_voice) ttsQueue.selectedVoice = cfg.tts_voice;
       if (cfg.tts_enabled !== undefined) ttsQueue.enabled = cfg.tts_enabled !== false;
       if (cfg.tts_rate !== undefined) ttsQueue.rate = normalizeTtsRate(cfg.tts_rate);
       ttsAutoSpeakVoice = cfg.tts_auto_speak_voice !== false;
       if (policyTtsEnabled) policyTtsEnabled.checked = cfg.tts_enabled !== false;
       if (policyTtsAutoSpeak) policyTtsAutoSpeak.checked = cfg.tts_auto_speak_voice !== false;
+      if (policyTtsService) policyTtsService.value = ttsQueue.service;
       if (policySecretRedaction) policySecretRedaction.checked = cfg.enable_secret_redaction !== false;
       populateAssistantScreenResOptions(cfg.screen_capture_resolution || '720p');
 
@@ -4141,7 +4197,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       pill_sensitivity: 1.2,
       pill_accent: 'gold',
       pill_position: 'right',
-      pill_hide_from_capture: false
+      pill_hide_from_capture: false,
+      pill_show_transcript: true,
+      pill_transcript_size: 12,
+      pill_transcript_opacity: 58,
+      pill_transcript_max_width: 320,
+      pill_auto_orient: true,
+      pill_custom_x: -1,
+      pill_custom_y: -1
     };
 
     function applyAssistantAppearanceStyle(cfg) {
@@ -4234,6 +4297,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setVal('pill-cust-accent', c.pill_accent || 'gold');
       setChk('pill-cust-show-text', Boolean(c.pill_show_text));
       setChk('pill-cust-hide-capture', Boolean(c.pill_hide_from_capture));
+      setChk('pill-cust-show-transcript', c.pill_show_transcript !== false);
+      setChk('pill-cust-auto-orient', c.pill_auto_orient !== false);
+      const tOp = Math.max(20, Math.min(95, Number(c.pill_transcript_opacity ?? 58) || 58));
+      const tSz = Math.max(9, Math.min(20, Number(c.pill_transcript_size ?? 12) || 12));
+      setVal('pill-cust-transcript-opacity', tOp);
+      setTxt('pill-val-transcript-opacity', `${tOp}%`);
+      setVal('pill-cust-transcript-size', tSz);
+      setTxt('pill-val-transcript-size', `${tSz}px`);
     }
 
     let custSaveTimer = null;
@@ -4413,12 +4484,25 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     bindRange('pill-cust-opacity', 'pill-val-opacity', 'pill_opacity', v => `${v}%`, v => parseInt(v, 10), true);
     bindRange('pill-cust-blur', 'pill-val-blur', 'pill_blur', v => `${v}%`, v => parseInt(v, 10), true);
     bindRange('pill-cust-sensitivity', 'pill-val-sensitivity', 'pill_sensitivity', v => `${v.toFixed(1)}x`, parseFloat, true);
+    bindRange('pill-cust-transcript-opacity', 'pill-val-transcript-opacity', 'pill_transcript_opacity', v => `${v}%`, v => parseInt(v, 10), true);
+    bindRange('pill-cust-transcript-size', 'pill-val-transcript-size', 'pill_transcript_size', v => `${v}px`, v => parseInt(v, 10), true);
 
     ['pill-cust-visibility', 'pill-cust-layout', 'pill-cust-position', 'pill-cust-accent'].forEach((id) => {
       const cfgKey = id.replace('pill-cust-', 'pill_');
       document.getElementById(id)?.addEventListener('change', (e) => {
-        queueSaveCustomization({ [cfgKey]: e.target.value }, e.target.value !== 'hidden');
+        const patch = { [cfgKey]: e.target.value };
+        if (id === 'pill-cust-position') {
+          patch.pill_custom_x = -1;
+          patch.pill_custom_y = -1;
+        }
+        queueSaveCustomization(patch, e.target.value !== 'hidden');
       });
+    });
+    document.getElementById('pill-cust-show-transcript')?.addEventListener('change', (e) => {
+      queueSaveCustomization({ pill_show_transcript: e.target.checked }, true);
+    });
+    document.getElementById('pill-cust-auto-orient')?.addEventListener('change', (e) => {
+      queueSaveCustomization({ pill_auto_orient: e.target.checked }, true);
     });
     document.getElementById('pill-cust-show-text')?.addEventListener('change', (e) => {
       queueSaveCustomization({ pill_show_text: e.target.checked }, true);
@@ -4501,6 +4585,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         ttsAutoSpeakVoice = policyTtsAutoSpeak.checked;
         if (window.api && window.api.saveConfig) {
           await window.api.saveConfig({ tts_auto_speak_voice: policyTtsAutoSpeak.checked });
+        }
+      });
+    }
+    if (policyTtsService) {
+      policyTtsService.addEventListener('change', async () => {
+        const nextSvc = normalizeTtsServiceName(policyTtsService.value);
+        ttsQueue.service = nextSvc;
+        ttsQueue.prefetchMap.clear();
+        if (window.api && window.api.saveConfig) {
+          await window.api.saveConfig({ tts_service: nextSvc });
         }
       });
     }

@@ -3295,7 +3295,8 @@ def main():
                 res = edge_tts_service.synthesize_text(
                     text=params.get("text", ""),
                     voice=params.get("voice", "en-IN-NeerjaNeural"),
-                    rate=params.get("rate", "+0%")
+                    rate=params.get("rate", "+0%"),
+                    service=params.get("service") or params.get("tts_service"),
                 )
                 _safe_print_json(res)
 
@@ -3306,10 +3307,12 @@ def main():
                     params = json.loads(raw_input)
                     voice = params.get("voice", "en-IN-NeerjaNeural")
                     rate = params.get("rate", "+0%")
+                    service = params.get("service") or params.get("tts_service")
                 except Exception:
                     voice = raw_input or "en-IN-NeerjaNeural"
                     rate = "+0%"
-                res = edge_tts_service.get_demo_audio(voice=voice, rate=rate)
+                    service = None
+                res = edge_tts_service.get_demo_audio(voice=voice, rate=rate, service=service)
                 _safe_print_json(res)
 
             elif cmd == "tts-voices":

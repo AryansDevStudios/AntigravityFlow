@@ -152,7 +152,7 @@ def _load_ui_font(pixel_size: int):
 
 
 class FloatingPill:
-    def __init__(self, on_cancel=None, on_confirm=None, on_idle_click=None, is_recording_fn=None, on_system_shutdown=None):
+    def __init__(self, on_cancel=None, on_confirm=None, on_idle_click=None, is_recording_fn=None, on_system_shutdown=None, on_position_changed=None):
         self.root = tk.Tk()
         self.root.overrideredirect(True)
         self.root.attributes('-topmost', True)
@@ -170,6 +170,17 @@ class FloatingPill:
         self._non_recording_ticks = 0
 
         self.target_hwnd = None
+        self._caption_win = None
+        self._caption_canvas = None
+        self._caption_hwnd = None
+        self._caption_photo = None
+        self._caption_dims = (0, 0)
+        self._caption_img_id = None
+        self._caption_visible = False
+        self._caption_dirty = False
+        self._caption_w = 180
+        self._caption_h = 34
+
         self._ui_scale = 1.0
         self.SCALE = 4  # 4x supersampling for crisp edges
         self.mode = "toggle"          # "toggle" | "ptt"
@@ -191,6 +202,15 @@ class FloatingPill:
         self.accent_name = "gold"
         self.position_edge = "right"          # "right" | "left" | "bottom" | "top"
         self.hide_from_capture = False
+
+        # Live side transcription & auto-orient drag preferences
+        self.show_transcript = True
+        self.transcript_size = 12
+        self.transcript_opacity = 0.58
+        self.transcript_max_width = 320
+        self.auto_orient_on_drag = True
+        self.custom_x = -1
+        self.custom_y = -1
 
         self.width = 32
         self.height = 108
@@ -220,6 +240,7 @@ class FloatingPill:
         self.on_confirm = on_confirm
         self.on_idle_click = on_idle_click
         self.on_system_shutdown = on_system_shutdown
+        self.on_position_changed = on_position_changed
         self.is_recording_fn = is_recording_fn
 
         # Real-time linear voice intensity & frequency band state (zero fake sine wave)
@@ -233,6 +254,8 @@ class FloatingPill:
 
         self._drag_start_x = 0
         self._drag_start_y = 0
+        self._drag_grab_rx = 0.5
+        self._drag_grab_ry = 0.5
         self._click_press_screen = (0, 0)
         self._did_drag = False
 
@@ -259,9 +282,11 @@ class FloatingPill:
         self._pump_job = None
         self.text = ""
         self.live_caption = ""
+        self.full_live_transcript = ""
         self._last_active_time = time.time()
         self._show_time = time.time()
 
+        self._init_caption_window()
         self._apply_window_alpha()
         self._apply_capture_affinity()
         self._sync_geometry_for_active_monitor(recenter_if_unpositioned=True)
@@ -352,24 +377,81 @@ class FloatingPill:
             pass
         return None
 
+    def _init_caption_window(self):
+        """Creates the separate faint, click-through live transcription overlay beside the bar."""
+        try:
+            win = tk.Toplevel(self.root)
+            win.overrideredirect(True)
+            win.attributes('-topmost', True)
+            win.config(bg=self.TRANS_COLOR)
+            win.attributes('-transparentcolor', self.TRANS_COLOR)
+            win.withdraw()
+            canv = tk.Canvas(
+                win,
+                width=self._caption_w,
+                height=self._caption_h,
+                bg=self.TRANS_COLOR,
+                highlightthickness=0,
+                bd=0,
+            )
+            canv.pack(fill='both', expand=True)
+            win.update_idletasks()
+            hwnd = win.winfo_id()
+            user32 = ctypes.windll.user32
+            parent_hwnd = user32.GetParent(hwnd)
+            cap_hwnd = parent_hwnd if parent_hwnd else hwnd
+            GWL_EXSTYLE = -20
+            WS_EX_NOACTIVATE = 0x08000000
+            WS_EX_TOOLWINDOW = 0x00000080
+            WS_EX_TRANSPARENT = 0x00000020
+            GetWindowLongPtr = getattr(user32, 'GetWindowLongPtrW', user32.GetWindowLongW)
+            SetWindowLongPtr = getattr(user32, 'SetWindowLongPtrW', user32.SetWindowLongW)
+            cur_style = GetWindowLongPtr(cap_hwnd, GWL_EXSTYLE)
+            SetWindowLongPtr(
+                cap_hwnd,
+                GWL_EXSTYLE,
+                cur_style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT,
+            )
+            self._caption_win = win
+            self._caption_canvas = canv
+            self._caption_hwnd = cap_hwnd
+        except Exception:
+            self._caption_win = None
+            self._caption_canvas = None
+            self._caption_hwnd = None
+
     def _apply_window_alpha(self):
         """Applies opacity alongside colorkey transparency using Win32 LWA_COLORKEY | LWA_ALPHA."""
-        if not self.target_hwnd:
-            return
-        try:
-            alpha_byte = max(60, min(255, int(round(self.opacity * 255.0))))
-            # #000001 -> RGB(0, 0, 1) -> Win32 COLORREF = 0x00010000
-            ctypes.windll.user32.SetLayeredWindowAttributes(
-                self.target_hwnd,
-                0x00010000,
-                alpha_byte,
-                _LWA_COLORKEY | _LWA_ALPHA,
-            )
-        except Exception:
+        if self.target_hwnd:
             try:
-                self.root.attributes('-alpha', self.opacity)
+                alpha_byte = max(60, min(255, int(round(self.opacity * 255.0))))
+                # #000001 -> RGB(0, 0, 1) -> Win32 COLORREF = 0x00010000
+                ctypes.windll.user32.SetLayeredWindowAttributes(
+                    self.target_hwnd,
+                    0x00010000,
+                    alpha_byte,
+                    _LWA_COLORKEY | _LWA_ALPHA,
+                )
             except Exception:
-                pass
+                try:
+                    self.root.attributes('-alpha', self.opacity)
+                except Exception:
+                    pass
+        if self._caption_hwnd:
+            try:
+                cap_alpha = max(45, min(245, int(round(self.transcript_opacity * 255.0))))
+                ctypes.windll.user32.SetLayeredWindowAttributes(
+                    self._caption_hwnd,
+                    0x00010000,
+                    cap_alpha,
+                    _LWA_COLORKEY | _LWA_ALPHA,
+                )
+            except Exception:
+                try:
+                    if self._caption_win:
+                        self._caption_win.attributes('-alpha', self.transcript_opacity)
+                except Exception:
+                    pass
 
     def _apply_capture_affinity(self):
         self.set_display_affinity(self.hide_from_capture)
@@ -442,8 +524,31 @@ class FloatingPill:
             return wl + ((wr - wl) - w) // 2, wt + margin
         return wr - w - margin, wt + ((wb - wt) - h) // 2
 
+    def _infer_edge_for_point(self, cx: int, cy: int, work_rect):
+        """Infers nearest screen side and natural orientation: left/right -> vertical, top/bottom -> horizontal."""
+        wl, wt, wr, wb = work_rect
+        work_w = max(200, wr - wl)
+        work_h = max(200, wb - wt)
+        left_f = max(0.0, (cx - wl) / float(work_w))
+        right_f = max(0.0, (wr - cx) / float(work_w))
+        top_f = max(0.0, (cy - wt) / float(work_h))
+        bot_f = max(0.0, (wb - cy) / float(work_h))
+
+        candidates = (
+            (left_f, "left", "vertical"),
+            (right_f, "right", "vertical"),
+            (top_f, "top", "horizontal"),
+            (bot_f, "bottom", "horizontal"),
+        )
+        _, best_edge, best_layout = min(candidates, key=lambda item: item[0])
+        return best_edge, best_layout
+
     def _sync_geometry_for_active_monitor(self, recenter_if_unpositioned: bool = False):
-        point = None if (recenter_if_unpositioned or not self._user_dragged) else (
+        if recenter_if_unpositioned and self.custom_x >= 0 and self.custom_y >= 0:
+            self._user_dragged = True
+            self.x = int(self.custom_x)
+            self.y = int(self.custom_y)
+        point = None if (recenter_if_unpositioned and not self._user_dragged) or not self._user_dragged else (
             self.x + (self.width // 2),
             self.y + (self.height // 2),
         )
@@ -466,17 +571,23 @@ class FloatingPill:
         self.width = new_w
         self.height = new_h
 
-        if not self._user_dragged or recenter_if_unpositioned:
+        if not self._user_dragged or (recenter_if_unpositioned and (self.custom_x < 0 or self.custom_y < 0)):
             self.x, self.y = self._edge_anchor_coords(work_rect, self.width, self.height, eff_scale)
             self.x, self.y = self._clamp_to_rect(self.x, self.y, self.width, self.height, work_rect)
         else:
-            cx = self.x + (old_w // 2)
-            cy = self.y + (old_h // 2)
+            if recenter_if_unpositioned and self.custom_x >= 0 and self.custom_y >= 0:
+                cx = self.custom_x + (self.width // 2)
+                cy = self.custom_y + (self.height // 2)
+                anchor_x = self.custom_x
+            else:
+                cx = self.x + (old_w // 2)
+                cy = self.y + (old_h // 2)
+                anchor_x = self.x
             if cx < wl - self.width or cx > wr + self.width or cy < wt - self.height or cy > wb + self.height:
                 self.x, self.y = self._edge_anchor_coords(work_rect, self.width, self.height, eff_scale)
             else:
                 self.x, self.y = self._clamp_to_rect(
-                    self.x,
+                    anchor_x,
                     cy - (self.height // 2),
                     self.width,
                     self.height,
@@ -486,9 +597,10 @@ class FloatingPill:
         if self.canvas:
             self.canvas.config(width=self.width, height=self.height)
         self.root.geometry(f"{self.width}x{self.height}+{self.x}+{self.y}")
+        self._update_caption_overlay()
 
     def apply_config(self, cfg: dict):
-        """Applies pill appearance settings safely from any thread."""
+        """Applies pill appearance and live transcription settings safely from any thread."""
         if not isinstance(cfg, dict):
             return
 
@@ -534,13 +646,47 @@ class FloatingPill:
             acc = str(cfg.get("pill_accent") or "gold").lower()
             self.accent_name = acc if acc in _ACCENT_PALETTES else "gold"
 
+            self.show_transcript = bool(cfg.get("pill_show_transcript", True))
+            try:
+                self.transcript_size = max(9, min(22, int(round(float(cfg.get("pill_transcript_size") or 12)))))
+            except Exception:
+                self.transcript_size = 12
+            try:
+                t_op = float(cfg.get("pill_transcript_opacity") if cfg.get("pill_transcript_opacity") is not None else 58)
+                if t_op > 1.0:
+                    t_op = t_op / 100.0
+                self.transcript_opacity = max(0.18, min(0.95, t_op))
+            except Exception:
+                self.transcript_opacity = 0.58
+            try:
+                self.transcript_max_width = max(180, min(560, int(round(float(cfg.get("pill_transcript_max_width") or 320)))))
+            except Exception:
+                self.transcript_max_width = 320
+            self.auto_orient_on_drag = bool(cfg.get("pill_auto_orient", True))
+
+            cx_cfg = cfg.get("pill_custom_x", -1)
+            cy_cfg = cfg.get("pill_custom_y", -1)
+            try:
+                cx_val = int(cx_cfg if cx_cfg is not None else -1)
+                cy_val = int(cy_cfg if cy_cfg is not None else -1)
+            except Exception:
+                cx_val, cy_val = -1, -1
+
+            if cx_val >= 0 and cy_val >= 0:
+                self.custom_x = cx_val
+                self.custom_y = cy_val
+                self._user_dragged = True
+            else:
+                self.custom_x = -1
+                self.custom_y = -1
+                self._user_dragged = False
+
             pos = str(cfg.get("pill_position") or "right").lower()
             if pos in ("right", "left", "bottom", "top"):
-                if pos != self.position_edge:
-                    self._user_dragged = False
                 self.position_edge = pos
 
             self.hide_from_capture = bool(cfg.get("pill_hide_from_capture", False))
+            self._caption_dirty = True
             self._apply_window_alpha()
             self._apply_capture_affinity()
             self._sync_geometry_for_active_monitor(recenter_if_unpositioned=not self._user_dragged)
@@ -567,6 +713,8 @@ class FloatingPill:
             self.state = "recording"
             self.mode = "toggle"
             self.session_type = "dictate"
+            self.full_live_transcript = "Live transcription preview beside bar..."
+            self._caption_dirty = True
             with self._audio_lock:
                 self._raw_bands = [0.22, 0.45, 0.72, 0.85, 0.65, 0.40, 0.18]
                 self.volume_level = 0.55
@@ -582,6 +730,8 @@ class FloatingPill:
                     self._raw_bands = [0.0] * 7
                     self.volume_level = 0.0
                 self.state = "idle"
+                self.full_live_transcript = ""
+                self._hide_caption_now()
                 if self.visibility_mode == "always":
                     self._sync_geometry_for_active_monitor(recenter_if_unpositioned=not self._user_dragged)
                 else:
@@ -639,6 +789,8 @@ class FloatingPill:
             self._non_recording_ticks = 0
             if state != "recording":
                 self.live_caption = ""
+                self.full_live_transcript = ""
+                self._hide_caption_now()
             if state == "idle":
                 self.hover_cancel = False
                 self.hover_confirm = False
@@ -650,16 +802,23 @@ class FloatingPill:
         self._run_on_ui(_do)
 
     def set_live_text(self, text: str = ""):
-        """Updates trailing live caption shown on the pill while recording (when text label is visible)."""
-        clean = " ".join(str(text or "").strip().split())
-        if len(clean) > 24:
-            clean = "..." + clean[-21:].lstrip()
+        """Updates trailing live caption shown both inside the badge (if enabled) and as faint side overlay."""
+        full_clean = " ".join(str(text or "").strip().split())
+        if len(full_clean) > 130:
+            full_clean = "..." + full_clean[-127:].lstrip()
+        compact = full_clean
+        if len(compact) > 24:
+            compact = "..." + compact[-21:].lstrip()
 
         def _do():
-            if clean == self.live_caption:
-                return
-            self.live_caption = clean
-            if self.is_visible and self.state == "recording" and self._should_render_label():
+            changed_compact = (compact != self.live_caption)
+            changed_full = (full_clean != self.full_live_transcript)
+            self.live_caption = compact
+            self.full_live_transcript = full_clean
+            if changed_full:
+                self._caption_dirty = True
+                self._update_caption_overlay()
+            if changed_compact and self.is_visible and self.state == "recording" and self._should_render_label():
                 self._sync_geometry_for_active_monitor(recenter_if_unpositioned=not self._user_dragged)
         self._run_on_ui(_do)
 
@@ -697,6 +856,10 @@ class FloatingPill:
                 if self.target_hwnd:
                     ctypes.windll.user32.SetWindowDisplayAffinity(
                         self.target_hwnd, 0x00000011 if eff_exclude else 0x00000000
+                    )
+                if self._caption_hwnd:
+                    ctypes.windll.user32.SetWindowDisplayAffinity(
+                        self._caption_hwnd, 0x00000011 if eff_exclude else 0x00000000
                     )
             except Exception:
                 pass
@@ -754,6 +917,8 @@ class FloatingPill:
                     return "break"
         self._drag_start_x = x
         self._drag_start_y = y
+        self._drag_grab_rx = x / float(max(1, self.width))
+        self._drag_grab_ry = y / float(max(1, self.height))
         return "break"
 
     def _on_drag(self, event):
@@ -763,18 +928,57 @@ class FloatingPill:
             self._did_drag = True
         cand_x = self.x + dx
         cand_y = self.y + dy
-        work_rect, _ = _get_work_area_and_scale(
+        work_rect, dpi_scale = _get_work_area_and_scale(
             hwnd=self.target_hwnd,
             point=(cand_x + (self.width // 2), cand_y + (self.height // 2)),
             follow_focus=False,
         )
+        self._ui_scale = dpi_scale
+        eff_scale = self._effective_scale()
+        edge, target_layout = self._infer_edge_for_point(
+            cand_x + (self.width // 2),
+            cand_y + (self.height // 2),
+            work_rect,
+        )
+        self.position_edge = edge
+
+        if self.auto_orient_on_drag and target_layout != self.layout_mode:
+            self.layout_mode = target_layout
+            new_w, new_h = self._compute_dimensions(eff_scale, self.mode)
+            self.width = new_w
+            self.height = new_h
+            # Keep pointer anchored comfortably inside the rotated bar
+            new_start_x = int(round(new_w * 0.5))
+            new_start_y = int(round(new_h * 0.5))
+            self._drag_start_x = new_start_x
+            self._drag_start_y = new_start_y
+            cand_x = event.x_root - new_start_x
+            cand_y = event.y_root - new_start_y
+            if self.canvas:
+                self.canvas.config(width=self.width, height=self.height)
+            self._x_force_redraw = True
         self.x, self.y = self._clamp_to_rect(cand_x, cand_y, self.width, self.height, work_rect)
+        self.custom_x = self.x
+        self.custom_y = self.y
         self._user_dragged = True
-        self.root.geometry(f"+{self.x}+{self.y}")
+        self.root.geometry(f"{self.width}x{self.height}+{self.x}+{self.y}")
+        self._position_caption_window(work_rect)
+        if getattr(self, "_x_force_redraw", False):
+            self._x_force_redraw = False
+            self._update_caption_overlay()
         return "break"
 
     def _on_release(self, event):
-        if not self._did_drag and self.state == "idle" and self.on_idle_click:
+        if self._did_drag:
+            self.custom_x = int(self.x)
+            self.custom_y = int(self.y)
+            cb = getattr(self, "on_position_changed", None)
+            if callable(cb):
+                try:
+                    cb(self.custom_x, self.custom_y, self.position_edge, self.layout_mode)
+                except Exception:
+                    pass
+        elif self.state == "idle" and self.on_idle_click:
             self.on_idle_click()
         return "break"
 
@@ -801,6 +1005,189 @@ class FloatingPill:
             fnt = _load_ui_font(key)
             self._font_cache[key] = fnt
         return fnt
+
+    def _wrap_caption_lines(self, text: str, fnt, max_text_px: int):
+        words = str(text or "").split()
+        if not words or fnt is None:
+            return [text] if text else []
+        lines = []
+        cur = ""
+        dummy = Image.new("RGBA", (8, 8))
+        d = ImageDraw.Draw(dummy)
+        for w in words:
+            cand = f"{cur} {w}".strip() if cur else w
+            bbox = d.textbbox((0, 0), cand, font=fnt)
+            tw = bbox[2] - bbox[0]
+            if cur and tw > max_text_px:
+                lines.append(cur)
+                cur = w
+            else:
+                cur = cand
+        if cur:
+            lines.append(cur)
+        # Keep only the latest 2 compact lines so it never covers the underlying screen
+        if len(lines) > 2:
+            lines = lines[-2:]
+            if not lines[0].startswith("..."):
+                lines[0] = "..." + lines[0].lstrip()
+        return lines
+
+    def _render_caption_image(self):
+        text_str = (self.full_live_transcript or "").strip()
+        if not text_str:
+            return None, 0, 0
+        eff_ui = max(1.0, self._ui_scale)
+        cap_scale = self.SCALE
+        font_px = max(12, int(round(self.transcript_size * eff_ui * cap_scale)))
+        fnt = self._get_font(font_px)
+        max_box_w = int(round(self.transcript_max_width * eff_ui))
+        pad_x = int(round(12 * eff_ui * cap_scale))
+        pad_y = int(round(7 * eff_ui * cap_scale))
+        dot_gap = int(round(11 * eff_ui * cap_scale))
+        max_text_w = max(80 * cap_scale, (max_box_w * cap_scale) - pad_x * 2 - dot_gap)
+
+        lines = self._wrap_caption_lines(text_str, fnt, max_text_w)
+        if not lines:
+            return None, 0, 0
+
+        dummy = Image.new("RGBA", (8, 8))
+        d = ImageDraw.Draw(dummy)
+        line_widths = []
+        line_heights = []
+        for ln in lines:
+            bb = d.textbbox((0, 0), ln, font=fnt)
+            line_widths.append(max(1, bb[2] - bb[0]))
+            line_heights.append(max(font_px, bb[3] - bb[1]))
+
+        line_gap = max(2 * cap_scale, int(round(font_px * 0.25)))
+        content_w = max(line_widths)
+        content_h = sum(line_heights) + line_gap * max(0, len(lines) - 1)
+        W = max(24 * cap_scale, content_w + pad_x * 2 + dot_gap)
+        H = max(20 * cap_scale, content_h + pad_y * 2)
+
+        disp_w = max(48, min(max_box_w + 16, int(round(W / float(cap_scale)))))
+        disp_h = max(24, int(round(H / float(cap_scale))))
+        W = disp_w * cap_scale
+        H = disp_h * cap_scale
+
+        is_ai = (self.session_type == "ai")
+        pal_key = "violet" if (is_ai and self.accent_name == "gold") else self.accent_name
+        pal = _ACCENT_PALETTES.get(pal_key, _ACCENT_PALETTES["gold"])
+
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        rad = min(H // 2, int(round(12 * eff_ui * cap_scale)))
+        rim_col = (pal["rim"][0], pal["rim"][1], pal["rim"][2], 140)
+        draw.rounded_rectangle(
+            (cap_scale, cap_scale, W - cap_scale, H - cap_scale),
+            radius=max(6 * cap_scale, rad),
+            fill=(14, 15, 20, 205),
+            outline=rim_col,
+            width=max(2, cap_scale),
+        )
+
+        # Subtle live accent indicator dot + crisp transcript lines
+        dot_r = max(2, int(round(2.6 * eff_ui * cap_scale)))
+        dot_cx = pad_x + dot_r
+        dot_cy = H // 2
+        draw.ellipse((dot_cx - dot_r, dot_cy - dot_r, dot_cx + dot_r, dot_cy + dot_r), fill=pal["bar"])
+
+        tx = pad_x + dot_gap
+        ty = (H - content_h) // 2
+        for idx, ln in enumerate(lines):
+            if fnt is not None:
+                draw.text((tx, ty), ln, font=fnt, fill=(244, 245, 249, 245))
+            ty += line_heights[idx] + line_gap
+
+        smooth = img.resize((disp_w, disp_h), Image.Resampling.BILINEAR)
+        out = Image.new("RGB", (disp_w, disp_h), (0, 0, 1))
+        out.paste(smooth, (0, 0), smooth)
+        return out, disp_w, disp_h
+
+    def _position_caption_window(self, work_rect=None):
+        if not self._caption_win or not self._caption_visible:
+            return
+        try:
+            if work_rect is None:
+                work_rect, _ = _get_work_area_and_scale(
+                    hwnd=self.target_hwnd,
+                    point=(self.x + (self.width // 2), self.y + (self.height // 2)),
+                    follow_focus=False,
+                )
+            wl, wt, wr, wb = work_rect
+            gap = max(8, int(round(10 * self._ui_scale)))
+            cw = self._caption_w
+            ch = self._caption_h
+            cx_pill = self.x + (self.width // 2)
+            cy_pill = self.y + (self.height // 2)
+
+            if self.layout_mode == "vertical":
+                on_left_half = (self.position_edge == "left") or (cx_pill < (wl + wr) // 2)
+                if on_left_half and (self.x + self.width + gap + cw <= wr):
+                    cap_x = self.x + self.width + gap
+                elif (self.x - gap - cw) >= wl:
+                    cap_x = self.x - gap - cw
+                else:
+                    cap_x = self.x + self.width + gap
+                cap_y = cy_pill - (ch // 2)
+            else:
+                on_top_half = (self.position_edge == "top") or (cy_pill < (wt + wb) // 2)
+                if on_top_half and (self.y + self.height + gap + ch <= wb):
+                    cap_y = self.y + self.height + gap
+                elif (self.y - gap - ch) >= wt:
+                    cap_y = self.y - gap - ch
+                else:
+                    cap_y = self.y + self.height + gap
+                cap_x = cx_pill - (cw // 2)
+
+            cap_x, cap_y = self._clamp_to_rect(cap_x, cap_y, cw, ch, work_rect)
+            self._caption_win.geometry(f"{cw}x{ch}+{cap_x}+{cap_y}")
+        except Exception:
+            pass
+
+    def _hide_caption_now(self):
+        self._caption_visible = False
+        try:
+            if self._caption_win and self._caption_win.winfo_exists():
+                self._caption_win.withdraw()
+        except Exception:
+            pass
+
+    def _update_caption_overlay(self):
+        should_show = (
+            self.is_visible
+            and self.show_transcript
+            and self.visibility_mode != "hidden"
+            and self.state == "recording"
+            and bool((self.full_live_transcript or "").strip())
+        )
+        if not should_show or not self._caption_win or not self._caption_canvas:
+            self._hide_caption_now()
+            return
+        try:
+            if self._caption_dirty or not self._caption_visible:
+                img, cw, ch = self._render_caption_image()
+                if img is None or cw <= 0 or ch <= 0:
+                    self._hide_caption_now()
+                    return
+                self._caption_dirty = False
+                self._caption_w = cw
+                self._caption_h = ch
+                if self._caption_photo is None or self._caption_dims != (cw, ch) or self._caption_img_id is None:
+                    self._caption_canvas.config(width=cw, height=ch)
+                    self._caption_photo = ImageTk.PhotoImage(img)
+                    self._caption_dims = (cw, ch)
+                    self._caption_canvas.delete("all")
+                    self._caption_img_id = self._caption_canvas.create_image(0, 0, anchor="nw", image=self._caption_photo)
+                else:
+                    self._caption_photo.paste(img)
+            self._caption_visible = True
+            self._position_caption_window()
+            self._caption_win.deiconify()
+            self._caption_win.attributes('-topmost', True)
+            self._apply_window_alpha()
+        except Exception:
+            pass
 
     def _sample_smoothed_bands(self):
         with self._audio_lock:
@@ -1112,6 +1499,7 @@ class FloatingPill:
             self.root.attributes('-topmost', True)
             if not self.is_visible:
                 self.is_visible = True
+            self._update_caption_overlay()
             if not self.anim_job:
                 self._animate()
         except Exception:
@@ -1136,6 +1524,7 @@ class FloatingPill:
             if self.root and self.root.winfo_exists():
                 self.root.withdraw()
                 self.root.update_idletasks()
+            self._hide_caption_now()
         except Exception:
             pass
 
