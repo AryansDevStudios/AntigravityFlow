@@ -1923,9 +1923,37 @@ def _extract_fenced_tool_call(resp_text: str, allow_shell_fences: bool = False):
     return None, "", {}, ""
 
 
+def _quota_sort_fallbacks(candidates: list, all_models: list) -> list:
+    """Orders fallback models so entries with positive remaining quota come before exhausted (0.0) models."""
+    quota_by_id = {}
+    for m in all_models or []:
+        if not isinstance(m, dict):
+            continue
+        rem = float(m.get("remainingFraction", 1.0) if m.get("remainingFraction") is not None else 1.0)
+        if m.get("modelId"):
+            quota_by_id[m["modelId"]] = rem
+        vmap = m.get("variantIds")
+        if isinstance(vmap, dict):
+            for vid in vmap.values():
+                if vid:
+                    quota_by_id[vid] = rem
+    seen = set()
+    healthy = []
+    depleted = []
+    for c in candidates:
+        if not c or c in seen:
+            continue
+        seen.add(c)
+        if quota_by_id.get(c, 1.0) > 0.0:
+            healthy.append(c)
+        else:
+            depleted.append(c)
+    return healthy + depleted
+
+
 def call_model_with_cascade(
     prompt_text: str,
-    current_model: str,
+    current_model: str = "MODEL_PLACEHOLDER_M198",
     media_items: list = None,
     timeout_seconds: float = 35.0,
     system_prompt: str = "",
@@ -1935,9 +1963,24 @@ def call_model_with_cascade(
     return_full: bool = False,
 ):
     """Calls Antigravity's direct multi-turn GetModelResponse API (no StartCascade sidebar spam).
-    Preserves thinking, encrypted thinkingSignature, native tool calls, and inline media."""
+    Auto-refreshes live models on fresh/stale caches, preserves thinking & tool calls, and surfaces real errors."""
     cache = llm_refiner._read_live_models_cache()
-    default_live = cache.get("defaultAssistantModel") or "MODEL_GOOGLE_GEMINI_2_5_FLASH"
+    refreshed_live = False
+    if not cache.get("allModels"):
+        try:
+            fresh_cat = get_available_models_catalog()
+            if isinstance(fresh_cat, dict) and fresh_cat.get("allModels"):
+                cache = fresh_cat
+                refreshed_live = True
+        except Exception:
+            pass
+
+    all_cached_models = cache.get("allModels") or []
+    default_live = (
+        cache.get("defaultAssistantModel")
+        or llm_refiner.select_preferred_flash_lite_model(all_cached_models)
+        or llm_refiner.PRIMARY_MODEL
+    )
     resolved_model = llm_refiner.resolve_model_id(current_model, default_live)
 
     try:
@@ -1953,8 +1996,22 @@ def call_model_with_cascade(
             user_entry["media"] = media_items
         msg_payload = [user_entry]
 
-    candidates = [resolved_model] + llm_refiner.get_live_fallback_models(exclude=resolved_model, prefer_fast=False)[:3]
-    for cand_model in candidates:
+    fallback_pool = _quota_sort_fallbacks(
+        llm_refiner.get_live_fallback_models(exclude=resolved_model, prefer_fast=False),
+        all_cached_models,
+    )
+    candidates = [resolved_model] + fallback_pool[:5]
+
+    last_error = ""
+    last_auth_error = False
+    tried = set()
+    cold_warmup_retried = False
+
+    def _run_candidate(cand_model: str):
+        nonlocal port, csrf_token, last_error, last_auth_error, cold_warmup_retried
+        if not cand_model or cand_model in tried:
+            return None
+        tried.add(cand_model)
         tl_enum = llm_refiner.resolve_thinking_level_enum(cand_model, thinking_level or "")
         res = llm_refiner.call_model_response(
             port=port,
@@ -1967,12 +2024,121 @@ def call_model_with_cascade(
             thinking_level=tl_enum,
             timeout=timeout_seconds,
         )
-        if res.get("ok") and (res.get("response") or res.get("toolCalls")):
-            if return_full:
-                return res
-            return res.get("response") or "", res.get("thinking") or ""
+        # If reasoning budget consumed output leaving empty response, retry cleanly once with no thinking budget
+        if res.get("ok") and not res.get("response") and not res.get("toolCalls") and tl_enum:
+            res_no_tl = llm_refiner.call_model_response(
+                port=port,
+                csrf_token=csrf_token,
+                model_id=cand_model,
+                prompt="" if msg_payload else prompt_text,
+                system_prompt=system_prompt or "",
+                messages=msg_payload,
+                tools=tools,
+                thinking_level="",
+                timeout=timeout_seconds,
+            )
+            if res_no_tl.get("ok") and (res_no_tl.get("response") or res_no_tl.get("toolCalls")):
+                res = res_no_tl
 
-    return ({"ok": False, "error": "Empty model response"} if return_full else ("", ""))
+        if res.get("ok") and (res.get("response") or res.get("toolCalls")):
+            return res
+
+        # Cold standalone language_server warm-up recovery (wait briefly once and re-discover)
+        gm_raw = str(res.get("grpcMessage") or res.get("error") or "").strip()
+        gs_str = str(res.get("grpcStatus") or "").strip()
+        if not cold_warmup_retried and (
+            "codeassistclient is nil" in gm_raw.lower()
+            or gs_str in ("14", "UNAVAILABLE")
+        ):
+            cold_warmup_retried = True
+            time.sleep(0.45)
+            try:
+                p2, t2 = llm_refiner.discover_server()
+                if p2 and t2:
+                    port, csrf_token = p2, t2
+            except Exception:
+                pass
+            res_retry = llm_refiner.call_model_response(
+                port=port,
+                csrf_token=csrf_token,
+                model_id=cand_model,
+                prompt="" if msg_payload else prompt_text,
+                system_prompt=system_prompt or "",
+                messages=msg_payload,
+                tools=tools,
+                thinking_level=tl_enum,
+                timeout=timeout_seconds,
+            )
+            if res_retry.get("ok") and (res_retry.get("response") or res_retry.get("toolCalls")):
+                return res_retry
+            res = res_retry
+            gm_raw = str(res.get("grpcMessage") or res.get("error") or "").strip()
+            gs_str = str(res.get("grpcStatus") or "").strip()
+
+        if gs_str == "16" or any(k in gm_raw.lower() for k in ("unauthenticated", "no oauth", "token expired", "sign in")):
+            last_auth_error = True
+        stop_msg = str(res.get("stopMessage") or "").strip()
+        stop_reason = str(res.get("stopReason") or "").strip()
+        if gm_raw and gm_raw != "Empty gRPC body":
+            last_error = gm_raw
+        elif stop_msg:
+            last_error = stop_msg
+        elif res.get("ok") and res.get("thinking"):
+            last_error = f"AI finished thinking without emitting a reply ({stop_reason or 'empty response'})."
+        elif stop_reason and stop_reason != "STOP_REASON_UNSPECIFIED":
+            last_error = f"Empty model response ({stop_reason})"
+        elif not last_error and gm_raw:
+            last_error = gm_raw
+        return None
+
+    for cand_model in candidates:
+        matched = _run_candidate(cand_model)
+        if matched is not None:
+            if return_full:
+                return matched
+            return matched.get("response") or "", matched.get("thinking") or ""
+
+    # If all cached/default models failed, refresh the live account catalog once and try untried eligible models
+    if not refreshed_live and not last_auth_error:
+        try:
+            fresh_cat = get_available_models_catalog()
+            fresh_models = (fresh_cat or {}).get("allModels") or []
+            if fresh_models:
+                live_ids = {m.get("modelId") for m in fresh_models if m.get("modelId")}
+                fresh_ids = []
+                if fresh_cat.get("defaultAssistantModel"):
+                    fresh_ids.append(fresh_cat["defaultAssistantModel"])
+                if fresh_cat.get("defaultRefinerModel"):
+                    fresh_ids.append(fresh_cat["defaultRefinerModel"])
+                fresh_ids.extend(llm_refiner.get_live_fallback_models(exclude=resolved_model, prefer_fast=False, live_ids=live_ids))
+                for fm in fresh_models:
+                    if isinstance(fm, dict) and not fm.get("disabled") and fm.get("modelId"):
+                        fresh_ids.append(fm["modelId"])
+                extra = _quota_sort_fallbacks(fresh_ids, fresh_models)
+                extra_count = 0
+                for cand_model in extra:
+                    if cand_model in tried:
+                        continue
+                    extra_count += 1
+                    matched = _run_candidate(cand_model)
+                    if matched is not None:
+                        if return_full:
+                            return matched
+                        return matched.get("response") or "", matched.get("thinking") or ""
+                    if extra_count >= 3:
+                        break
+        except Exception:
+            pass
+
+    if last_auth_error:
+        err_out = {
+            "ok": False,
+            "logged_out": True,
+            "error": "Google Antigravity session is signed out or expired. Open Antigravity and sign in, then try again.",
+        }
+        return err_out if return_full else ("", "")
+
+    return ({"ok": False, "error": last_error or "Empty model response"} if return_full else ("", ""))
 
 
 def _invoke_assistant_model(
@@ -2625,6 +2791,15 @@ def _run_assistant_agent_loop(
             )
 
     thinking_text = "\n\n---\n\n".join(p for p in thinking_parts if p).strip()
+    if not final_resp and not steps_executed:
+        last_res = res_obj or {}
+        err_msg = (last_res.get("error") or last_res.get("grpcMessage") or last_res.get("stopMessage") or "").strip()
+        if not err_msg:
+            if thinking_text:
+                err_msg = f"AI finished thinking without emitting a final reply ({last_res.get('stopReason') or 'empty response'})."
+            else:
+                err_msg = "Empty model response"
+        return {"success": False, "error": err_msg, "logged_out": bool(last_res.get("logged_out"))}
     final_model_msg = {
         "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL",
         "text": final_resp,
@@ -3268,7 +3443,10 @@ def query_gemini_assistant(
             thinking_level=target_thinking_level,
         )
         if not res_obj.get("ok") or (not res_obj.get("response") and not res_obj.get("toolCalls")):
-            return {"success": False, "error": res_obj.get("error") or "Empty model response"}
+            err_res = {"success": False, "error": res_obj.get("error") or "Empty model response"}
+            if res_obj.get("logged_out"):
+                err_res["logged_out"] = True
+            return err_res
 
         current_resp = res_obj.get("response") or ""
         thinking_parts = [res_obj["thinking"]] if res_obj.get("thinking") else []

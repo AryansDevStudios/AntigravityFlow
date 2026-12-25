@@ -1534,6 +1534,84 @@ vm.runInNewContext(fnCode + '\nconst b = createStreamingAssistantBubble(); b.str
     print("[PASS] Assistant Streaming Bubble Render (No bubbleApi ReferenceError)")
 
 
+def test_assistant_cascade_error_and_multiframe_recovery():
+    """Verifies multi-frame gRPC-Web parsing, body trailer error surfacing, thinkingLevel/tools downgrade retries, and live catalog fallback."""
+    import llm_refiner
+    import assistant_service
+
+    # 1. Multi-frame 0x00 + 0x80 trailer parsing
+    frame1 = llm_refiner.make_grpc_web_frame(b"{}", flag=0)
+    frame2 = llm_refiner.make_grpc_web_frame(b'{"response":"Multi-frame reply","servedModel":"m-test"}', flag=0)
+    trailer_ok = llm_refiner.make_grpc_web_frame(b"grpc-status: 0\r\n", flag=0x80)
+    data_mf, tgs_mf, tgm_mf = llm_refiner._parse_grpc_web_unary_body(frame1 + frame2 + trailer_ok)
+    assert data_mf.get("response") == "Multi-frame reply" and tgs_mf == "0" and tgm_mf == ""
+
+    # 2. Body 0x80 trailer error decoding surfaces actual grpcMessage in call_model_response
+    trailer_err = llm_refiner.make_grpc_web_frame(b"grpc-status: 8\r\ngrpc-message: Quota%20exceeded\r\n", flag=0x80)
+    orig_post = llm_refiner._grpc_web_post
+    try:
+        llm_refiner._grpc_web_post = lambda *a, **kw: (200, None, "", frame1 + trailer_err)
+        res_err = llm_refiner.call_model_response(4186, "tok", "MODEL_PLACEHOLDER_M198", prompt="hi")
+        assert res_err.get("ok") is False and res_err.get("grpcStatus") == "8" and "Quota exceeded" in res_err.get("grpcMessage", "")
+
+        # 3. Auto-downgrade thinkingLevel + tools on gs=3 INVALID_ARGUMENT
+        seen_bodies = []
+
+        def fake_post(port, csrf, method, frame_bytes, timeout=15.0):
+            import json as _j
+            body = _j.loads(frame_bytes[5:].decode("utf-8"))
+            seen_bodies.append(body)
+            if body.get("thinkingLevel") or body.get("tools"):
+                return (200, "3", "thinkingLevel not supported", b"")
+            return (200, "0", "", llm_refiner.make_grpc_web_frame(b'{"response":"Recovered plain reply"}', flag=0))
+
+        llm_refiner._grpc_web_post = fake_post
+        res_rec = llm_refiner.call_model_response(
+            4186, "tok", "MODEL_PLACEHOLDER_M198", prompt="hi",
+            tools=[{"name": "t"}], thinking_level="GET_MODEL_RESPONSE_THINKING_LEVEL_HIGH",
+        )
+        assert res_rec.get("ok") is True and res_rec.get("response") == "Recovered plain reply"
+        assert len(seen_bodies) == 3 and "thinkingLevel" not in seen_bodies[-1] and "tools" not in seen_bodies[-1]
+    finally:
+        llm_refiner._grpc_web_post = orig_post
+
+    # 4. call_model_with_cascade surfaces real error & auto-refreshes live catalog when cached models fail
+    orig_cache = llm_refiner._read_live_models_cache
+    orig_disc = llm_refiner.discover_server
+    orig_cat = assistant_service.get_available_models_catalog
+    orig_cmr = llm_refiner.call_model_response
+    orig_res_id = llm_refiner.resolve_model_id
+    try:
+        llm_refiner._read_live_models_cache = lambda: {"allModels": [{"modelId": "MODEL_DEAD", "remainingFraction": 1.0}], "defaultAssistantModel": "MODEL_DEAD"}
+        llm_refiner.discover_server = lambda: (4186, "tok")
+        llm_refiner.resolve_model_id = lambda m, d="": m or d
+        assistant_service.get_available_models_catalog = lambda: {
+            "success": True,
+            "allModels": [{"modelId": "MODEL_LIVE_WORKING", "label": "Gemini Live", "remainingFraction": 1.0}],
+            "defaultAssistantModel": "MODEL_LIVE_WORKING",
+        }
+        llm_refiner.call_model_response = lambda **kw: (
+            {"ok": True, "response": "From refreshed model", "toolCalls": [], "servedModel": "MODEL_LIVE_WORKING"}
+            if kw.get("model_id") == "MODEL_LIVE_WORKING"
+            else {"ok": False, "grpcStatus": "8", "grpcMessage": "Quota exceeded on old model"}
+        )
+        out = assistant_service.call_model_with_cascade("hello", "MODEL_DEAD", return_full=True)
+        assert out.get("ok") is True and out.get("response") == "From refreshed model"
+
+        # 5. If even live models fail, return actual upstream error rather than generic "Empty model response"
+        llm_refiner.call_model_response = lambda **kw: {"ok": False, "grpcStatus": "8", "grpcMessage": "Upstream model quota exhausted"}
+        out_fail = assistant_service.call_model_with_cascade("hello", "MODEL_DEAD", return_full=True)
+        assert out_fail.get("ok") is False and "Upstream model quota exhausted" in out_fail.get("error", "")
+    finally:
+        llm_refiner._read_live_models_cache = orig_cache
+        llm_refiner.discover_server = orig_disc
+        assistant_service.get_available_models_catalog = orig_cat
+        llm_refiner.call_model_response = orig_cmr
+        llm_refiner.resolve_model_id = orig_res_id
+
+    print("[PASS] Assistant Cascade Multi-Frame Parsing, Fallback Refresh & Real Error Surfacing")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -1554,6 +1632,7 @@ def main():
     test_pill_text_fit_and_silent_updater()
     test_pre_polish_and_no_ai_deterministic_cleanup()
     test_assistant_bubble_stream_no_ref_error()
+    test_assistant_cascade_error_and_multiframe_recovery()
     print("\nAll automated security & architecture checks PASSED!")
 
 

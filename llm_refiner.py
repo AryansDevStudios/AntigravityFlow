@@ -833,6 +833,81 @@ def start_language_server_process():
         _log(f"[LLM Refiner] Notice: Could not auto-start language_server: {e}")
         return None
 
+def _parse_grpc_web_unary_body(raw: bytes) -> tuple:
+    """Decodes all gRPC-Web length-prefixed data frames (0x00) and trailer frames (0x80) safely."""
+    import urllib.parse
+
+    merged: dict = {}
+    trailer_gs = None
+    trailer_gm = ""
+    if not raw:
+        return merged, trailer_gs, trailer_gm
+
+    # Plain JSON fallback if response isn't framed
+    if len(raw) >= 2 and raw.lstrip().startswith(b"{"):
+        try:
+            obj = json.loads(raw.decode("utf-8", errors="replace"))
+            if isinstance(obj, dict):
+                return obj, None, ""
+        except Exception:
+            pass
+
+    pos = 0
+    n = len(raw)
+    resp_parts = []
+    think_parts = []
+    tool_calls = []
+
+    while pos + 5 <= n:
+        flag = raw[pos]
+        length = int.from_bytes(raw[pos + 1:pos + 5], "big")
+        pos += 5
+        if length < 0 or pos + length > n:
+            break
+        payload = raw[pos:pos + length]
+        pos += length
+        if flag == 0:
+            try:
+                obj = json.loads(payload.decode("utf-8", errors="replace"))
+            except Exception:
+                obj = None
+            if isinstance(obj, dict):
+                if obj.get("response"):
+                    resp_parts.append(str(obj["response"]))
+                if obj.get("thinking"):
+                    think_parts.append(str(obj["thinking"]))
+                if isinstance(obj.get("toolCalls"), list) and obj["toolCalls"]:
+                    tool_calls.extend(obj["toolCalls"])
+                for k, v in obj.items():
+                    if k not in ("response", "thinking", "toolCalls") and v not in (None, "", [], {}):
+                        merged[k] = v
+                    elif k not in merged:
+                        merged[k] = v
+        elif flag == 0x80:
+            trailer_txt = payload.decode("utf-8", errors="replace")
+            for line in trailer_txt.replace("\r\n", "\n").split("\n"):
+                if ":" not in line:
+                    continue
+                k, val = line.split(":", 1)
+                kl = k.strip().lower()
+                v = val.strip()
+                if kl == "grpc-status":
+                    trailer_gs = v
+                elif kl == "grpc-message":
+                    try:
+                        trailer_gm = urllib.parse.unquote(v) if "%" in v else v
+                    except Exception:
+                        trailer_gm = v
+
+    if resp_parts:
+        merged["response"] = "".join(resp_parts)
+    if think_parts:
+        merged["thinking"] = "".join(think_parts)
+    if tool_calls:
+        merged["toolCalls"] = tool_calls
+    return merged, trailer_gs, trailer_gm
+
+
 def _post_grpc_json(port: int, csrf_token: str, method: str, payload: dict = None, timeout: float = 1.5) -> tuple:
     """Executes gRPC-web+json POST via keep-alive pool returning (ok: bool, grpc_status: str|None, data: dict)."""
     if not port or not csrf_token:
@@ -840,13 +915,14 @@ def _post_grpc_json(port: int, csrf_token: str, method: str, payload: dict = Non
     try:
         body_bytes = make_grpc_web_frame(json.dumps(payload or {}).encode("utf-8"))
         status, gs, _gm, raw = _grpc_web_post(port, csrf_token, method, body_bytes, timeout=timeout)
+        parsed, t_gs, _t_gm = _parse_grpc_web_unary_body(raw)
+        if gs in (None, "", "0") and t_gs not in (None, "", "0"):
+            gs = t_gs
         if status != 200 or gs in ("16", "7"):
             return False, gs or str(status), {}
         if gs is not None and gs not in ("0", ""):
             return False, gs, {}
-        if len(raw) >= 5:
-            length = int.from_bytes(raw[1:5], "big")
-            parsed = json.loads(raw[5:5+length].decode("utf-8", errors="replace")) or {}
+        if isinstance(parsed, dict) and (parsed or len(raw) >= 5):
             return True, gs, parsed
         return False, "empty", {}
     except Exception as e:
@@ -1703,7 +1779,7 @@ def call_model_response(
         "x-grpc-web": "1"
     }
 
-    def _once(msg_list, include_tools=True):
+    def _once(msg_list, include_tools=True, use_thinking_level=thinking_level):
         body = {"model": model_id}
         if system_prompt:
             body["systemPrompt"] = system_prompt
@@ -1713,8 +1789,8 @@ def call_model_response(
             body["prompt"] = prompt
         if media:
             body["media"] = media
-        if thinking_level:
-            body["thinkingLevel"] = thinking_level
+        if use_thinking_level:
+            body["thinkingLevel"] = use_thinking_level
         if include_tools and tools:
             body["tools"] = tools
             body["toolChoice"] = tool_choice or {"mode": "GET_MODEL_RESPONSE_TOOL_CHOICE_MODE_AUTO"}
@@ -1722,12 +1798,16 @@ def call_model_response(
         try:
             frame = make_grpc_web_frame(json.dumps(body).encode("utf-8"))
             status, gs, gm, raw = _grpc_web_post(port, csrf_token, "GetModelResponse", frame, timeout=timeout)
+            data, t_gs, t_gm = _parse_grpc_web_unary_body(raw)
+            if gs in (None, "", "0") and t_gs not in (None, "", "0"):
+                gs = t_gs
+            if not gm and t_gm:
+                gm = t_gm
             if status != 200 or (gs is not None and gs not in ("0", "")):
-                _log(f"[LLM Refiner] Model {model_id} gRPC error status={gs}: {gm[:160]}")
-                return {"ok": False, "status": status, "grpcStatus": gs, "grpcMessage": gm}
-            if len(raw) >= 5:
-                length = int.from_bytes(raw[1:5], "big")
-                data = json.loads(raw[5:5+length].decode("utf-8", errors="replace")) or {}
+                err_txt = gm or f"HTTP {status} / gRPC status {gs}"
+                _log(f"[LLM Refiner] Model {model_id} gRPC error status={gs}: {err_txt[:160]}")
+                return {"ok": False, "status": status, "grpcStatus": gs, "grpcMessage": err_txt}
+            if data or len(raw) >= 5:
                 resp_text = (data.get("response") or "").strip()
                 if len(resp_text) >= 2 and resp_text[0] == resp_text[-1] and resp_text[0] in ('"', "'"):
                     resp_text = resp_text[1:-1].strip()
@@ -1748,15 +1828,30 @@ def call_model_response(
             _log(f"[LLM Refiner] GetModelResponse ({model_id}) exception: {e}")
             return {"ok": False, "status": 0, "grpcStatus": None, "grpcMessage": str(e)}
 
-    result = _once(messages, include_tools=True)
-    # If historical thinkingSignature came from another model family, retry cleanly once without signatures
+    active_msgs = messages
+    active_tl = thinking_level
+    active_tools = True
+    result = _once(active_msgs, include_tools=active_tools, use_thinking_level=active_tl)
+
+    # 1. If historical thinkingSignature came from another model family, retry cleanly once without signatures
     if (
         not result.get("ok")
-        and messages
+        and active_msgs
         and str(result.get("grpcStatus")) == "3"
         and "signature" in (result.get("grpcMessage") or "").lower()
     ):
-        result = _once(_strip_message_signatures(messages), include_tools=True)
+        active_msgs = _strip_message_signatures(active_msgs)
+        result = _once(active_msgs, include_tools=active_tools, use_thinking_level=active_tl)
+
+    # 2. If thinkingLevel isn't accepted by this model/build on a fresh device, retry cleanly without thinkingLevel
+    if not result.get("ok") and active_tl and (str(result.get("grpcStatus")) in ("3", "12") or result.get("status") == 400):
+        active_tl = ""
+        result = _once(active_msgs, include_tools=active_tools, use_thinking_level="")
+
+    # 3. If native tools aren't accepted by this model/build, retry cleanly without tool declarations
+    if not result.get("ok") and tools and (str(result.get("grpcStatus")) in ("3", "12") or result.get("status") == 400):
+        result = _once(active_msgs, include_tools=False, use_thinking_level=active_tl)
+
     return result
 
 

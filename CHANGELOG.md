@@ -2,6 +2,15 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [2.3.2] - 2026-12-25
+
+### Fixed
+- **Empty Model Response Recovery, Multi-Frame gRPC Decoding & Live Model Refresh (`llm_refiner.py`, `assistant_service.py`, `tests/run_all_checks.py`)**:
+  - Replaced single-frame assumptions in `call_model_response()` and `_post_grpc_json()` with `_parse_grpc_web_unary_body()`, cleanly scanning multiple `0x00` response frames and extracting percent-decoded `grpc-status` / `grpc-message` from `0x80` trailer frames.
+  - Added automatic `INVALID_ARGUMENT` (`grpc-status: 3` / `12`) downgrade retries without `thinkingLevel` or `tools`, plus an empty-response no-thinking retry when a reasoning budget exhausts output tokens.
+  - Updated `call_model_with_cascade()` to auto-refresh `get_available_models_catalog()` on empty/fresh caches and failed defaults, prioritize models with `remainingFraction > 0` (`_quota_sort_fallbacks`), recover cleanly from cold standalone `language_server.exe` warmup (`codeAssistClient is nil`), and surface actual upstream gRPC/quota/auth/stop-reason errors instead of hiding failures behind `"Empty model response"`.
+  - Added regression suite `test_assistant_cascade_error_and_multiframe_recovery()` in `tests/run_all_checks.py`.
+
 ## [2.3.1] - 2026-12-25
 
 ### Fixed
