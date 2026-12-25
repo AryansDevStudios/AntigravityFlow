@@ -1561,7 +1561,15 @@ def resolve_model_id(model_name: str, default: str = PRIMARY_MODEL, live_ids: se
     """Resolves a model alias/key/displayName against live Antigravity models, migrating obsolete/auto IDs."""
     cache = _read_live_models_cache()
     cached_models = cache.get("allModels") or []
-    cached_ids = {m.get("modelId") for m in cached_models if m.get("modelId")}
+    cached_ids = set()
+    for m in cached_models:
+        if m.get("modelId"):
+            cached_ids.add(m["modelId"])
+        vmap = m.get("variantIds")
+        if isinstance(vmap, dict):
+            for vid in vmap.values():
+                if vid:
+                    cached_ids.add(vid)
     active_set = live_ids if (live_ids and len(live_ids) > 0) else (cached_ids if len(cached_ids) > 0 else None)
     scoped_models = [m for m in cached_models if m.get("modelId") in active_set] if active_set else cached_models
 
@@ -1571,7 +1579,7 @@ def resolve_model_id(model_name: str, default: str = PRIMARY_MODEL, live_ids: se
     else:
         resolved = None
         low_req = req_clean.lower()
-        # 1. Exact/key/label match in live-fetched Antigravity catalog
+        # 1. Exact/key/label/variant match in live-fetched Antigravity catalog
         for m in cached_models:
             mid = m.get("modelId") or ""
             mkey = (m.get("key") or "").lower()
@@ -1580,6 +1588,12 @@ def resolve_model_id(model_name: str, default: str = PRIMARY_MODEL, live_ids: se
             if req_clean == mid or low_req in (mid.lower(), mkey, mlbl, mdisp):
                 resolved = mid
                 break
+            vmap = m.get("variantIds")
+            if isinstance(vmap, dict):
+                matched_vid = next((vid for vid in vmap.values() if req_clean == vid or low_req == str(vid).lower()), None)
+                if matched_vid:
+                    resolved = matched_vid
+                    break
         # 2. Compatibility alias lookup or pass-through MODEL_* ID
         if not resolved:
             resolved = LEGACY_KEY_TO_ID.get(low_req, LEGACY_KEY_TO_ID.get(req_clean, req_clean))
@@ -1605,12 +1619,21 @@ THINKING_LEVEL_TO_ENUM = {
 
 
 def resolve_thinking_level_enum(model_id: str, requested_level: str = "") -> str:
-    """Resolves a GetModelResponseThinkingLevel enum from model metadata and user preference."""
+    """Resolves a GetModelResponseThinkingLevel enum only when supported by the selected model."""
     cache = _read_live_models_cache()
     key_hint = ""
+    matched_model = None
     for m in cache.get("allModels") or []:
-        if m.get("modelId") == model_id:
-            key_hint = f"{m.get('key', '')} {m.get('label', '')}".lower()
+        vmap = m.get("variantIds") or {}
+        if m.get("modelId") == model_id or (isinstance(vmap, dict) and model_id in vmap.values()):
+            matched_model = m
+            if isinstance(vmap, dict) and model_id in vmap.values():
+                for tier_k, tier_vid in vmap.items():
+                    if tier_vid == model_id:
+                        key_hint = tier_k.lower()
+                        break
+            if not key_hint:
+                key_hint = f"{m.get('key', '')} {m.get('label', '')}".lower()
             break
 
     # If the chosen model variant explicitly encodes its own budget tier, match it cleanly
@@ -1624,9 +1647,14 @@ def resolve_thinking_level_enum(model_id: str, requested_level: str = "") -> str
         if re.search(rf'(?:^|[\s\-_(]){suffix}(?:$|[\s\-_)])', key_hint):
             return THINKING_LEVEL_TO_ENUM[lvl]
 
+    if matched_model and not matched_model.get("hasThinkingLevels"):
+        return ""
+
     req = str(requested_level or "").strip().lower()
     if req in THINKING_LEVEL_TO_ENUM:
-        return THINKING_LEVEL_TO_ENUM[req]
+        supported = [str(x.get("value") or "").lower() for x in (matched_model.get("supportedThinkingLevels") or [])] if matched_model else []
+        if not supported or req in supported:
+            return THINKING_LEVEL_TO_ENUM[req]
     return ""
 
 

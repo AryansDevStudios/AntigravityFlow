@@ -354,7 +354,7 @@ def classify_action_risk(tool_name: str, tool_args: dict = None, command_str: st
     tname = (tool_name or "").strip().lower()
     cmd = (command_str or args.get("command") or "").strip()
 
-    if tname in ("search_files", "list_directory", "read_file", "get_system_info", "fetch_url", "screen_vision"):
+    if tname in ("search_files", "list_directory", "read_file", "get_system_info", "fetch_url", "web_search", "screen_vision"):
         return {
             "risk": "safe",
             "is_dangerous": False,
@@ -858,6 +858,23 @@ def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: boo
                 "duration": round(time.time() - start_time, 2)
             }
 
+        elif tool_name == "web_search":
+            query = str(args.get("query") or "").strip()
+            if not query:
+                return {"success": False, "tool": tool_name, "error": "Search query required"}
+            try:
+                max_results = max(1, min(8, int(args.get("max_results") or 5)))
+            except Exception:
+                max_results = 5
+            search_res = search_web_unified(query, max_results=max_results)
+            return {
+                "success": True,
+                "tool": tool_name,
+                "query": search_res.get("query") or query,
+                "results": search_res.get("results") or [],
+                "duration": round(time.time() - start_time, 2)
+            }
+
         elif tool_name in ("execute_command", "execute_powershell"):
             cmd = args.get("command", "")
             shell = args.get("shell", "powershell")
@@ -1019,6 +1036,128 @@ def _rpc_post_json(port: int, csrf_token: str, method: str, payload: dict = None
     return {}
 
 
+def _apply_dynamic_thinking_groups(raw_models: list, user_status: dict) -> list:
+    """Groups Antigravity thinking-tier model families and binds dynamic supportedThinkingLevels."""
+    cc_data = (user_status.get("cascadeModelConfigData") or {}) if isinstance(user_status, dict) else {}
+    grouped_raw = cc_data.get("groupedModels")
+    grouped_map = grouped_raw if isinstance(grouped_raw, dict) else {}
+    client_cfgs = cc_data.get("clientModelConfigs") or []
+    cfg_by_id = {}
+    for cfg in client_cfgs:
+        if isinstance(cfg, dict):
+            mid = (cfg.get("modelOrAlias") or {}).get("model")
+            if mid:
+                cfg_by_id[mid] = cfg
+
+    # Index non-tiered members per groupedModel family prefix
+    group_entries = {}
+    consumed_ids = set()
+    for g_key, g_info in grouped_map.items():
+        if not isinstance(g_info, dict):
+            continue
+        raw_tiers = g_info.get("supportedThinkingLevels") or []
+        if not isinstance(raw_tiers, list) or not raw_tiers:
+            continue
+        prefix = f"{g_key.lower()}-"
+        tier_suffixes = {
+            str(t.get("thinkingSuffix") or t.get("value") or "").strip().lower()
+            for t in raw_tiers
+            if isinstance(t, dict)
+        }
+        members = [
+            m for m in raw_models
+            if (m.get("key") or "").lower().startswith(prefix)
+            and "-tiered-" not in (m.get("key") or "").lower()
+            and (m.get("key") or "").lower()[len(prefix):] in tier_suffixes
+        ]
+        if not members:
+            continue
+
+        supported_levels = []
+        variant_ids = {}
+        matched_by_suffix = {}
+        for m in members:
+            mkey_l = (m.get("key") or "").lower()
+            suffix = mkey_l[len(prefix):] if mkey_l.startswith(prefix) else ""
+            if suffix:
+                matched_by_suffix[suffix] = m
+            consumed_ids.add(m.get("modelId"))
+
+        # Suppress redundant "-tiered-" siblings covered by this dynamic group
+        for m in raw_models:
+            mk = (m.get("key") or "").lower()
+            if mk.startswith(prefix + "tiered-"):
+                consumed_ids.add(m.get("modelId"))
+
+        for tier in raw_tiers:
+            if not isinstance(tier, dict):
+                continue
+            s_val = str(tier.get("thinkingSuffix") or tier.get("value") or "").strip().lower()
+            s_lbl = str(tier.get("thinkingDisplayName") or tier.get("label") or s_val.capitalize()).strip()
+            if not s_val:
+                continue
+            matched_m = matched_by_suffix.get(s_val)
+            m_id = (matched_m.get("modelId") if matched_m else "") or ""
+            if m_id:
+                variant_ids[s_val] = m_id
+            supported_levels.append({"value": s_val, "label": s_lbl, "modelId": m_id})
+
+        rep_src = (
+            matched_by_suffix.get("high")
+            or matched_by_suffix.get("medium")
+            or matched_by_suffix.get("low")
+            or members[0]
+        )
+        rep = dict(rep_src)
+        clean_name = str(g_info.get("displayName") or "").strip() or re.sub(r"\s*\([^)]*\)\s*$", "", rep.get("label") or "").strip() or rep.get("label")
+        rep["key"] = g_key
+        rep["label"] = clean_name
+        rep["displayName"] = clean_name
+        rep["groupKey"] = g_key
+        rep["hasThinkingLevels"] = bool(supported_levels)
+        rep["supportedThinkingLevels"] = supported_levels
+        rep["variantIds"] = variant_ids
+        rep["isPrimary"] = any(mm.get("isPrimary") for mm in members)
+        rep["recommended"] = any(mm.get("recommended") for mm in members)
+        rep["section"] = "primary" if rep["isPrimary"] else rep.get("section", "other")
+        group_entries[members[0].get("modelId")] = rep
+
+    out = []
+    for m in raw_models:
+        mid = m.get("modelId")
+        if mid in group_entries:
+            out.append(group_entries[mid])
+            continue
+        if mid in consumed_ids:
+            continue
+        item = dict(m)
+        ccfg = cfg_by_id.get(mid) or {}
+        raw_lvl = ccfg.get("supportedThinkingLevels") or []
+        if isinstance(raw_lvl, list) and len(raw_lvl) > 0:
+            item["supportedThinkingLevels"] = [
+                {
+                    "value": str(t.get("thinkingSuffix") or t.get("value") or "").strip().lower(),
+                    "label": str(t.get("thinkingDisplayName") or t.get("label") or "").strip(),
+                    "modelId": mid,
+                }
+                for t in raw_lvl
+                if isinstance(t, dict) and (t.get("thinkingSuffix") or t.get("value"))
+            ]
+            item["hasThinkingLevels"] = bool(item["supportedThinkingLevels"])
+        elif ccfg.get("supportsAdaptiveThinking"):
+            item["supportedThinkingLevels"] = [
+                {"value": "low", "label": "Low", "modelId": mid},
+                {"value": "medium", "label": "Medium", "modelId": mid},
+                {"value": "high", "label": "High", "modelId": mid},
+            ]
+            item["hasThinkingLevels"] = True
+        else:
+            item["supportedThinkingLevels"] = []
+            item["hasThinkingLevels"] = False
+        out.append(item)
+    return out
+
+
 def get_available_models_catalog() -> dict:
     """Fetches live, non-disabled AI models directly from the installed Antigravity app."""
     catalog_path = os.path.join(db.DATA_DIR, "models_cache.json")
@@ -1031,7 +1170,7 @@ def get_available_models_catalog() -> dict:
         db.clear_user_profile()
         return {
             "success": False,
-            "catalogVersion": 2,
+            "catalogVersion": 4,
             "authenticated": False,
             "loggedOut": False,
             "primaryModels": [],
@@ -1043,7 +1182,7 @@ def get_available_models_catalog() -> dict:
         db.clear_user_profile()
         return {
             "success": False,
-            "catalogVersion": 2,
+            "catalogVersion": 4,
             "authenticated": False,
             "loggedOut": True,
             "primaryModels": [],
@@ -1079,7 +1218,7 @@ def get_available_models_catalog() -> dict:
                     cached = json.load(f) or {}
                 cached_email = str(cached.get("accountEmail") or "").strip().lower()
                 email_matches = (not expected_email) or (not cached_email) or (cached_email == expected_email)
-                if email_matches and isinstance(cached, dict) and cached.get("catalogVersion", 1) >= 2 and cached.get("allModels"):
+                if email_matches and isinstance(cached, dict) and cached.get("catalogVersion", 1) >= 4 and cached.get("allModels"):
                     flash_def = llm_refiner.select_preferred_flash_lite_model(
                         cached["allModels"],
                         fallback=cached.get("defaultAssistantModel") or "",
@@ -1095,7 +1234,7 @@ def get_available_models_catalog() -> dict:
                 pass
         return {
             "success": False,
-            "catalogVersion": 2,
+            "catalogVersion": 4,
             "authenticated": True,
             "loggedOut": False,
             "primaryModels": [],
@@ -1208,8 +1347,11 @@ def get_available_models_catalog() -> dict:
     default_refiner_id = preferred_flash_lite
     default_asst_id = preferred_flash_lite
 
+    all_models = _apply_dynamic_thinking_groups(all_models, user_status)
+
     for m in all_models:
-        m["isDefault"] = (m.get("modelId") == default_asst_id)
+        vmap = m.get("variantIds") if isinstance(m.get("variantIds"), dict) else {}
+        m["isDefault"] = (m.get("modelId") == default_asst_id or default_asst_id in vmap.values())
 
     primary_models = [m for m in all_models if m.get("isPrimary")]
     if not primary_models:
@@ -1218,7 +1360,7 @@ def get_available_models_catalog() -> dict:
     account_email = (user_status.get("email") or auth_state.get("email") or "").strip()
     result = {
         "success": True,
-        "catalogVersion": 3,
+        "catalogVersion": 4,
         "authenticated": True,
         "loggedOut": False,
         "accountEmail": account_email,
@@ -1449,6 +1591,18 @@ _READONLY_TOOLS = [
                 "max_chars": {"type": "integer", "description": "Maximum characters to extract"},
             },
             "required": ["url"],
+        }),
+    },
+    {
+        "name": "web_search",
+        "description": "Search the live web for current events, recent information, releases, documentation, prices, weather, or unfamiliar topics.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Concise search query"},
+                "max_results": {"type": "integer", "description": "Maximum results (default 5)"},
+            },
+            "required": ["query"],
         }),
     },
 ]
@@ -1697,6 +1851,22 @@ def _build_mcp_step_record(step_num: int, tool_name: str, tool_args: dict, mcp_r
             "stdout": mcp_res.get("stdout", ""),
             "stderr": mcp_res.get("stderr", ""),
             "exit_code": mcp_res.get("exit_code", 0),
+            "duration": mcp_res.get("duration", 0.0),
+        }
+    if tool_name == "web_search":
+        q_str = mcp_res.get("query") or tool_args.get("query") or ""
+        results = mcp_res.get("results") or []
+        return {
+            "step": step_num,
+            "type": "web_search",
+            "action": "web_search",
+            "tool": "web_search",
+            "target": q_str,
+            "command": f"web_search('{q_str}')",
+            "stdout": f"Found {len(results)} web sources",
+            "preview": json.dumps(results[:3], indent=2)[:350],
+            "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
+            "exit_code": 0 if mcp_res.get("success") else 1,
             "duration": mcp_res.get("duration", 0.0),
         }
     return {
@@ -2219,11 +2389,18 @@ def _run_assistant_agent_loop(
                     tool_result_obj, step_rec = _execute_tool_item(tc_name, tc_args)
                     step_rec["step"] = current_step_num
                     steps_executed.append(step_rec)
+                    if tc_name == "web_search" and isinstance(tool_result_obj.get("results"), list):
+                        existing_urls = {c.get("url") for c in (state_ctx.get("web_citations") or []) if isinstance(c, dict)}
+                        for cit in tool_result_obj["results"]:
+                            if isinstance(cit, dict) and cit.get("url") not in existing_urls:
+                                state_ctx.setdefault("web_citations", []).append(cit)
+                                existing_urls.add(cit.get("url"))
                     _emit_stream_event(
                         on_event,
                         "intel",
                         screen_intel=_compact_screen_intel(state_ctx.get("screen_intel")),
                         steps=list(steps_executed),
+                        citations=list(state_ctx.get("web_citations") or []),
                     )
 
                 tool_msg = {
@@ -2373,11 +2550,18 @@ def _run_assistant_agent_loop(
             mcp_res = execute_mcp_tool(tool_name, tool_args, enforce_policy=False)
             step_rec = _build_mcp_step_record(current_step_num, tool_name, tool_args, mcp_res)
             steps_executed.append(step_rec)
+            if tool_name == "web_search" and isinstance(mcp_res.get("results"), list):
+                existing_urls = {c.get("url") for c in (state_ctx.get("web_citations") or []) if isinstance(c, dict)}
+                for cit in mcp_res["results"]:
+                    if isinstance(cit, dict) and cit.get("url") not in existing_urls:
+                        state_ctx.setdefault("web_citations", []).append(cit)
+                        existing_urls.add(cit.get("url"))
             _emit_stream_event(
                 on_event,
                 "intel",
                 screen_intel=_compact_screen_intel(state_ctx.get("screen_intel")),
                 steps=list(steps_executed),
+                citations=list(state_ctx.get("web_citations") or []),
             )
             result_user_msg = {
                 "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER",
@@ -2970,18 +3154,19 @@ def query_gemini_assistant(
     if enable_system_commands:
         tool_policy_note = (
             "\n--- SYSTEM & TOOL CAPABILITIES ---\n"
-            "You have direct deterministic tools (`search_files`, `list_directory`, `read_file`, `write_file`, "
-            "`launch_app`, `get_system_info`, `fetch_url`, `execute_powershell`, `run_python`). All commands execute silently "
-            "without console popup windows. Use native tool calls whenever you need to inspect files, run Python/PowerShell, "
-            "check system status, or launch apps.\n"
+            "You have direct deterministic tools (`web_search`, `fetch_url`, `search_files`, `list_directory`, `read_file`, `write_file`, "
+            "`launch_app`, `get_system_info`, `execute_powershell`, `run_python`). All commands execute silently "
+            "without console popup windows. Proactively use `web_search` (and `fetch_url` when deeper detail helps) whenever the user asks about "
+            "current news, live facts, recent releases, weather, prices, or uncertain external topics. Use native tool calls whenever you need to "
+            "inspect files, run Python/PowerShell, check system status, or launch apps.\n"
             f"{approval_note}\n"
         )
     else:
         tool_policy_note = (
             "\n--- SYSTEM TOOL RESTRICTED POLICY ---\n"
             "NOTICE: System command execution (`execute_powershell`, `run_python`), application launching (`launch_app`), and file writes "
-            "(`write_file`) are DISABLED by user policy in Settings. Only read-only tools (`search_files`, `list_directory`, "
-            "`read_file`, `get_system_info`, `fetch_url`) are permitted.\n"
+            "(`write_file`) are DISABLED by user policy in Settings. Read-only tools (`web_search`, `fetch_url`, `search_files`, "
+            "`list_directory`, `read_file`, `get_system_info`) remain available—use `web_search` automatically when live web knowledge is needed.\n"
         )
     system_prompt_full = f"{instruction.strip()}\n{tool_policy_note}"
     tools_def = _get_assistant_tools(bool(enable_system_commands))
@@ -3294,7 +3479,7 @@ def main():
                     params = {"text": raw_input}
                 res = edge_tts_service.synthesize_text(
                     text=params.get("text", ""),
-                    voice=params.get("voice", "en-IN-NeerjaNeural"),
+                    voice=params.get("voice", ""),
                     rate=params.get("rate", "+0%"),
                     service=params.get("service") or params.get("tts_service"),
                 )
@@ -3305,11 +3490,11 @@ def main():
                 raw_input = _read_cli_payload(sys.argv, "{}")
                 try:
                     params = json.loads(raw_input)
-                    voice = params.get("voice", "en-IN-NeerjaNeural")
+                    voice = params.get("voice", "")
                     rate = params.get("rate", "+0%")
                     service = params.get("service") or params.get("tts_service")
                 except Exception:
-                    voice = raw_input or "en-IN-NeerjaNeural"
+                    voice = raw_input or ""
                     rate = "+0%"
                     service = None
                 res = edge_tts_service.get_demo_audio(voice=voice, rate=rate, service=service)
@@ -3317,8 +3502,8 @@ def main():
 
             elif cmd == "tts-voices":
                 import edge_tts_service
-                voices = edge_tts_service.get_voices_catalog()
-                _safe_print_json({"success": True, "voices": voices})
+                bundle = edge_tts_service.get_voices_bundle()
+                _safe_print_json(bundle)
             else:
                 _safe_print_json({"success": False, "error": f"Unknown command: {cmd}"})
         else:

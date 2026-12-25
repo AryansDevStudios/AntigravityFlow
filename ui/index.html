@@ -127,6 +127,17 @@
     html.light #nav-update-dot {
       --tw-ring-color: #efede6 !important;
     }
+    [data-icon] {
+      display: inline-flex !important;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+      flex-shrink: 0;
+    }
+    [data-icon] > svg {
+      display: block;
+    }
+
     html.light kbd {
       background-color: #ebe7de !important;
       border-color: rgba(15, 23, 42, 0.16) !important;
@@ -224,6 +235,7 @@
       color: #be123c !important;
     }
     html.light #btn-save-settings,
+    html.light #btn-save-dictation,
     html.light #btn-save-ai,
     html.light #btn-save-vocab,
     html.light #btn-add-vocab,
@@ -414,6 +426,12 @@
         <button id="nav-insights" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white hover:bg-[#161820] border border-transparent transition cursor-pointer" title="Insights &amp; Quota Summary">
           <span class="inline-flex items-center justify-center" data-icon="bar-chart-2" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-medium tracking-tight leading-none">Insights</span>
+        </button>
+
+        <!-- 3. Dictation, Mic, Live Indicator & Voice Output -->
+        <button id="nav-dictation" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-emerald-300 hover:bg-[#161820] border border-transparent transition cursor-pointer" title="Dictation, Microphones, Live Indicator &amp; Character Voices">
+          <span class="inline-flex items-center justify-center" data-icon="mic" data-icon-class="w-4 h-4"></span>
+          <span class="text-[9px] font-medium tracking-tight leading-none">Dictation</span>
         </button>
 
         <!-- 3. AI Chat & Conversations Workspace -->
@@ -1063,21 +1081,11 @@
                 <option value="custom">Custom</option>
               </select>
 
-              <select id="dash-chat-model" class="bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-[11px] font-mono text-slate-200 focus:outline-none cursor-pointer max-w-[210px] truncate" title="Select live Antigravity model">
+              <select id="dash-chat-model" class="bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-[11px] font-mono text-slate-200 focus:outline-none cursor-pointer max-w-[180px] truncate" title="Select live Antigravity model">
                 <option value="" disabled selected>Loading models...</option>
               </select>
 
-              <select id="dash-chat-thinking" class="hidden bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-[11px] font-mono text-amber-300 focus:outline-none cursor-pointer" title="Thinking effort">
-                <option value="xhigh">XHigh</option>
-                <option value="high">High</option>
-                <option value="medium">Med</option>
-                <option value="low">Low</option>
-              </select>
-
-              <button id="btn-dash-chat-web" type="button" class="px-2 py-1 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-300 hover:text-white text-[11px] inline-flex items-center gap-1 cursor-pointer transition" title="Toggle Web Search grounding">
-                <span data-icon="globe" data-icon-class="w-3.5 h-3.5"></span>
-                <span>Web</span>
-              </button>
+              <select id="dash-chat-thinking" class="hidden bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-[11px] font-mono text-amber-300 focus:outline-none cursor-pointer" title="Select supported thinking effort"></select>
 
               <button id="btn-dash-chat-vision" type="button" class="px-2 py-1 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-300 hover:text-white text-[11px] inline-flex items-center gap-1 cursor-pointer transition" title="Toggle Screen Vision auto-attach on screen questions">
                 <span data-icon="monitor" data-icon-class="w-3.5 h-3.5"></span>
@@ -1503,14 +1511,9 @@
                 <button id="btn-refresh-asst-models" type="button" class="px-2.5 py-2 rounded-xl bg-[#191b22] hover:bg-[#232632] border border-[#2b2e3b] text-slate-300 hover:text-white text-xs transition cursor-pointer shrink-0 inline-flex items-center justify-center" title="Refresh live models from Antigravity"><span data-icon="refresh" data-icon-class="w-3.5 h-3.5"></span></button>
               </div>
             </div>
-            <div id="cfg-asst-thinking-box" class="space-y-1.5">
+            <div id="cfg-asst-thinking-box" class="hidden space-y-1.5">
               <label class="text-xs font-semibold text-slate-300">Reasoning / Thinking Effort</label>
-              <select id="cfg-asst-thinking-level" class="w-full bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-cyan-300 font-mono text-xs focus:outline-none focus:border-cyan-500 cursor-pointer">
-                <option value="xhigh">XHigh Effort (Maximum Reasoning)</option>
-                <option value="high">High Effort (Deep Reasoning)</option>
-                <option value="medium">Medium Effort (Balanced)</option>
-                <option value="low">Low Effort (Fast Response)</option>
-              </select>
+              <select id="cfg-asst-thinking-level" class="w-full bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-cyan-300 font-mono text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"></select>
             </div>
           </div>
 
@@ -1753,213 +1756,101 @@
       </section>
 
       <!-- ============================================================= -->
-      <!-- VIEW 6: GENERAL SETTINGS & SYSTEM CONTROLS                    -->
+      <!-- VIEW: DICTATION, LIVE CAPTION & VOICE CHARACTER STUDIO        -->
       <!-- ============================================================= -->
-      <section id="view-general" class="absolute inset-0 p-5 sm:p-7 lg:p-8 overflow-y-auto custom-scroll hidden flex-col space-y-5">
-        
-        <!-- Sticky Settings Header & Save Action -->
+      <section id="view-dictation" class="absolute inset-0 p-5 sm:p-7 lg:p-8 overflow-y-auto custom-scroll hidden flex-col space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1f222d]">
           <div>
             <h1 class="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              <span class="text-amber-400 inline-flex items-center" data-icon="settings" data-icon-class="w-5 h-5"></span>
-              <span>Settings &amp; Preferences</span>
+              <span class="text-emerald-400 inline-flex items-center" data-icon="mic" data-icon-class="w-5 h-5"></span>
+              <span>Dictation &amp; Voice Studio</span>
             </h1>
             <p class="text-xs text-slate-400 mt-1">
-              Cleanly organized controls for shortcuts, audio &amp; voice output, AI permissions, software updates, and backups.
+              Configure real-time dictation beside the flow bar, microphones, hotkeys, and Edge or on-device character voices with live preview.
             </p>
           </div>
           <div class="flex items-center gap-2.5 flex-wrap">
-            <span id="general-status-msg" class="text-xs text-emerald-400 font-medium hidden">
-              <span class="inline-flex items-center gap-1"><span data-icon="check" data-icon-class="w-3.5 h-3.5"></span><span>Settings saved</span></span>
+            <span id="dictation-status-msg" class="text-xs text-emerald-400 font-medium hidden">
+              <span class="inline-flex items-center gap-1"><span data-icon="check" data-icon-class="w-3.5 h-3.5"></span><span>Saved</span></span>
             </span>
-            <button id="btn-open-onboarding" type="button" class="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold text-xs transition inline-flex items-center gap-1.5 cursor-pointer" title="Launch 6-step guided setup workflow">
-              <span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span>
-              <span>Quick Setup Wizard</span>
-            </button>
-            <button id="btn-save-settings" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs px-5 py-2 rounded-xl transition shadow-lg shadow-emerald-600/20 cursor-pointer">
-              Save Settings
+            <button id="btn-save-dictation" type="button" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs px-5 py-2 rounded-xl transition shadow-lg shadow-emerald-600/20 cursor-pointer">
+              Save Dictation Settings
             </button>
           </div>
         </div>
 
-        <!-- Settings Section Filter Tabs -->
-        <div id="settings-subtabs" class="flex items-center gap-1.5 flex-wrap pb-1">
-          <button type="button" data-stab="all" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1.5">All Sections</button>
-          <button type="button" data-stab="hotkeys" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Hotkeys &amp; Identity</span></button>
-          <button type="button" data-stab="audio" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Audio &amp; Neural Voice</span></button>
-          <button type="button" data-stab="ai" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>AI &amp; Permissions</span></button>
-          <button type="button" data-stab="privacy" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="lock" data-icon-class="w-3.5 h-3.5"></span><span>Privacy &amp; Vault</span></button>
-          <button type="button" data-stab="updates" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Software Updates</span></button>
-          <button type="button" data-stab="system" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>System &amp; Backup</span></button>
-        </div>
-
-        <!-- 1. HOTKEYS & PROFILE CARD -->
-        <div data-settings-section="hotkeys" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
+        <!-- A. AUDIO, MICROPHONE & CHARACTER VOICE OUTPUT CARD -->
+        <div class="bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
           <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-            <span class="text-amber-400 inline-flex items-center" data-icon="keyboard" data-icon-class="w-4 h-4"></span> Profile, Shortcuts &amp; Trigger Modes
+            <span class="text-emerald-400 inline-flex items-center" data-icon="audio-lines" data-icon-class="w-4 h-4"></span> Audio Input, Dictation Behavior &amp; Character Voices
           </div>
 
-          <!-- User Display Name & Dictation Modality -->
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label class="block text-slate-300 font-semibold mb-1 text-xs">User Greeting Name</label>
-              <input id="cfg-user-name" type="text" placeholder="Your name (shown in greeting)" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-emerald-500">
+          <!-- Hybrid Voice Output & Speech Engine (TTS) Sub-Panel -->
+          <div class="p-4 rounded-xl border border-amber-500/20 bg-amber-950/10 space-y-3.5">
+            <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center justify-between flex-wrap gap-2">
+              <span class="flex items-center gap-2"><span class="text-amber-400 inline-flex items-center" data-icon="volume-2" data-icon-class="w-4 h-4"></span> Voice Output &amp; Speech Engine</span>
+              <span id="badge-tts-engine" class="text-[9px] font-mono text-amber-300 bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 rounded">NEURAL + LOCAL FALLBACK</span>
             </div>
 
-            <div>
-              <label class="block text-slate-300 font-semibold mb-1 text-xs">Active Dictation Modality</label>
-              <select id="cfg-dictation-mode" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
-                <option value="both">Both Modes Active (Hold Push-to-Talk OR Tap Toggle)</option>
-                <option value="push_to_talk">Push-to-Talk Only (Hold key while speaking)</option>
-                <option value="toggle">Hands-Free Toggle Only (Tap to start, tap to stop)</option>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div class="min-w-0">
+                <label for="cfg-tts-service" class="text-slate-200 font-semibold text-xs block">Speech Processing Engine</label>
+                <div class="text-[11px] text-slate-400 mt-0.5">Choose Microsoft Edge Neural online or instant Windows Native On-Device character voices.</div>
+              </div>
+              <select id="cfg-tts-service" class="bg-[#111319] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer shrink-0">
+                <option value="edge-tts">Microsoft Edge Neural (Default — Auto Fallback)</option>
+                <option value="windows-native">Windows Native On-Device (~30ms Instant Local)</option>
               </select>
             </div>
-          </div>
 
-          <!-- Dictation Push-to-Talk Shortcut -->
-          <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
-            <div class="flex items-center justify-between text-xs">
-              <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span class="inline-flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Dictation Push-to-Talk Shortcut</span></span>
-                <span class="text-[10px] text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded-full border border-amber-400/20 font-medium">Hold to speak, release to paste</span>
-              </label>
-            </div>
-            <div class="flex items-center gap-2">
-              <input id="cfg-ptt-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="windows+alt">
-              <button id="btn-record-ptt" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
-              </button>
-            </div>
-            <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
-              <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
-              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'windows+alt')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-amber-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Alt (Default)</button>
-              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'ctrl+space')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Space</button>
-              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'alt+space')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+Space</button>
-              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'caps lock')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Caps Lock</button>
-              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'f8')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F8</button>
-            </div>
-          </div>
-
-          <!-- Dictation Hands-Free Toggle Shortcut -->
-          <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
-            <div class="flex items-center justify-between text-xs">
-              <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span class="inline-flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span><span>Dictation Hands-Free Toggle Shortcut</span></span>
-                <span class="text-[10px] text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full border border-emerald-400/20 font-medium">Tap to start, tap to stop</span>
-              </label>
-            </div>
-            <div class="flex items-center gap-2">
-              <input id="cfg-toggle-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="windows+alt+h">
-              <button id="btn-record-toggle" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
-              </button>
-            </div>
-            <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
-              <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
-              <button type="button" onclick="setPresetHotkey('cfg-toggle-hotkey', 'windows+alt+h')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-emerald-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Alt+H (Default)</button>
-              <button type="button" onclick="setPresetHotkey('cfg-toggle-hotkey', 'ctrl+shift+s')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Shift+S</button>
-              <button type="button" onclick="setPresetHotkey('cfg-toggle-hotkey', 'ctrl+space')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Space</button>
-              <button type="button" onclick="setPresetHotkey('cfg-toggle-hotkey', 'alt+space')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+Space</button>
-              <button type="button" onclick="setPresetHotkey('cfg-toggle-hotkey', 'f8')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F8</button>
-            </div>
-          </div>
-
-          <!-- Quick-Paste Last Dictation Shortcut -->
-          <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
-            <div class="flex items-center justify-between text-xs">
-              <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span class="inline-flex items-center gap-1.5"><span class="text-cyan-400 inline-flex items-center" data-icon="copy" data-icon-class="w-3.5 h-3.5"></span><span>Quick-Paste Last Dictation Shortcut</span></span>
-                <span class="text-[10px] text-cyan-400 bg-cyan-400/10 px-2 py-0.5 rounded-full border border-cyan-400/20 font-medium">Missed text box? Press to paste</span>
-              </label>
-            </div>
-            <div class="flex items-center gap-2">
-              <input id="cfg-paste-last-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="alt+v">
-              <button id="btn-record-paste-last" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
-              </button>
-            </div>
-            <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
-              <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
-              <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'alt+v')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-amber-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+V (Default)</button>
-              <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'ctrl+alt+v')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Alt+V</button>
-              <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'f9')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F9</button>
-            </div>
-          </div>
-
-          <!-- Undo Last Dictation Paste Shortcut -->
-          <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
-            <div class="flex items-center justify-between text-xs">
-              <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span class="inline-flex items-center gap-1.5"><span class="text-rose-400 inline-flex items-center" data-icon="rotate-ccw" data-icon-class="w-3.5 h-3.5"></span><span>Undo Last Pasted Dictation Shortcut</span></span>
-                <span class="text-[10px] text-rose-300 bg-rose-500/10 px-2 py-0.5 rounded-full border border-rose-500/20 font-medium">Instant rollback (Ctrl+Z)</span>
-              </label>
-            </div>
-            <div class="flex items-center gap-2">
-              <input id="cfg-undo-paste-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-rose-500" value="alt+z">
-              <button id="btn-record-undo-paste" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
-                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
-              </button>
-            </div>
-            <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
-              <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
-              <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'alt+z')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-rose-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+Z (Default)</button>
-              <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'ctrl+alt+z')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Alt+Z</button>
-              <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'f11')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F11</button>
-            </div>
-          </div>
-
-          <!-- Dedicated AI Panel & Voice Assistant Shortcuts -->
-          <div class="space-y-3 pt-3 border-t border-[#1f222d]">
-            <div class="flex items-center justify-between text-xs gap-2">
-              <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span class="text-purple-400 inline-flex items-center gap-1.5"><span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>AI Assistant Panel Shortcuts</span></span>
-                <span class="text-[10px] text-purple-300 bg-purple-500/10 px-2 py-0.5 rounded-full border border-purple-500/20 font-medium">Hold to speak or tap to focus panel</span>
-              </label>
-              <input id="cfg-ai-hotkey-enabled" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer">
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div class="space-y-1.5">
-                <label class="block text-[11px] text-slate-400 font-medium">AI Push-to-Talk &amp; Quick Focus</label>
+                <label class="block text-slate-300 font-semibold text-xs">Character Voice (Plays Preview on Select)</label>
                 <div class="flex items-center gap-2">
-                  <input id="cfg-ai-hotkey" type="text" readonly class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-purple-300 font-mono font-semibold text-xs focus:outline-none focus:border-purple-500" value="windows+ctrl">
-                  <button id="btn-record-ai-hotkey" type="button" class="px-3 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record</span></button>
+                  <select id="cfg-tts-voice" class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer">
+                    <option value="en-IN-NeerjaNeural">Neerja (English - India, Natural Female)</option>
+                  </select>
+                  <button id="btn-play-voice-demo-settings" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-amber-300 text-xs font-semibold rounded-xl border border-amber-500/30 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm">
+                    <span class="inline-flex items-center gap-1.5"><span data-icon="play" data-icon-class="w-3.5 h-3.5"></span><span>Play Demo</span></span>
+                  </button>
                 </div>
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <button type="button" onclick="setPresetHotkey('cfg-ai-hotkey', 'windows+ctrl')" class="px-2 py-0.5 bg-[#1f1d2b] hover:bg-[#2b263e] text-purple-300 border border-purple-500/30 rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl (Default)</button>
-                  <button type="button" onclick="setPresetHotkey('cfg-ai-hotkey', 'windows+ctrl+a')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl+A</button>
-                  <button type="button" onclick="setPresetHotkey('cfg-ai-hotkey', 'f10')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F10</button>
-                </div>
+                <div id="tts-demo-status" class="hidden text-[11px] text-rose-400 mt-1"></div>
               </div>
 
               <div class="space-y-1.5">
-                <label class="block text-[11px] text-slate-400 font-medium">AI Hands-Free Toggle Shortcut</label>
-                <div class="flex items-center gap-2">
-                  <input id="cfg-ai-toggle-hotkey" type="text" readonly class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-purple-300 font-mono font-semibold text-xs focus:outline-none focus:border-purple-500" value="windows+ctrl+h">
-                  <button id="btn-record-ai-toggle" type="button" class="px-3 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record</span></button>
+                <div class="flex items-center justify-between text-xs">
+                  <label for="cfg-tts-rate" class="text-slate-300 font-semibold">Speech Rate</label>
+                  <span id="badge-tts-rate" class="text-[10px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">+0%</span>
                 </div>
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <button type="button" onclick="setPresetHotkey('cfg-ai-toggle-hotkey', 'windows+ctrl+h')" class="px-2 py-0.5 bg-[#1f1d2b] hover:bg-[#2b263e] text-purple-300 border border-purple-500/30 rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl+H (Default)</button>
-                  <button type="button" onclick="setPresetHotkey('cfg-ai-toggle-hotkey', 'windows+shift+a')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Shift+A</button>
+                <div class="flex items-center gap-2">
+                  <input id="cfg-tts-rate-slider" type="range" min="-50" max="150" step="5" value="0" class="flex-1 accent-amber-500 bg-[#181a22] rounded-lg h-1.5 cursor-pointer">
+                  <input id="cfg-tts-rate" type="text" class="w-20 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-2.5 py-1.5 text-white font-mono text-xs text-center focus:outline-none focus:border-amber-500" value="+0%" placeholder="+0%">
+                </div>
+                <div class="flex justify-between text-[10px] text-slate-500 font-mono">
+                  <span>-50% (Slow)</span>
+                  <span>+0% (Natural)</span>
+                  <span>+150% (Ultra Fast)</span>
                 </div>
               </div>
             </div>
 
-            <div>
-              <label for="cfg-ai-hotkey-mode" class="block text-[11px] text-slate-400 font-medium mb-1">AI Panel Shortcut Trigger Mode</label>
-              <select id="cfg-ai-hotkey-mode" class="w-full md:w-1/2 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-200 text-xs font-medium focus:outline-none focus:border-purple-500 cursor-pointer" title="AI Assistant Trigger Mode">
-                <option value="both">Both (Hold Voice / Quick-Tap Focus &amp; Toggle)</option>
-                <option value="hold">Hold Only (Push-to-Talk)</option>
-                <option value="toggle">Tap Only (Hands-Free Toggle)</option>
-              </select>
-            </div>
-          </div>
-        </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1 border-t border-[#1f222d]">
+              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+                <input id="cfg-tts-enabled" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
+                <div>
+                  <div class="text-slate-200 font-medium">Enable Real-Time Voice Speech Output</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Synthesizes AI responses via Edge Neural or Windows Native On-Device</div>
+                </div>
+              </label>
 
-        <!-- 2. AUDIO, MICROPHONE & NEURAL SPEECH (TTS) CARD -->
-        <div data-settings-section="audio" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
-          <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-            <span class="text-emerald-400 inline-flex items-center" data-icon="audio-lines" data-icon-class="w-4 h-4"></span> Audio Input, Dictation Behavior &amp; Neural Speech (TTS)
+              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+                <input id="cfg-tts-auto-speak-voice" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
+                <div>
+                  <div class="text-slate-200 font-medium">Auto-Speak on Voice Dictation</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5">Spoken queries are answered aloud; typed queries remain silent unless requested</div>
+                </div>
+              </label>
+            </div>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -2105,81 +1996,332 @@
               <button id="btn-jump-voice-macros" type="button" class="px-2.5 py-1.5 rounded-lg bg-[#14151b] hover:bg-[#1e212b] border border-[#2b2e3b] text-amber-300 text-[11px] font-semibold transition cursor-pointer shrink-0">Configure →</button>
             </div>
           </div>
+        </div>
 
-          <!-- Hybrid Voice Output & Speech Engine (TTS) Sub-Panel -->
-          <div class="p-4 rounded-xl border border-amber-500/20 bg-amber-950/10 space-y-3.5">
-            <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center justify-between flex-wrap gap-2">
-              <span class="flex items-center gap-2"><span class="text-amber-400 inline-flex items-center" data-icon="volume-2" data-icon-class="w-4 h-4"></span> Voice Output &amp; Speech Engine</span>
-              <span id="badge-tts-engine" class="text-[9px] font-mono text-amber-300 bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 rounded">NEURAL + LOCAL FALLBACK</span>
-            </div>
-
-            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div class="min-w-0">
-                <label for="cfg-tts-service" class="text-slate-200 font-semibold text-xs block">Speech Processing Engine</label>
-                <div class="text-[11px] text-slate-400 mt-0.5">Default uses fast sentence-pipelined Microsoft Edge Neural and falls back automatically to Windows On-Device SAPI if offline.</div>
+        <!-- B. FLOATING FLOW INDICATOR & LIVE TRANSCRIPTION OVERLAY CARD -->
+        <div class="bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
+          <div class="p-4 rounded-xl border border-[#242733] bg-[#181a22] space-y-3 text-xs">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="text-xs font-semibold text-white flex items-center gap-1.5">
+                <span class="text-emerald-400 inline-flex items-center" data-icon="layers" data-icon-class="w-3.5 h-3.5"></span>
+                <span>Floating Flow Indicator &amp; Live Transcription</span>
               </div>
-              <select id="cfg-tts-service" class="bg-[#111319] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer shrink-0">
-                <option value="edge-tts">Microsoft Edge Neural (Default — Auto Fallback)</option>
-                <option value="windows-native">Windows Native On-Device (~30ms Instant Local)</option>
-              </select>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div class="space-y-1.5">
-                <label class="block text-slate-300 font-semibold text-xs">Voice Character &amp; Regional Profile</label>
-                <div class="flex items-center gap-2">
-                  <select id="cfg-tts-voice" class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer">
-                    <option value="en-IN-NeerjaNeural">[IN] Neerja (English - India, Natural Female)</option>
-                    <option value="en-IN-PrabhatNeural">[IN] Prabhat (English - India, Natural Male)</option>
-                    <option value="en-US-JennyNeural">[US] Jenny (English - US, Natural Female)</option>
-                    <option value="en-US-GuyNeural">[US] Guy (English - US, Natural Male)</option>
-                    <option value="en-US-AriaNeural">[US] Aria (English - US, Expressive Female)</option>
-                    <option value="en-US-ChristopherNeural">[US] Christopher (English - US, Deep Male)</option>
-                    <option value="en-GB-SoniaNeural">[UK] Sonia (English - UK, British Female)</option>
-                    <option value="en-GB-RyanNeural">[UK] Ryan (English - UK, British Male)</option>
-                  </select>
-                  <button id="btn-play-voice-demo-settings" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-amber-300 text-xs font-semibold rounded-xl border border-amber-500/30 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm">
-                    <span class="inline-flex items-center gap-1.5"><span data-icon="play" data-icon-class="w-3.5 h-3.5"></span><span>Play Demo</span></span>
-                  </button>
-                </div>
-                <div id="tts-demo-status" class="hidden text-[11px] text-rose-400 mt-1"></div>
-              </div>
-
-              <div class="space-y-1.5">
-                <div class="flex items-center justify-between text-xs">
-                  <label for="cfg-tts-rate" class="text-slate-300 font-semibold">Speech Rate</label>
-                  <span id="badge-tts-rate" class="text-[10px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">+0%</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <input id="cfg-tts-rate-slider" type="range" min="-50" max="150" step="5" value="0" class="flex-1 accent-amber-500 bg-[#181a22] rounded-lg h-1.5 cursor-pointer">
-                  <input id="cfg-tts-rate" type="text" class="w-20 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-2.5 py-1.5 text-white font-mono text-xs text-center focus:outline-none focus:border-amber-500" value="+0%" placeholder="+0%">
-                </div>
-                <div class="flex justify-between text-[10px] text-slate-500 font-mono">
-                  <span>-50% (Slow)</span>
-                  <span>+0% (Natural)</span>
-                  <span>+150% (Ultra Fast)</span>
-                </div>
+              <div class="flex items-center gap-2">
+                <button id="btn-dash-reset-pill-pos" type="button" class="px-2.5 py-1 rounded-lg bg-[#14151b] hover:bg-[#1e212b] text-slate-300 border border-[#2b2e3b] text-[11px] font-medium cursor-pointer inline-flex items-center gap-1 transition" title="Snap indicator back to selected edge">
+                  <span data-icon="rotate-ccw" data-icon-class="w-3 h-3"></span>
+                  <span>Reset Position</span>
+                </button>
+                <button id="btn-dash-preview-pill" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 transition">
+                  <span data-icon="eye" data-icon-class="w-3 h-3"></span>
+                  <span>Preview Indicator</span>
+                </button>
               </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1 border-t border-[#1f222d]">
-              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-                <input id="cfg-tts-enabled" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
-                <div>
-                  <div class="text-slate-200 font-medium">Enable Real-Time Voice Speech Output</div>
-                  <div class="text-[11px] text-slate-500 mt-0.5">Synthesizes AI responses via Microsoft Edge Neural (sentence-pipelined) or Windows Native SAPI</div>
-                </div>
-              </label>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
+                <label for="cfg-pill-visibility" class="block text-slate-300 font-medium">Visibility</label>
+                <select id="cfg-pill-visibility" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                  <option value="active_only">While Dictating</option>
+                  <option value="always">Always Docked</option>
+                  <option value="hidden">Hidden</option>
+                </select>
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
+                <label for="cfg-pill-layout" class="block text-slate-300 font-medium">Layout</label>
+                <select id="cfg-pill-layout" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                  <option value="vertical">Vertical Bar</option>
+                  <option value="horizontal">Horizontal Pill</option>
+                </select>
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
+                <label for="cfg-pill-position" class="block text-slate-300 font-medium">Dock Position</label>
+                <select id="cfg-pill-position" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                  <option value="right">Right Edge</option>
+                  <option value="left">Left Edge</option>
+                  <option value="top">Top Center</option>
+                  <option value="bottom">Bottom Center</option>
+                </select>
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
+                <label for="cfg-pill-accent" class="block text-slate-300 font-medium">Bar Accent</label>
+                <select id="cfg-pill-accent" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                  <option value="gold">Studio Gold</option>
+                  <option value="amber">Warm Amber</option>
+                  <option value="cyan">Electric Cyan</option>
+                  <option value="emerald">Emerald</option>
+                  <option value="violet">Violet</option>
+                  <option value="rose">Crimson Rose</option>
+                </select>
+              </div>
+            </div>
 
-              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-                <input id="cfg-tts-auto-speak-voice" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
-                <div>
-                  <div class="text-slate-200 font-medium">Auto-Speak on Voice Dictation</div>
-                  <div class="text-[11px] text-slate-500 mt-0.5">Spoken queries are answered aloud; typed queries remain silent unless requested</div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Indicator Scale</span><span id="badge-pill-scale" class="font-mono text-amber-400">1.00x</span></div>
+                <input id="cfg-pill-scale" type="range" min="0.7" max="1.75" step="0.05" value="1.0" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Label Text Size</span><span id="badge-pill-text-size" class="font-mono text-amber-400">11px</span></div>
+                <input id="cfg-pill-text-size" type="range" min="9" max="18" step="1" value="11" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Opacity</span><span id="badge-pill-opacity" class="font-mono text-amber-400">95%</span></div>
+                <input id="cfg-pill-opacity" type="range" min="35" max="100" step="1" value="95" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Glass Blur &amp; Glow</span><span id="badge-pill-blur" class="font-mono text-amber-400">35%</span></div>
+                <input id="cfg-pill-blur" type="range" min="0" max="100" step="1" value="35" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Bar Sensitivity</span><span id="badge-pill-sensitivity" class="font-mono text-amber-400">1.2x</span></div>
+                <input id="cfg-pill-sensitivity" type="range" min="0.5" max="2.5" step="0.1" value="1.2" class="w-full accent-amber-500 cursor-pointer">
+              </div>
+              <div class="flex flex-col justify-center gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733]">
+                <label class="flex items-center justify-between gap-2 cursor-pointer">
+                  <span class="text-slate-200 font-medium">Show Status Label</span>
+                  <input id="cfg-pill-show-text" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer">
+                </label>
+                <label class="flex items-center justify-between gap-2 cursor-pointer">
+                  <span class="text-slate-200 font-medium">Hide from Screen Share</span>
+                  <input id="cfg-pill-hide-capture" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer">
+                </label>
+              </div>
+            </div>
+
+            <!-- Live Side Transcription & Draggable Auto-Orient Controls -->
+            <div class="pt-3 border-t border-[#242733] space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <span data-icon="type" data-icon-class="w-3.5 h-3.5"></span>
+                  <span>Faint Real-Time Transcription Overlay &amp; Drag Behavior</span>
+                </span>
+                <span class="text-[10px] text-slate-400">Drag the bar anywhere: left/right switches Vertical, top/bottom switches Horizontal</span>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <div class="flex flex-col justify-center gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733]">
+                  <label class="flex items-center justify-between gap-2 cursor-pointer">
+                    <span class="text-slate-200 font-medium">Live Transcription Beside Bar</span>
+                    <input id="cfg-pill-show-transcript" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
+                  </label>
+                  <label class="flex items-center justify-between gap-2 cursor-pointer">
+                    <span class="text-slate-200 font-medium">Auto-Orient on Drag</span>
+                    <input id="cfg-pill-auto-orient" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
+                  </label>
                 </div>
-              </label>
+                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Opacity (Faint)</span><span id="badge-pill-transcript-opacity" class="font-mono text-amber-400">58%</span></div>
+                  <input id="cfg-pill-transcript-opacity" type="range" min="20" max="95" step="1" value="58" class="w-full accent-amber-500 cursor-pointer">
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Font Size</span><span id="badge-pill-transcript-size" class="font-mono text-amber-400">12px</span></div>
+                  <input id="cfg-pill-transcript-size" type="range" min="9" max="20" step="1" value="12" class="w-full accent-amber-500 cursor-pointer">
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Max Width</span><span id="badge-pill-transcript-width" class="font-mono text-amber-400">320px</span></div>
+                  <input id="cfg-pill-transcript-width" type="range" min="180" max="520" step="10" value="320" class="w-full accent-amber-500 cursor-pointer">
+                </div>
+              </div>
             </div>
           </div>
+        </div>
+
+        <!-- C. HOTKEYS & PROFILE CARD -->
+        <div class="bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
+          <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
+            <span class="text-amber-400 inline-flex items-center" data-icon="keyboard" data-icon-class="w-4 h-4"></span> Profile, Shortcuts &amp; Trigger Modes
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1 text-xs">User Greeting Name</label>
+              <input id="cfg-user-name" type="text" placeholder="Your name (shown in greeting)" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-emerald-500">
+            </div>
+
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1 text-xs">Active Dictation Modality</label>
+              <select id="cfg-dictation-mode" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="both">Both Modes Active (Hold Push-to-Talk OR Tap Toggle)</option>
+                <option value="push_to_talk">Push-to-Talk Only (Hold key while speaking)</option>
+                <option value="toggle">Hands-Free Toggle Only (Tap to start, tap to stop)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
+            <div class="flex items-center justify-between text-xs">
+              <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Dictation Push-to-Talk Shortcut</span></span>
+                <span class="text-[10px] text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded-full border border-amber-400/20 font-medium">Hold to speak, release to paste</span>
+              </label>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="cfg-ptt-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="windows+alt">
+              <button id="btn-record-ptt" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
+              </button>
+            </div>
+            <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
+              <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
+              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'windows+alt')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-amber-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Alt (Default)</button>
+              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'ctrl+space')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Space</button>
+              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'alt+space')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+Space</button>
+              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'caps lock')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Caps Lock</button>
+              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'f8')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F8</button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
+            <div class="flex items-center justify-between text-xs">
+              <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span><span>Dictation Hands-Free Toggle Shortcut</span></span>
+                <span class="text-[10px] text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full border border-emerald-400/20 font-medium">Tap to start, tap to stop</span>
+              </label>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="cfg-toggle-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="windows+alt+h">
+              <button id="btn-record-toggle" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
+              </button>
+            </div>
+            <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
+              <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
+              <button type="button" onclick="setPresetHotkey('cfg-toggle-hotkey', 'windows+alt+h')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-emerald-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Alt+H (Default)</button>
+              <button type="button" onclick="setPresetHotkey('cfg-toggle-hotkey', 'ctrl+shift+s')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Shift+S</button>
+              <button type="button" onclick="setPresetHotkey('cfg-toggle-hotkey', 'ctrl+space')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Space</button>
+              <button type="button" onclick="setPresetHotkey('cfg-toggle-hotkey', 'alt+space')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+Space</button>
+              <button type="button" onclick="setPresetHotkey('cfg-toggle-hotkey', 'f8')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F8</button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
+            <div class="flex items-center justify-between text-xs">
+              <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center gap-1.5"><span class="text-cyan-400 inline-flex items-center" data-icon="copy" data-icon-class="w-3.5 h-3.5"></span><span>Quick-Paste Last Dictation Shortcut</span></span>
+                <span class="text-[10px] text-cyan-400 bg-cyan-400/10 px-2 py-0.5 rounded-full border border-cyan-400/20 font-medium">Missed text box? Press to paste</span>
+              </label>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="cfg-paste-last-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="alt+v">
+              <button id="btn-record-paste-last" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
+              </button>
+            </div>
+            <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
+              <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
+              <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'alt+v')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-amber-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+V (Default)</button>
+              <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'ctrl+alt+v')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Alt+V</button>
+              <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'f9')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F9</button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
+            <div class="flex items-center justify-between text-xs">
+              <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
+                <span class="inline-flex items-center gap-1.5"><span class="text-rose-400 inline-flex items-center" data-icon="rotate-ccw" data-icon-class="w-3.5 h-3.5"></span><span>Undo Last Pasted Dictation Shortcut</span></span>
+                <span class="text-[10px] text-rose-300 bg-rose-500/10 px-2 py-0.5 rounded-full border border-rose-500/20 font-medium">Instant rollback (Ctrl+Z)</span>
+              </label>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="cfg-undo-paste-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-rose-500" value="alt+z">
+              <button id="btn-record-undo-paste" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
+              </button>
+            </div>
+            <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
+              <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
+              <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'alt+z')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-rose-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+Z (Default)</button>
+              <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'ctrl+alt+z')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Alt+Z</button>
+              <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'f11')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F11</button>
+            </div>
+          </div>
+
+          <div class="space-y-3 pt-3 border-t border-[#1f222d]">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
+                <span class="text-purple-400 inline-flex items-center gap-1.5"><span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>AI Assistant Panel Shortcuts</span></span>
+                <span class="text-[10px] text-purple-300 bg-purple-500/10 px-2 py-0.5 rounded-full border border-purple-500/20 font-medium">Hold to speak or tap to focus panel</span>
+              </label>
+              <input id="cfg-ai-hotkey-enabled" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer">
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div class="space-y-1.5">
+                <label class="block text-[11px] text-slate-400 font-medium">AI Push-to-Talk &amp; Quick Focus</label>
+                <div class="flex items-center gap-2">
+                  <input id="cfg-ai-hotkey" type="text" readonly class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-purple-300 font-mono font-semibold text-xs focus:outline-none focus:border-purple-500" value="windows+ctrl">
+                  <button id="btn-record-ai-hotkey" type="button" class="px-3 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record</span></button>
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button type="button" onclick="setPresetHotkey('cfg-ai-hotkey', 'windows+ctrl')" class="px-2 py-0.5 bg-[#1f1d2b] hover:bg-[#2b263e] text-purple-300 border border-purple-500/30 rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl (Default)</button>
+                  <button type="button" onclick="setPresetHotkey('cfg-ai-hotkey', 'windows+ctrl+a')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl+A</button>
+                  <button type="button" onclick="setPresetHotkey('cfg-ai-hotkey', 'f10')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F10</button>
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <label class="block text-[11px] text-slate-400 font-medium">AI Hands-Free Toggle Shortcut</label>
+                <div class="flex items-center gap-2">
+                  <input id="cfg-ai-toggle-hotkey" type="text" readonly class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-purple-300 font-mono font-semibold text-xs focus:outline-none focus:border-purple-500" value="windows+ctrl+h">
+                  <button id="btn-record-ai-toggle" type="button" class="px-3 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record</span></button>
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button type="button" onclick="setPresetHotkey('cfg-ai-toggle-hotkey', 'windows+ctrl+h')" class="px-2 py-0.5 bg-[#1f1d2b] hover:bg-[#2b263e] text-purple-300 border border-purple-500/30 rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl+H (Default)</button>
+                  <button type="button" onclick="setPresetHotkey('cfg-ai-toggle-hotkey', 'windows+shift+a')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Shift+A</button>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label for="cfg-ai-hotkey-mode" class="block text-[11px] text-slate-400 font-medium mb-1">AI Panel Shortcut Trigger Mode</label>
+              <select id="cfg-ai-hotkey-mode" class="w-full md:w-1/2 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-200 text-xs font-medium focus:outline-none focus:border-purple-500 cursor-pointer" title="AI Assistant Trigger Mode">
+                <option value="both">Both (Hold Voice / Quick-Tap Focus &amp; Toggle)</option>
+                <option value="hold">Hold Only (Push-to-Talk)</option>
+                <option value="toggle">Tap Only (Hands-Free Toggle)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================= -->
+      <!-- VIEW 6: GENERAL SETTINGS & SYSTEM CONTROLS                    -->
+      <!-- ============================================================= -->
+      <section id="view-general" class="absolute inset-0 p-5 sm:p-7 lg:p-8 overflow-y-auto custom-scroll hidden flex-col space-y-5">
+        
+        <!-- Sticky Settings Header & Save Action -->
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1f222d]">
+          <div>
+            <h1 class="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
+              <span class="text-amber-400 inline-flex items-center" data-icon="settings" data-icon-class="w-5 h-5"></span>
+              <span>Settings &amp; Preferences</span>
+            </h1>
+            <p class="text-xs text-slate-400 mt-1">
+              Cleanly organized controls for shortcuts, audio &amp; voice output, AI permissions, software updates, and backups.
+            </p>
+          </div>
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <span id="general-status-msg" class="text-xs text-emerald-400 font-medium hidden">
+              <span class="inline-flex items-center gap-1"><span data-icon="check" data-icon-class="w-3.5 h-3.5"></span><span>Settings saved</span></span>
+            </span>
+            <button id="btn-open-onboarding" type="button" class="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold text-xs transition inline-flex items-center gap-1.5 cursor-pointer" title="Launch 6-step guided setup workflow">
+              <span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span>
+              <span>Quick Setup Wizard</span>
+            </button>
+            <button id="btn-save-settings" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs px-5 py-2 rounded-xl transition shadow-lg shadow-emerald-600/20 cursor-pointer">
+              Save Settings
+            </button>
+          </div>
+        </div>
+
+        <!-- Settings Section Filter Tabs -->
+        <div id="settings-subtabs" class="flex items-center gap-1.5 flex-wrap pb-1">
+          <button type="button" data-stab="all" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1.5">All Sections</button>
+          <button type="button" data-stab="ai" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>AI &amp; Permissions</span></button>
+          <button type="button" data-stab="privacy" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="lock" data-icon-class="w-3.5 h-3.5"></span><span>Privacy &amp; Vault</span></button>
+          <button type="button" data-stab="updates" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Software Updates</span></button>
+          <button type="button" data-stab="system" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>System &amp; Backup</span></button>
+          <button type="button" id="btn-jump-dictation-tab" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 cursor-pointer transition inline-flex items-center gap-1.5 ml-auto"><span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Dictation &amp; Voice →</span></button>
         </div>
 
         <!-- 3. AI AUTOMATION, VISION & CONTEXT PERMISSIONS CARD -->
@@ -2542,132 +2684,6 @@
                 <span class="text-slate-200 font-medium">Auto-Grow Height</span>
                 <input id="cfg-asst-auto-grow" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
               </label>
-            </div>
-          </div>
-
-          <!-- Floating Flow Indicator Customization -->
-          <div class="p-4 rounded-xl border border-[#242733] bg-[#181a22] space-y-3 text-xs">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="text-xs font-semibold text-white flex items-center gap-1.5">
-                <span class="text-emerald-400 inline-flex items-center" data-icon="layers" data-icon-class="w-3.5 h-3.5"></span>
-                <span>Floating Flow Indicator &amp; Live Transcription</span>
-              </div>
-              <div class="flex items-center gap-2">
-                <button id="btn-dash-reset-pill-pos" type="button" class="px-2.5 py-1 rounded-lg bg-[#14151b] hover:bg-[#1e212b] text-slate-300 border border-[#2b2e3b] text-[11px] font-medium cursor-pointer inline-flex items-center gap-1 transition" title="Snap indicator back to selected edge">
-                  <span data-icon="rotate-ccw" data-icon-class="w-3 h-3"></span>
-                  <span>Reset Position</span>
-                </button>
-                <button id="btn-dash-preview-pill" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 transition">
-                  <span data-icon="eye" data-icon-class="w-3 h-3"></span>
-                  <span>Preview Indicator</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
-                <label for="cfg-pill-visibility" class="block text-slate-300 font-medium">Visibility</label>
-                <select id="cfg-pill-visibility" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
-                  <option value="active_only">While Dictating</option>
-                  <option value="always">Always Docked</option>
-                  <option value="hidden">Hidden</option>
-                </select>
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
-                <label for="cfg-pill-layout" class="block text-slate-300 font-medium">Layout</label>
-                <select id="cfg-pill-layout" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
-                  <option value="vertical">Vertical Bar</option>
-                  <option value="horizontal">Horizontal Pill</option>
-                </select>
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
-                <label for="cfg-pill-position" class="block text-slate-300 font-medium">Dock Position</label>
-                <select id="cfg-pill-position" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
-                  <option value="right">Right Edge</option>
-                  <option value="left">Left Edge</option>
-                  <option value="top">Top Center</option>
-                  <option value="bottom">Bottom Center</option>
-                </select>
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
-                <label for="cfg-pill-accent" class="block text-slate-300 font-medium">Bar Accent</label>
-                <select id="cfg-pill-accent" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
-                  <option value="gold">Studio Gold</option>
-                  <option value="amber">Warm Amber</option>
-                  <option value="cyan">Electric Cyan</option>
-                  <option value="emerald">Emerald</option>
-                  <option value="violet">Violet</option>
-                  <option value="rose">Crimson Rose</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Indicator Scale</span><span id="badge-pill-scale" class="font-mono text-amber-400">1.00x</span></div>
-                <input id="cfg-pill-scale" type="range" min="0.7" max="1.75" step="0.05" value="1.0" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Label Text Size</span><span id="badge-pill-text-size" class="font-mono text-amber-400">11px</span></div>
-                <input id="cfg-pill-text-size" type="range" min="9" max="18" step="1" value="11" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Opacity</span><span id="badge-pill-opacity" class="font-mono text-amber-400">95%</span></div>
-                <input id="cfg-pill-opacity" type="range" min="35" max="100" step="1" value="95" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Glass Blur &amp; Glow</span><span id="badge-pill-blur" class="font-mono text-amber-400">35%</span></div>
-                <input id="cfg-pill-blur" type="range" min="0" max="100" step="1" value="35" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Bar Sensitivity</span><span id="badge-pill-sensitivity" class="font-mono text-amber-400">1.2x</span></div>
-                <input id="cfg-pill-sensitivity" type="range" min="0.5" max="2.5" step="0.1" value="1.2" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="flex flex-col justify-center gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733]">
-                <label class="flex items-center justify-between gap-2 cursor-pointer">
-                  <span class="text-slate-200 font-medium">Show Status Label</span>
-                  <input id="cfg-pill-show-text" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer">
-                </label>
-                <label class="flex items-center justify-between gap-2 cursor-pointer">
-                  <span class="text-slate-200 font-medium">Hide from Screen Share</span>
-                  <input id="cfg-pill-hide-capture" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer">
-                </label>
-              </div>
-            </div>
-
-            <!-- Live Side Transcription & Draggable Auto-Orient Controls -->
-            <div class="pt-3 border-t border-[#242733] space-y-2.5">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-[11px] font-semibold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <span data-icon="type" data-icon-class="w-3.5 h-3.5"></span>
-                  <span>Faint Real-Time Transcription Overlay &amp; Drag Behavior</span>
-                </span>
-                <span class="text-[10px] text-slate-400">Drag the bar anywhere: left/right switches Vertical, top/bottom switches Horizontal</span>
-              </div>
-              <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-                <div class="flex flex-col justify-center gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733]">
-                  <label class="flex items-center justify-between gap-2 cursor-pointer">
-                    <span class="text-slate-200 font-medium">Live Transcription Beside Bar</span>
-                    <input id="cfg-pill-show-transcript" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
-                  </label>
-                  <label class="flex items-center justify-between gap-2 cursor-pointer">
-                    <span class="text-slate-200 font-medium">Auto-Orient on Drag</span>
-                    <input id="cfg-pill-auto-orient" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
-                  </label>
-                </div>
-                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Opacity (Faint)</span><span id="badge-pill-transcript-opacity" class="font-mono text-amber-400">58%</span></div>
-                  <input id="cfg-pill-transcript-opacity" type="range" min="20" max="95" step="1" value="58" class="w-full accent-amber-500 cursor-pointer">
-                </div>
-                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Font Size</span><span id="badge-pill-transcript-size" class="font-mono text-amber-400">12px</span></div>
-                  <input id="cfg-pill-transcript-size" type="range" min="9" max="20" step="1" value="12" class="w-full accent-amber-500 cursor-pointer">
-                </div>
-                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Max Width</span><span id="badge-pill-transcript-width" class="font-mono text-amber-400">320px</span></div>
-                  <input id="cfg-pill-transcript-width" type="range" min="180" max="520" step="10" value="320" class="w-full accent-amber-500 cursor-pointer">
-                </div>
-              </div>
             </div>
           </div>
 
@@ -3156,6 +3172,13 @@
         el: document.getElementById('view-insights'),
         onLoad: () => { renderInsightsMetrics(); loadQuotaSummary(); }
       },
+      dictation: {
+        nav: document.getElementById('nav-dictation'),
+        el: document.getElementById('view-dictation'),
+        onLoad: () => {
+          try { populateConfigUI(currentConfig); } catch (e) { console.error('Dictation onLoad error:', e); }
+        }
+      },
       aiChat: {
         nav: document.getElementById('nav-ai-chat'),
         el: document.getElementById('view-ai-chat'),
@@ -3217,6 +3240,8 @@
 
     if (views.dictations.nav) views.dictations.nav.addEventListener('click', () => switchView('dictations'));
     if (views.insights.nav) views.insights.nav.addEventListener('click', () => switchView('insights'));
+    if (views.dictation && views.dictation.nav) views.dictation.nav.addEventListener('click', () => switchView('dictation'));
+    document.getElementById('btn-jump-dictation-tab')?.addEventListener('click', () => switchView('dictation'));
     if (views.aiChat && views.aiChat.nav) views.aiChat.nav.addEventListener('click', () => switchView('aiChat'));
     if (views.vocab.nav) views.vocab.nav.addEventListener('click', () => switchView('vocab'));
     if (views.macros && views.macros.nav) views.macros.nav.addEventListener('click', () => switchView('macros'));
@@ -3736,25 +3761,37 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     let loadedTtsVoices = null;
+    let loadedLocalTtsVoices = null;
 
-    async function loadTtsVoicesToUI(selectedVoice) {
+    async function loadTtsVoicesToUI(selectedVoice, service = null) {
       const voiceSel = document.getElementById('cfg-tts-voice');
       if (!voiceSel) return;
-      const targetVoice = selectedVoice || voiceSel.value || 'en-IN-NeerjaNeural';
+      const activeSvc = (service || document.getElementById('cfg-tts-service')?.value || currentConfig?.tts_service || 'edge-tts') === 'windows-native'
+        ? 'windows-native'
+        : 'edge-tts';
 
       try {
-        if (!loadedTtsVoices && window.api && window.api.getTtsVoices) {
+        if ((!loadedTtsVoices || !loadedLocalTtsVoices) && window.api && window.api.getTtsVoices) {
           const res = await window.api.getTtsVoices();
-          if (res && res.success && Array.isArray(res.voices) && res.voices.length > 0) {
-            loadedTtsVoices = res.voices;
+          if (res && res.success) {
+            if (Array.isArray(res.voices) && res.voices.length > 0) loadedTtsVoices = res.voices;
+            if (Array.isArray(res.local_voices)) loadedLocalTtsVoices = res.local_voices;
           }
         }
       } catch (_) {}
 
-      if (loadedTtsVoices && loadedTtsVoices.length > 0) {
-        const existingValues = new Set();
-        voiceSel.innerHTML = '';
-        loadedTtsVoices.forEach(v => {
+      const sourceList = activeSvc === 'windows-native' ? (loadedLocalTtsVoices || []) : (loadedTtsVoices || []);
+      const defaultVoice = activeSvc === 'windows-native'
+        ? ((sourceList[0] && sourceList[0].id) || '')
+        : 'en-IN-NeerjaNeural';
+      const targetVoice = (selectedVoice !== undefined && selectedVoice !== null && selectedVoice !== '')
+        ? selectedVoice
+        : defaultVoice;
+
+      const existingValues = new Set();
+      voiceSel.innerHTML = '';
+      if (sourceList.length > 0) {
+        sourceList.forEach(v => {
           const id = v.ShortName || v.id || v.voice;
           if (!id || existingValues.has(id)) return;
           existingValues.add(id);
@@ -3763,14 +3800,23 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           opt.textContent = v.label || v.FriendlyName || id;
           voiceSel.appendChild(opt);
         });
-        if (!existingValues.has(targetVoice)) {
-          const customOpt = document.createElement('option');
-          customOpt.value = targetVoice;
-          customOpt.textContent = targetVoice;
-          voiceSel.appendChild(customOpt);
-        }
       }
-      voiceSel.value = targetVoice;
+      if (targetVoice && !existingValues.has(targetVoice)) {
+        const customOpt = document.createElement('option');
+        customOpt.value = targetVoice;
+        customOpt.textContent = targetVoice;
+        voiceSel.appendChild(customOpt);
+      } else if (!sourceList.length && activeSvc === 'windows-native') {
+        const defOpt = document.createElement('option');
+        defOpt.value = '';
+        defOpt.textContent = 'Default Windows Voice (Auto)';
+        voiceSel.appendChild(defOpt);
+      }
+      if (targetVoice || voiceSel.options.length > 0) {
+        voiceSel.value = (targetVoice && Array.from(voiceSel.options).some(o => o.value === targetVoice))
+          ? targetVoice
+          : (voiceSel.options[0]?.value || '');
+      }
     }
 
     let detectedDisplayMeta = {
@@ -3980,9 +4026,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (ttsEngineBadge) {
         ttsEngineBadge.textContent = ttsServiceChoice === 'windows-native' ? 'ON-DEVICE SAPI' : 'NEURAL + LOCAL FALLBACK';
       }
-      const desiredVoice = cfg.tts_voice || 'en-IN-NeerjaNeural';
-      setVal('cfg-tts-voice', desiredVoice);
-      loadTtsVoicesToUI(desiredVoice);
+      const desiredVoice = ttsServiceChoice === 'windows-native'
+        ? (cfg.tts_local_voice || '')
+        : (cfg.tts_voice || 'en-IN-NeerjaNeural');
+      loadTtsVoicesToUI(desiredVoice, ttsServiceChoice);
       setCheck('cfg-tts-enabled', cfg.tts_enabled !== false);
       setCheck('cfg-tts-auto-speak-voice', cfg.tts_auto_speak_voice !== false);
 
@@ -4054,6 +4101,54 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     let liveModelsCatalogLoaded = false;
+    let liveCatalogModels = [];
+
+    function findDashCatalogModel(modelId) {
+      if (!modelId) return null;
+      const needle = String(modelId).trim();
+      for (const m of liveCatalogModels) {
+        if (m.modelId === needle) return { model: m, tier: '' };
+        const vmap = m.variantIds;
+        if (vmap && typeof vmap === 'object') {
+          for (const [k, v] of Object.entries(vmap)) {
+            if (v === needle) return { model: m, tier: k };
+          }
+        }
+      }
+      return null;
+    }
+
+    function syncDynamicThinkingDropdown(modelSelEl, thinkingSelEl, preferredTier = '') {
+      if (!modelSelEl || !thinkingSelEl) return false;
+      const matched = findDashCatalogModel(modelSelEl.value);
+      const levels = (matched && matched.model && matched.model.hasThinkingLevels && Array.isArray(matched.model.supportedThinkingLevels))
+        ? matched.model.supportedThinkingLevels
+        : [];
+      thinkingSelEl.innerHTML = '';
+      if (!levels.length) return false;
+      levels.forEach((lvl) => {
+        const opt = document.createElement('option');
+        opt.value = lvl.value;
+        opt.textContent = lvl.label || lvl.value;
+        if (lvl.modelId) opt.dataset.modelId = lvl.modelId;
+        thinkingSelEl.appendChild(opt);
+      });
+      const wanted = String(preferredTier || (matched && matched.tier) || (currentConfig && currentConfig.ai_assistant_thinking_level) || 'high').toLowerCase();
+      const valid = new Set(levels.map((l) => l.value));
+      thinkingSelEl.value = valid.has(wanted) ? wanted : (valid.has('high') ? 'high' : levels[0].value);
+      return true;
+    }
+
+    function resolveDashModelAndThinkingPair(modelSelEl, thinkingSelEl) {
+      if (!modelSelEl) return { modelId: '', thinkingLevel: undefined };
+      const baseId = modelSelEl.value || '';
+      if (!thinkingSelEl || thinkingSelEl.classList.contains('hidden') || !thinkingSelEl.options.length) {
+        return { modelId: baseId, thinkingLevel: undefined };
+      }
+      const lvlOpt = thinkingSelEl.options[thinkingSelEl.selectedIndex];
+      const exactId = (lvlOpt && lvlOpt.dataset && lvlOpt.dataset.modelId) ? lvlOpt.dataset.modelId : baseId;
+      return { modelId: exactId || baseId, thinkingLevel: thinkingSelEl.value || 'high' };
+    }
 
     function buildDynamicModelOptions(selectEl, allModels, savedValue, preferredDefault, fastFirst = false) {
       if (!selectEl) return;
@@ -4098,7 +4193,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
 
       const liveIds = new Set(Array.from(selectEl.options).map(o => o.value).filter(Boolean));
-      if (savedValue && liveIds.has(savedValue)) {
+      const matchedSaved = findDashCatalogModel(savedValue);
+      if (matchedSaved && matchedSaved.model && liveIds.has(matchedSaved.model.modelId)) {
+        selectEl.value = matchedSaved.model.modelId;
+      } else if (savedValue && liveIds.has(savedValue)) {
         selectEl.value = savedValue;
       } else if (preferredDefault && liveIds.has(preferredDefault)) {
         selectEl.value = preferredDefault;
@@ -4109,14 +4207,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
     async function loadAssistantModelsToUI(cfg, forceRefresh = false) {
       const asstModelSelect = document.getElementById('cfg-asst-model');
-      const asstThinkingSelect = document.getElementById('cfg-asst-thinking-level');
       const flowModelSelect = document.getElementById('cfg-ai-model');
       if (!window.api || !window.api.getAvailableModels) return;
 
       try {
         const res = await window.api.getAvailableModels({ refresh: forceRefresh });
         const allModels = (res && Array.isArray(res.allModels)) ? res.allModels : [];
-        if (allModels.length > 0) liveModelsCatalogLoaded = true;
+        if (allModels.length > 0) {
+          liveModelsCatalogLoaded = true;
+          liveCatalogModels = allModels;
+        }
 
         const defaultRefiner = (res && res.defaultRefinerModel) || (allModels[0] && allModels[0].modelId) || '';
         const defaultAsst = (res && res.defaultAssistantModel) || (allModels[0] && allModels[0].modelId) || '';
@@ -4125,22 +4225,18 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           buildDynamicModelOptions(flowModelSelect, allModels, (cfg && cfg.ai_model) || '', defaultRefiner, true);
         }
 
+        const matchedSaved = findDashCatalogModel(cfg && cfg.ai_assistant_model);
+        const preTier = (matchedSaved && matchedSaved.tier) || (cfg && cfg.ai_assistant_thinking_level) || '';
+
         if (asstModelSelect) {
           buildDynamicModelOptions(asstModelSelect, allModels, (cfg && cfg.ai_assistant_model) || '', defaultAsst, false);
-          if (cfg && cfg.ai_assistant_thinking_level && asstThinkingSelect) {
-            asstThinkingSelect.value = cfg.ai_assistant_thinking_level;
-          }
-          updateAsstThinkingVisibility();
+          updateAsstThinkingVisibility(preTier);
         }
 
         const dashChatModelSel = document.getElementById('dash-chat-model');
-        const dashChatThinkingSel = document.getElementById('dash-chat-thinking');
         if (dashChatModelSel) {
           buildDynamicModelOptions(dashChatModelSel, allModels, (cfg && cfg.ai_assistant_model) || '', defaultAsst, false);
-          if (cfg && cfg.ai_assistant_thinking_level && dashChatThinkingSel) {
-            dashChatThinkingSel.value = cfg.ai_assistant_thinking_level;
-          }
-          if (typeof updateDashChatThinkingVisibility === 'function') updateDashChatThinkingVisibility();
+          if (typeof updateDashChatThinkingVisibility === 'function') updateDashChatThinkingVisibility(preTier);
         }
       } catch (e) {
         console.error('Error loading models in UI:', e);
@@ -4150,12 +4246,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     document.getElementById('btn-refresh-flow-models')?.addEventListener('click', () => loadAssistantModelsToUI(currentConfig, true));
     document.getElementById('btn-refresh-asst-models')?.addEventListener('click', () => loadAssistantModelsToUI(currentConfig, true));
 
-    function updateAsstThinkingVisibility() {
+    function updateAsstThinkingVisibility(preferredTier = '') {
       const asstModelSelect = document.getElementById('cfg-asst-model');
+      const asstThinkingSelect = document.getElementById('cfg-asst-thinking-level');
       const thinkingBox = document.getElementById('cfg-asst-thinking-box');
       if (!asstModelSelect || !thinkingBox) return;
-      const selOpt = asstModelSelect.options[asstModelSelect.selectedIndex];
-      const hasSubLevels = Boolean(selOpt && selOpt.dataset && selOpt.dataset.hasThinkingLevels === '1');
+      const hasSubLevels = syncDynamicThinkingDropdown(asstModelSelect, asstThinkingSelect, preferredTier);
       thinkingBox.classList.toggle('hidden', !hasSubLevels);
     }
 
@@ -4238,9 +4334,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       // Assistant configuration values
       const asstModelEl = document.getElementById('cfg-asst-model');
-      const asstModelToSave = (asstModelEl && asstModelEl.value) ? asstModelEl.value : (currentConfig.ai_assistant_model || 'MODEL_PLACEHOLDER_M198');
-
       const asstThinkingEl = document.getElementById('cfg-asst-thinking-level');
+      const asstThinkingBox = document.getElementById('cfg-asst-thinking-box');
+      let asstModelToSave = (asstModelEl && asstModelEl.value) ? asstModelEl.value : (currentConfig.ai_assistant_model || 'MODEL_PLACEHOLDER_M198');
+      if (asstThinkingBox && !asstThinkingBox.classList.contains('hidden') && asstThinkingEl && asstThinkingEl.options.length) {
+        const chosenTierOpt = asstThinkingEl.options[asstThinkingEl.selectedIndex];
+        if (chosenTierOpt?.dataset?.modelId) asstModelToSave = chosenTierOpt.dataset.modelId;
+      }
       const asstThinkingEffort = asstThinkingEl?.value || currentConfig.ai_assistant_thinking_level || 'high';
 
       const asstMode = currentConfig.ai_assistant_mode || 'general';
@@ -4252,7 +4352,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const ttsService = (ttsServiceEl?.value === 'windows-native') ? 'windows-native' : (ttsServiceEl ? 'edge-tts' : (currentConfig.tts_service || 'edge-tts'));
 
       const ttsVoiceEl = document.getElementById('cfg-tts-voice');
-      const ttsVoice = ttsVoiceEl?.value || currentConfig.tts_voice || 'en-IN-NeerjaNeural';
+      const pickedVoiceVal = ttsVoiceEl?.value ?? '';
+      const ttsVoice = ttsService === 'windows-native'
+        ? (currentConfig.tts_voice || 'en-IN-NeerjaNeural')
+        : (pickedVoiceVal || currentConfig.tts_voice || 'en-IN-NeerjaNeural');
+      const ttsLocalVoice = ttsService === 'windows-native'
+        ? pickedVoiceVal
+        : (currentConfig.tts_local_voice || '');
 
       const ttsEnabledEl = document.getElementById('cfg-tts-enabled');
       const ttsEnabled = ttsEnabledEl ? ttsEnabledEl.checked : (currentConfig.tts_enabled !== false);
@@ -4390,6 +4496,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         ai_assistant_presets: asstPresets,
         tts_service: ttsService,
         tts_voice: ttsVoice,
+        tts_local_voice: ttsLocalVoice,
         tts_enabled: ttsEnabled,
         tts_auto_speak_voice: ttsAutoSpeak,
         tts_rate: ttsRate,
@@ -4445,63 +4552,65 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       return cfg;
     }
 
-    // Play Voice Demo in Settings
+    // Play Voice Demo / Auto-Preview on Character Change in Settings
     const btnPlayVoiceDemoSettings = document.getElementById('btn-play-voice-demo-settings');
-    if (btnPlayVoiceDemoSettings) {
-      btnPlayVoiceDemoSettings.addEventListener('click', async () => {
-        const s = document.getElementById('cfg-tts-service')?.value || 'edge-tts';
-        const v = document.getElementById('cfg-tts-voice')?.value || 'en-IN-NeerjaNeural';
-        const r = normalizeTtsRate(document.getElementById('cfg-tts-rate')?.value || '+0%');
-        const statusEl = document.getElementById('tts-demo-status');
-        if (statusEl) {
-          statusEl.textContent = '';
-          statusEl.classList.add('hidden');
-        }
+    async function playSettingsVoiceDemo() {
+      const s = document.getElementById('cfg-tts-service')?.value || 'edge-tts';
+      const v = document.getElementById('cfg-tts-voice')?.value || '';
+      const r = normalizeTtsRate(document.getElementById('cfg-tts-rate')?.value || '+0%');
+      const statusEl = document.getElementById('tts-demo-status');
+      if (statusEl) {
+        statusEl.textContent = '';
+        statusEl.classList.add('hidden');
+      }
+      try {
+        audioPlayer.pause();
+        audioPlayer.removeAttribute('src');
+      } catch (_) {}
+      const origText = btnPlayVoiceDemoSettings ? btnPlayVoiceDemoSettings.innerHTML : '';
+      if (btnPlayVoiceDemoSettings) {
         btnPlayVoiceDemoSettings.disabled = true;
-        const origText = btnPlayVoiceDemoSettings.innerHTML;
         const _icon = (name, cls) => (typeof uiIcon === 'function' ? uiIcon(name, cls) : '');
         btnPlayVoiceDemoSettings.innerHTML = `<span class="inline-flex items-center gap-1.5">${_icon('loader', 'w-3.5 h-3.5 animate-spin')}<span>Playing...</span></span>`;
-        try {
-          if (window.api && window.api.playTtsDemo) {
-            const res = await window.api.playTtsDemo({ voice: v, rate: r, service: s });
-            if (res && res.success) {
-              const audioSrc = res.data_url || (res.audio_b64 ? `data:${res.format || 'audio/mp3'};base64,${res.audio_b64}` : '');
-              if (audioSrc) {
-                audioPlayer.src = audioSrc;
-                await new Promise((resolve) => {
-                  audioPlayer.onended = () => resolve();
-                  audioPlayer.onerror = (e) => {
-                    console.error('Audio playback error:', e);
-                    resolve();
-                  };
-                  audioPlayer.play().catch(playErr => {
-                    console.error('audioPlayer.play error:', playErr);
-                    resolve();
-                  });
+      }
+      try {
+        if (window.api && window.api.playTtsDemo) {
+          const res = await window.api.playTtsDemo({ voice: v, rate: r, service: s });
+          if (res && res.success) {
+            const audioSrc = res.data_url || (res.audio_b64 ? `data:${res.format || 'audio/mp3'};base64,${res.audio_b64}` : '');
+            if (audioSrc) {
+              audioPlayer.src = audioSrc;
+              await new Promise((resolve) => {
+                audioPlayer.onended = () => resolve();
+                audioPlayer.onerror = (e) => {
+                  console.error('Audio playback error:', e);
+                  resolve();
+                };
+                audioPlayer.play().catch(playErr => {
+                  console.error('audioPlayer.play error:', playErr);
+                  resolve();
                 });
-              } else {
-                console.warn('No audio src returned for voice demo', res);
-              }
-            } else {
-              const errMsg = res?.error || 'Unable to reach Edge TTS service. Check internet connectivity and retry.';
-              console.error('Demo error from server:', errMsg);
-              if (statusEl) {
-                statusEl.textContent = `Voice synthesis failed: ${errMsg}`;
-                statusEl.classList.remove('hidden');
-              }
+              });
             }
-          }
-        } catch (err) {
-          console.error('Demo error:', err);
-          if (statusEl) {
-            statusEl.textContent = `Voice synthesis failed: ${err.message || err}`;
+          } else if (statusEl) {
+            statusEl.textContent = `Voice synthesis failed: ${res?.error || 'Unable to synthesize voice preview.'}`;
             statusEl.classList.remove('hidden');
           }
-        } finally {
+        }
+      } catch (err) {
+        if (statusEl) {
+          statusEl.textContent = `Voice synthesis failed: ${err.message || err}`;
+          statusEl.classList.remove('hidden');
+        }
+      } finally {
+        if (btnPlayVoiceDemoSettings) {
           btnPlayVoiceDemoSettings.disabled = false;
           btnPlayVoiceDemoSettings.innerHTML = origText;
         }
-      });
+      }
+    }
+    if (btnPlayVoiceDemoSettings) {
+      btnPlayVoiceDemoSettings.addEventListener('click', playSettingsVoiceDemo);
     }
 
     const ttsRateInput = document.getElementById('cfg-tts-rate');
@@ -4574,7 +4683,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-smart-cursor-formatting', 'cfg-offline-fallback', 'cfg-app-profiles-enabled', 'cfg-paste-insertion-mode', 'cfg-voice-commands', 'cfg-secret-redaction', 'cfg-encrypt-text-history', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-audio-retention-days', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-service', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
-        el.addEventListener('change', () => {
+        el.addEventListener('change', async () => {
           if (id === 'cfg-enable-system-commands') {
             applyExecutionModeUI(currentConfig.ai_execution_mode || 'review_dangerous', el.checked);
           } else if (id === 'cfg-app-profiles-enabled') {
@@ -4583,8 +4692,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           } else if (id === 'cfg-tts-service') {
             const b = document.getElementById('badge-tts-engine');
             if (b) b.textContent = el.value === 'windows-native' ? 'ON-DEVICE SAPI' : 'NEURAL + LOCAL FALLBACK';
+            const nextDesired = el.value === 'windows-native'
+              ? (currentConfig.tts_local_voice || '')
+              : (currentConfig.tts_voice || 'en-IN-NeerjaNeural');
+            await loadTtsVoicesToUI(nextDesired, el.value);
           }
-          saveAllConfig();
+          await saveAllConfig();
+          if (id === 'cfg-tts-voice') {
+            playSettingsVoiceDemo();
+          }
         });
       }
     });
@@ -4903,6 +5019,18 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       btnSaveSettings.addEventListener('click', async () => {
         await saveAllConfig();
         const statusMsg = document.getElementById('general-status-msg');
+        if (statusMsg) {
+          statusMsg.classList.remove('hidden');
+          setTimeout(() => statusMsg.classList.add('hidden'), 2500);
+        }
+      });
+    }
+
+    const btnSaveDictation = document.getElementById('btn-save-dictation');
+    if (btnSaveDictation) {
+      btnSaveDictation.addEventListener('click', async () => {
+        await saveAllConfig();
+        const statusMsg = document.getElementById('dictation-status-msg');
         if (statusMsg) {
           statusMsg.classList.remove('hidden');
           setTimeout(() => statusMsg.classList.add('hidden'), 2500);
@@ -7325,7 +7453,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     let dashChatBusy = false;
     let dashChatGen = 0;
     let dashChatAttachment = null;
-    let dashChatWebSearch = false;
     let dashChatScreenVision = true;
     let dashChatConversationsCache = [];
 
@@ -7354,23 +7481,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     }
 
-    function updateDashChatThinkingVisibility() {
+    function updateDashChatThinkingVisibility(preferredTier = '') {
       const mSel = document.getElementById('dash-chat-model');
       const tSel = document.getElementById('dash-chat-thinking');
       if (!mSel || !tSel) return;
-      const opt = mSel.options[mSel.selectedIndex];
-      const hasSub = Boolean(opt && opt.dataset && opt.dataset.hasThinkingLevels === '1');
+      const hasSub = syncDynamicThinkingDropdown(mSel, tSel, preferredTier);
       tSel.classList.toggle('hidden', !hasSub);
     }
 
     function dashSyncToggleVisuals() {
-      const webBtn = document.getElementById('btn-dash-chat-web');
       const visBtn = document.getElementById('btn-dash-chat-vision');
-      if (webBtn) {
-        webBtn.className = dashChatWebSearch
-          ? 'px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 text-[11px] inline-flex items-center gap-1 cursor-pointer transition'
-          : 'px-2 py-1 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-300 hover:text-white text-[11px] inline-flex items-center gap-1 cursor-pointer transition';
-      }
       if (visBtn) {
         visBtn.className = dashChatScreenVision
           ? 'px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] inline-flex items-center gap-1 cursor-pointer transition'
@@ -7843,21 +7963,20 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         }
         const mSel = document.getElementById('dash-chat-model');
         const tSel = document.getElementById('dash-chat-thinking');
-        const opt = mSel?.options[mSel.selectedIndex];
-        const tLevel = (opt && opt.dataset?.hasThinkingLevels === '1') ? (tSel?.value || 'high') : undefined;
+        const dashPair = resolveDashModelAndThinkingPair(mSel, tSel);
         const modeVal = document.getElementById('dash-chat-mode')?.value || 'general';
         const sysInst = (currentConfig.ai_assistant_presets && currentConfig.ai_assistant_presets[modeVal]) ||
           (typeof ASST_PRESETS !== 'undefined' && ASST_PRESETS[modeVal]) || undefined;
         const res = await window.api.queryAssistant({
           prompt: promptToSend,
           history: priorHist,
-          model: mSel?.value || currentConfig.ai_assistant_model || 'MODEL_PLACEHOLDER_M198',
-          thinking_level: tLevel,
+          model: dashPair.modelId || currentConfig.ai_assistant_model || 'MODEL_PLACEHOLDER_M198',
+          thinking_level: dashPair.thinkingLevel,
           conversation_id: dashChatConvId,
           mode: modeVal,
           screenshot_info: finalAttachment,
           system_instruction: sysInst,
-          enable_web_search: dashChatWebSearch,
+          enable_web_search: false,
           enable_screen_vision: dashChatScreenVision,
           streamId: sid,
         });
@@ -7887,7 +8006,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       dashStartNewChat();
     });
     document.getElementById('dash-chat-model')?.addEventListener('change', updateDashChatThinkingVisibility);
-    document.getElementById('btn-dash-chat-web')?.addEventListener('click', () => { dashChatWebSearch = !dashChatWebSearch; dashSyncToggleVisuals(); });
     document.getElementById('btn-dash-chat-vision')?.addEventListener('click', () => { dashChatScreenVision = !dashChatScreenVision; dashSyncToggleVisuals(); });
     document.getElementById('btn-dash-chat-policy')?.addEventListener('click', () => switchView('ai'));
     document.getElementById('btn-dash-open-floating')?.addEventListener('click', () => {

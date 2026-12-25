@@ -331,19 +331,22 @@
       transform: scale(1.12);
     }
 
-    @media (max-width: 385px) {
-      #header-exec-badge { display: none !important; }
+    [data-icon] {
+      display: inline-flex !important;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+      flex-shrink: 0;
+    }
+    [data-icon] > svg {
+      display: block;
+    }
+
+    @media (max-width: 420px) {
+      .app-branding-text { display: none !important; }
     }
     @media (max-width: 345px) {
-      #header-policy-pill { display: none !important; }
-      #assistant-model { max-width: 105px !important; }
-    }
-    @media (max-width: 300px) {
-      .app-branding-text { display: none !important; }
-      #assistant-model { max-width: 90px !important; font-size: 9px !important; }
-    }
-    @media (max-height: 300px) {
-      .starter-chips-row { display: none !important; }
+      #assistant-model { max-width: 96px !important; font-size: 9px !important; }
     }
     @media (max-height: 260px) {
       .welcome-icon { display: none !important; }
@@ -667,37 +670,27 @@
     <!-- Top Drag & Controls Header -->
     <div class="drag-region px-2.5 py-1.5 border-b flex items-center justify-between gap-1.5 select-none shrink-0 min-w-0 relative z-20" style="background: var(--header-bg); border-color: var(--card-border);">
       
-      <!-- Left: History Sidebar Toggle, Branding & Execution Badge -->
+      <!-- Left: Sidebar Toggle & Responsive Branding -->
       <div class="no-drag flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-        <button id="btn-toggle-history" type="button" class="w-6 h-6 flex items-center justify-center rounded-lg border transition cursor-pointer shadow-sm shrink-0 hover:opacity-90" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Conversation History (Ctrl+H)">
+        <button id="btn-toggle-history" type="button" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0 hover:opacity-90" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Conversation History (Ctrl+H)">
           <span data-icon="sidebar" data-icon-class="w-3.5 h-3.5"></span>
         </button>
-        <div class="branding-icon w-5 h-5 rounded-lg bg-gradient-to-tr from-amber-600 to-amber-500 flex items-center justify-center text-white shrink-0 shadow-sm">
-          <span data-icon="sparkles" data-icon-class="w-3 h-3"></span>
+        <div class="branding-icon w-6 h-6 rounded-lg bg-gradient-to-tr from-amber-600 to-amber-500 flex items-center justify-center leading-none text-white shrink-0 shadow-sm">
+          <span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span>
         </div>
-        <span class="app-branding-text text-[11px] font-bold tracking-tight truncate drag-region" style="color: var(--text-main);">AntigravityFlow AI</span>
-        <span id="header-policy-pill" class="text-[8px] font-mono font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded-full shrink-0 uppercase">GENERAL</span>
-        <button id="header-exec-badge" type="button" class="inline-flex items-center gap-1 text-[8px] font-mono font-semibold px-1.5 py-0.5 rounded-full border cursor-pointer transition shrink-0 text-amber-300 bg-amber-500/10 border-amber-500/30" title="AI Command Execution Mode — Click to configure">
-          <span data-icon="shield-check" data-icon-class="w-2.5 h-2.5"></span>
-          <span>Guard</span>
-        </button>
+        <span class="app-branding-text text-[11px] font-bold tracking-tight truncate drag-region" style="color: var(--text-main);">AntigravityFlow</span>
       </div>
 
-      <!-- Right: Model & Panel Controls -->
+      <!-- Right: Compact Model Selector & Clean Actions -->
       <div class="no-drag flex items-center gap-1 shrink-0 min-w-0 flex-nowrap">
         
         <!-- AI Model Selector (populated live from Antigravity) -->
-        <select id="assistant-model" class="border font-mono text-[9.5px] font-medium rounded-lg px-1.5 py-1 focus:outline-none cursor-pointer transition shadow-sm max-w-[130px] truncate" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Select live Antigravity AI model">
+        <select id="assistant-model" class="border font-mono text-[9.5px] font-medium rounded-lg px-1.5 py-1 focus:outline-none cursor-pointer transition shadow-sm max-w-[116px] truncate" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Select live Antigravity AI model">
           <option value="" disabled selected>Loading live...</option>
         </select>
 
-        <!-- Thinking Effort -->
-        <select id="assistant-thinking-level" class="hidden border text-amber-400 font-mono text-[9px] font-semibold rounded-lg px-1 py-1 focus:outline-none cursor-pointer transition shadow-sm" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" title="Select thinking effort">
-          <option value="xhigh">XHigh</option>
-          <option value="high">High</option>
-          <option value="medium">Med</option>
-          <option value="low">Low</option>
-        </select>
+        <!-- Dynamic Thinking Effort (only shown when selected model supports thinking tiers) -->
+        <select id="assistant-thinking-level" class="hidden border text-amber-400 font-mono text-[9px] font-semibold rounded-lg px-1 py-1 focus:outline-none cursor-pointer transition shadow-sm" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" title="Select supported thinking level"></select>
 
         <!-- In-App Update Ready Chip (Shown only when update is available/ready) -->
         <button id="asst-update-btn" class="hidden items-center gap-1 px-1.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-400 text-[9px] font-mono font-semibold cursor-pointer transition shrink-0" title="Update Available — Click to View &amp; Install">
@@ -705,33 +698,18 @@
           <span id="asst-update-text">Update</span>
         </button>
 
-        <!-- Quick Appearance Studio (Text Size, Glass, Opacity, Visibility & Flow Indicator) -->
-        <button id="btn-toggle-appearance" type="button" class="w-6 h-6 flex items-center justify-center rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Customize Text Size, Glass Blur, Opacity &amp; Flow Indicator">
+        <!-- Unified 5-Tab Customization & Settings Drawer -->
+        <button id="btn-toggle-appearance" type="button" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Customize Dictation, Voice, Prompt, Policy &amp; Window">
           <span data-icon="sliders" data-icon-class="w-3.5 h-3.5"></span>
         </button>
 
-        <!-- Panel Settings & Policy Button -->
-        <button id="btn-toggle-policy" class="w-6 h-6 flex items-center justify-center rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Panel Policy, Capabilities &amp; Voice Options">
-          <span data-icon="settings" data-icon-class="w-3.5 h-3.5"></span>
-        </button>
-
-        <!-- Open Main App AI Chat on Current Thread -->
-        <button id="btn-open-app-chat" class="w-6 h-6 flex items-center justify-center rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Open Conversation Inside Full App AI Chat">
-          <span data-icon="message-square" data-icon-class="w-3.5 h-3.5"></span>
-        </button>
-
-        <!-- Open Main Dashboard -->
-        <button id="btn-open-dashboard" class="w-6 h-6 flex items-center justify-center rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Open Full Dashboard Window">
-          <span data-icon="external-link" data-icon-class="w-3.5 h-3.5"></span>
-        </button>
-
         <!-- Start New Chat -->
-        <button id="btn-clear-chat" class="w-6 h-6 flex items-center justify-center rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="New Conversation">
+        <button id="btn-clear-chat" type="button" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="New Conversation">
           <span data-icon="plus" data-icon-class="w-3.5 h-3.5"></span>
         </button>
 
         <!-- Close / Hide Window -->
-        <button id="btn-close-assistant" class="w-6 h-6 flex items-center justify-center rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition cursor-pointer shrink-0" title="Hide Panel (Escape)">
+        <button id="btn-close-assistant" type="button" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition cursor-pointer shrink-0" title="Hide Panel (Escape)">
           <span data-icon="x" data-icon-class="w-3.5 h-3.5"></span>
         </button>
       </div>
@@ -777,7 +755,11 @@
     <div id="policy-panel" class="hidden px-3 py-2.5 border-b select-none space-y-2.5 transition-all text-xs max-h-[68vh] overflow-y-auto overflow-x-hidden min-w-0 custom-scroll" style="background: var(--header-bg); border-color: var(--card-border); color: var(--text-main);">
       <div class="flex items-center justify-between gap-1.5 min-w-0">
         <div class="flex items-center gap-1 flex-wrap min-w-0">
-          <button type="button" id="ptab-btn-instructions" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-amber-500/15 border border-amber-500/40 cursor-pointer transition shrink-0" style="color: var(--text-main);">
+          <button type="button" id="ptab-btn-dictation" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-amber-500/15 border border-amber-500/40 cursor-pointer transition shrink-0" style="color: var(--text-main);">
+            <span data-icon="mic" data-icon-class="w-3 h-3"></span>
+            <span>Dictation</span>
+          </button>
+          <button type="button" id="ptab-btn-instructions" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium border cursor-pointer transition shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-muted);">
             <span data-icon="sparkles" data-icon-class="w-3 h-3"></span>
             <span>Prompt</span>
           </button>
@@ -796,14 +778,87 @@
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <span id="active-policy-badge" class="text-[8.5px] font-mono font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded-full shrink-0">GENERAL</span>
-          <button id="btn-close-policy" type="button" class="hover:text-rose-400 p-1 rounded cursor-pointer transition shrink-0 flex items-center" style="color: var(--text-muted);" title="Close">
+          <button id="btn-close-policy" type="button" class="w-6 h-6 hover:text-rose-400 rounded cursor-pointer transition shrink-0 flex items-center justify-center leading-none" style="color: var(--text-muted);" title="Close">
             <span data-icon="x" data-icon-class="w-3.5 h-3.5"></span>
           </button>
         </div>
       </div>
 
-      <!-- Tab 1: Instructions & Mode -->
-      <div id="ptab-instructions" class="space-y-2">
+      <!-- Tab 1: Dictation & Voice Synthesis -->
+      <div id="ptab-dictation" class="space-y-2">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="min-w-0">
+              <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
+                <span data-icon="audio-lines" data-icon-class="w-3 h-3 text-amber-400"></span>
+                <span class="truncate">Live Caption Beside Bar</span>
+              </div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Subtle text overlay while dictating</div>
+            </div>
+            <input id="asst-pill-show-transcript" type="checkbox" class="cursor-pointer shrink-0" checked>
+          </label>
+
+          <div class="p-2 rounded-xl border space-y-1" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="flex items-center justify-between text-[10px]">
+              <span class="font-medium truncate" style="color: var(--text-main);">Caption Opacity</span>
+              <span id="asst-val-pill-transcript-opacity" class="font-mono text-amber-400">58%</span>
+            </div>
+            <input id="asst-pill-transcript-opacity" type="range" min="20" max="95" step="1" value="58" class="asst-slider w-full">
+          </div>
+
+          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="min-w-0">
+              <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
+                <span data-icon="volume-2" data-icon-class="w-3 h-3 text-amber-400"></span>
+                <span class="truncate">Voice Replies (TTS)</span>
+              </div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Speak assistant responses aloud</div>
+            </div>
+            <input id="policy-tts-enabled" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0" checked>
+          </label>
+
+          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="min-w-0">
+              <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
+                <span data-icon="mic" data-icon-class="w-3 h-3 text-amber-400"></span>
+                <span class="truncate">Auto-Speak Voice Queries</span>
+              </div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Speak answers after voice input</div>
+            </div>
+            <input id="policy-tts-autospeak" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0" checked>
+          </label>
+        </div>
+
+        <div class="p-2 rounded-xl border space-y-2" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
+                <span data-icon="cpu" data-icon-class="w-3 h-3 text-amber-400"></span>
+                <span class="truncate">Voice Engine</span>
+              </div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Edge Neural online or On-Device Windows voices</div>
+            </div>
+            <select id="policy-tts-service" class="border rounded-lg px-2 py-1 text-[10px] font-medium focus:outline-none cursor-pointer shrink-0" style="background: var(--input-bg); border-color: var(--input-border); color: var(--text-main);">
+              <option value="edge-tts">Edge Neural (Online)</option>
+              <option value="windows-native">Windows Native (On-Device)</option>
+            </select>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <select id="policy-tts-voice" class="flex-1 min-w-0 border rounded-lg px-2 py-1 text-[10px] font-medium focus:outline-none cursor-pointer truncate" style="background: var(--input-bg); border-color: var(--input-border); color: var(--text-main);" title="Select character voice (plays preview automatically)">
+              <option value="en-IN-NeerjaNeural">Neerja (English - India)</option>
+            </select>
+            <button id="btn-policy-tts-preview" type="button" class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg asst-accent-btn text-[10px] font-semibold cursor-pointer shrink-0 transition" title="Preview selected character voice">
+              <span data-icon="play" data-icon-class="w-3 h-3"></span>
+              <span>Preview</span>
+            </button>
+          </div>
+          <div id="policy-tts-preview-status" class="hidden text-[9px] font-mono text-amber-400"></div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Instructions & Mode -->
+      <div id="ptab-instructions" class="hidden space-y-2">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
           <button type="button" class="btn-asst-preset p-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 text-left transition cursor-pointer min-w-0" data-mode="general" id="preset-btn-general">
             <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span data-icon="sparkles" data-icon-class="w-3 h-3 text-emerald-400"></span> General</div>
@@ -877,42 +932,6 @@
           <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
             <div class="min-w-0">
               <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
-                <span data-icon="volume-2" data-icon-class="w-3 h-3 text-amber-400"></span>
-                <span class="truncate">Voice Replies (TTS)</span>
-              </div>
-              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Speak answers via Edge or Local</div>
-            </div>
-            <input id="policy-tts-enabled" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0" checked>
-          </label>
-
-          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
-            <div class="min-w-0">
-              <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
-                <span data-icon="mic" data-icon-class="w-3 h-3 text-amber-400"></span>
-                <span class="truncate">Auto-Speak Voice Queries</span>
-              </div>
-              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Read responses aloud after dictation</div>
-            </div>
-            <input id="policy-tts-autospeak" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0" checked>
-          </label>
-
-          <div class="sm:col-span-2 flex items-center justify-between gap-2 p-2 rounded-xl border" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
-            <div class="min-w-0">
-              <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
-                <span data-icon="cpu" data-icon-class="w-3 h-3 text-amber-400"></span>
-                <span class="truncate">Voice Output Engine</span>
-              </div>
-              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Default uses Edge Neural + auto Windows Native fallback</div>
-            </div>
-            <select id="policy-tts-service" class="border rounded-lg px-2 py-1 text-[10px] font-medium focus:outline-none cursor-pointer shrink-0" style="background: var(--input-bg); border-color: var(--input-border); color: var(--text-main);">
-              <option value="edge-tts">Edge Neural (Default)</option>
-              <option value="windows-native">Windows Native (On-Device)</option>
-            </select>
-          </div>
-
-          <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
-            <div class="min-w-0">
-              <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
                 <span data-icon="shield-check" data-icon-class="w-3 h-3 text-emerald-400"></span>
                 <span class="truncate">Pre-Flight Secret Redaction</span>
               </div>
@@ -921,7 +940,7 @@
             <input id="policy-secret-redaction" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer shrink-0" checked>
           </label>
 
-          <div class="flex items-center justify-between gap-2 p-2 rounded-xl border" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+          <div class="sm:col-span-2 flex items-center justify-between gap-2 p-2 rounded-xl border" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
             <div class="min-w-0">
               <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
                 <span data-icon="monitor" data-icon-class="w-3 h-3 text-cyan-400"></span>
@@ -942,11 +961,16 @@
               <option value="light">Crisp Light</option>
             </select>
           </div>
-          <button id="btn-open-full-settings" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer transition" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);">
-            <span data-icon="settings" data-icon-class="w-3 h-3"></span>
-            <span>All Dashboard Settings</span>
-            <span data-icon="arrow-right" data-icon-class="w-3 h-3"></span>
-          </button>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button id="btn-open-app-chat" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-medium cursor-pointer transition" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);">
+              <span data-icon="message-square" data-icon-class="w-3 h-3"></span>
+              <span>App AI Chat</span>
+            </button>
+            <button id="btn-open-full-settings" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer transition" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);">
+              <span data-icon="settings" data-icon-class="w-3 h-3"></span>
+              <span>Dashboard</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1220,11 +1244,6 @@
           <span data-icon="shield-check" data-icon-class="w-3 h-3"></span>
           <span>Smart Review: Asks before dangerous commands</span>
         </div>
-        <div class="starter-chips-row flex items-center justify-center gap-1.5 flex-wrap max-w-[340px] pt-0.5">
-          <button type="button" class="btn-starter-chip px-2 py-1 rounded-lg border text-[9.5px] font-medium transition cursor-pointer hover:border-amber-500/40" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" data-starter-prompt="Look at my screen and explain what is shown.">Summarize screen</button>
-          <button type="button" class="btn-starter-chip px-2 py-1 rounded-lg border text-[9.5px] font-medium transition cursor-pointer hover:border-amber-500/40" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" data-starter-prompt="Inspect the active directory files and summarize the project status.">Inspect project</button>
-          <button type="button" class="btn-starter-chip px-2 py-1 rounded-lg border text-[9.5px] font-medium transition cursor-pointer hover:border-amber-500/40" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" data-starter-prompt="Explain and improve the text currently on my clipboard.">Improve clipboard</button>
-        </div>
         <div id="empty-recent-chats" class="hidden w-full max-w-[330px] pt-1 space-y-1 text-left"></div>
       </div>
 
@@ -1292,57 +1311,21 @@
       </div>
     </div>
 
-    <!-- Bottom Input Composer -->
+    <!-- Bottom Input Composer (Ultra-Clean 3-Control Capsule: Input + Mic/Stop + Send) -->
     <div class="px-2.5 py-2 pr-3.5 border-t shrink-0 min-w-0 relative" style="background: var(--header-bg); border-color: var(--card-border);">
-      <div id="pinned-snippets-popover" class="hidden absolute bottom-full left-2.5 right-3.5 mb-1.5 p-2 rounded-xl border shadow-2xl space-y-1.5 z-30 max-h-56 overflow-y-auto custom-scroll" style="background: var(--panel-bg); border-color: var(--card-border);">
-        <div class="flex items-center justify-between text-[9.5px] font-mono uppercase px-1" style="color: var(--text-muted);">
-          <span>Pinned Prompt Snippets</span>
-          <button id="btn-close-pinned-popover" type="button" class="hover:text-rose-400 cursor-pointer">×</button>
-        </div>
-        <div id="pinned-snippets-popover-list" class="space-y-1"></div>
-      </div>
-      <div class="composer-shell flex items-end gap-1 border rounded-2xl p-1 shadow-inner min-w-0" style="background: var(--input-bg); border-color: var(--input-border);">
-        <div class="flex items-center gap-0.5 shrink-0 pb-0.5 pl-0.5">
-          <!-- Mic Button (Hold to Talk OR Quick-Tap to Toggle) -->
-          <button id="btn-prompt-mic" type="button" class="w-7 h-7 rounded-xl asst-accent-btn flex items-center justify-center transition shadow-sm cursor-pointer shrink-0 select-none" title="Hold to speak (release to send) or quick-tap to toggle">
-            <span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span>
-          </button>
-
-          <!-- Screen Snapshot Button -->
-          <button id="btn-snap-screen" type="button" class="w-7 h-7 rounded-xl border flex items-center justify-center transition cursor-pointer shrink-0 hover:opacity-90" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Capture desktop screen">
-            <span data-icon="camera" data-icon-class="w-3.5 h-3.5"></span>
-          </button>
-
-          <!-- Attach Image File Button -->
-          <button id="btn-attach-image" type="button" class="w-7 h-7 rounded-xl border flex items-center justify-center transition cursor-pointer shrink-0 hover:opacity-90" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Attach image from device (or Ctrl+V paste)">
-            <span data-icon="image" data-icon-class="w-3.5 h-3.5"></span>
-          </button>
-
-          <!-- Live Web Search Toggle -->
-          <button id="btn-web-search" type="button" class="w-7 h-7 rounded-xl border flex items-center justify-center transition cursor-pointer shrink-0 opacity-80 hover:opacity-100" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Force Live Web Search (Off)">
-            <span data-icon="globe" data-icon-class="w-3.5 h-3.5"></span>
-          </button>
-
-          <!-- Pinned Prompt Quick-Insert Popover -->
-          <button id="btn-pinned-menu" type="button" class="w-7 h-7 rounded-xl border flex items-center justify-center transition cursor-pointer shrink-0 opacity-80 hover:opacity-100" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Insert saved prompt snippet">
-            <span data-icon="layers" data-icon-class="w-3.5 h-3.5"></span>
-          </button>
-
-          <!-- Pin Prompt Snippet -->
-          <button id="btn-pin-prompt" type="button" class="w-7 h-7 rounded-xl border flex items-center justify-center transition cursor-pointer shrink-0 opacity-80 hover:opacity-100" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Pin typed message as a quick starter snippet">
-            <span data-icon="pin" data-icon-class="w-3.5 h-3.5"></span>
-          </button>
+      <div class="composer-shell flex items-end gap-1.5 border rounded-2xl p-1.5 shadow-inner min-w-0" style="background: var(--input-bg); border-color: var(--input-border);">
+        <!-- 1. Prompt Input (Ctrl+V image paste supported seamlessly) -->
+        <div class="flex-1 min-w-0 relative flex items-center pl-1.5">
+          <textarea id="assistant-input" rows="1" placeholder="Ask AI, Ctrl+V image, or hold mic..." class="w-full min-w-0 bg-transparent border-0 px-1 py-1 leading-snug focus:outline-none font-medium resize-none overflow-y-auto max-h-24 custom-scroll" style="color: var(--text-main); height: 28px; font-size: var(--asst-input-size);"></textarea>
         </div>
 
-        <div class="w-px h-5 self-center mx-0.5 shrink-0" style="background: var(--card-border);"></div>
+        <!-- 2. Speak / Stop Button (right side next to Send) -->
+        <button id="btn-prompt-mic" type="button" class="w-7 h-7 rounded-xl border flex items-center justify-center leading-none transition shadow-sm cursor-pointer shrink-0 select-none bg-amber-500/15 border-amber-500/35 text-amber-400 hover:bg-amber-500/25" title="Hold to speak (release to send) or tap to toggle">
+          <span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span>
+        </button>
 
-        <!-- Prompt Input (Auto-growing textarea with Shift+Enter newlines) -->
-        <div class="flex-1 min-w-0 relative flex items-center">
-          <textarea id="assistant-input" rows="1" placeholder="Ask AI (Shift+Enter for newline)..." class="w-full min-w-0 bg-transparent border-0 px-1.5 py-1.5 leading-snug focus:outline-none font-medium resize-none overflow-y-auto max-h-24 custom-scroll" style="color: var(--text-main); height: 28px; font-size: var(--asst-input-size);"></textarea>
-        </div>
-
-        <!-- Send Button -->
-        <button id="btn-send-assistant" type="button" class="w-7 h-7 rounded-xl asst-accent-btn flex items-center justify-center shadow-sm transition cursor-pointer shrink-0 mb-0.5 mr-0.5" title="Submit message (Enter)">
+        <!-- 3. Send Button -->
+        <button id="btn-send-assistant" type="button" class="w-7 h-7 rounded-xl asst-accent-btn flex items-center justify-center leading-none shadow-sm transition cursor-pointer shrink-0" title="Submit message (Enter)">
           <span data-icon="send" data-icon-class="w-3.5 h-3.5"></span>
         </button>
       </div>
@@ -1391,7 +1374,6 @@
     let isSystemCommandsEnabled = true;
     let ttsAutoSpeakVoice = true;
     let isScreenVisionEnabled = true;
-    let isWebSearchEnabled = false;
     let configuredAiHotkey = 'Win+Ctrl';
     let assistantAntigravityInstalled = true;
     let assistantAntigravityLoggedOut = false;
@@ -1463,9 +1445,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const inputField = document.getElementById('assistant-input');
     const btnSend = document.getElementById('btn-send-assistant');
     const btnPromptMic = document.getElementById('btn-prompt-mic');
-    const btnSnap = document.getElementById('btn-snap-screen');
-    const btnWebSearch = document.getElementById('btn-web-search');
-    const btnPinPrompt = document.getElementById('btn-pin-prompt');
     const screenshotTray = document.getElementById('screenshot-tray');
     const screenshotThumb = document.getElementById('screenshot-thumb');
     const screenshotRes = document.getElementById('screenshot-res');
@@ -1473,7 +1452,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const voiceIndicator = document.getElementById('voice-indicator-bar');
     const modelSelect = document.getElementById('assistant-model');
     const thinkingLevelSelect = document.getElementById('assistant-thinking-level');
-    const btnTogglePolicy = document.getElementById('btn-toggle-policy');
     const policyPanel = document.getElementById('policy-panel');
     const btnClosePolicy = document.getElementById('btn-close-policy');
     const activePolicyBadge = document.getElementById('active-policy-badge');
@@ -1501,8 +1479,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const btnCloseHistory = document.getElementById('btn-close-history');
     const btnDrawerNewChat = document.getElementById('btn-drawer-new-chat');
     const btnClearAllHistory = document.getElementById('btn-clear-all-history');
-    const headerExecBadge = document.getElementById('header-exec-badge');
-    const btnAttachImage = document.getElementById('btn-attach-image');
 
     function hideEmptyState() {
       const el = document.getElementById('chat-empty-state');
@@ -1560,6 +1536,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         this.enabled = true;
         this.service = 'edge-tts';
         this.selectedVoice = 'en-IN-NeerjaNeural';
+        this.selectedLocalVoice = '';
         this.rate = '+0%';
         this.prefetchMap = new Map();
         this._maxPrefetchAhead = 2;
@@ -1701,7 +1678,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       _synthesizeChunk(chunkText, expectedSid, overrideService = null) {
         const svc = normalizeTtsServiceName(overrideService || this.service);
-        const voice = this.selectedVoice || 'en-IN-NeerjaNeural';
+        const voice = svc === 'windows-native'
+          ? (this.selectedLocalVoice || '')
+          : (this.selectedVoice || 'en-IN-NeerjaNeural');
         const rate = normalizeTtsRate(this.rate);
         const key = this._cacheKey(chunkText, svc, voice, rate);
 
@@ -2750,12 +2729,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         }
       }
 
-      // Resolve selected live model & thinking budget directly
-      const targetModelId = modelSelect.value;
-      const selOpt = modelSelect.options[modelSelect.selectedIndex];
-      const targetThinkingLevel = (selOpt && selOpt.dataset && selOpt.dataset.hasThinkingLevels === '1')
-        ? (thinkingLevelSelect.value || 'high')
-        : undefined;
+      // Resolve selected live model & dynamic supported thinking level
+      const resolvedModelPair = resolveActiveModelAndThinking();
+      const targetModelId = resolvedModelPair.modelId;
+      const targetThinkingLevel = resolvedModelPair.thinkingLevel;
       const shouldSpeak = Boolean(isVoice && ttsAutoSpeakVoice && ttsQueue.enabled);
 
       const qStreamId = `st_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -2772,7 +2749,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             mode: activeMode,
             screenshot_info: activeScreenshot,
             system_instruction: activeSystemInstruction || undefined,
-            enable_web_search: isWebSearchEnabled,
+            enable_web_search: false,
             streamId: qStreamId
           });
           await handleAssistantResponse(res, rawText, streamer, myChatGen, shouldSpeak);
@@ -2813,187 +2790,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       autoGrowWindow();
     }
 
-    // Screenshot Capture (Monitor-aware resolution scaling, 720p default)
-    async function takeScreenshot() {
-      if (window.api && window.api.captureScreenshot) {
-        try {
-          btnSnap.classList.add('opacity-50', 'pointer-events-none');
-          const res = await window.api.captureScreenshot();
-          if (res && res.success && res.data_url) {
-            setAttachedImage(res.data_url, res.width, res.height, 'Screen Attached');
-          } else if (res && res.error) {
-            appendAssistantMessage(`*Screenshot unavailable:* ${escapeHtml(res.error)}`);
-          }
-        } catch (err) {
-          console.error('[ScreenCapture] Capture error:', err);
-        } finally {
-          btnSnap.classList.remove('opacity-50', 'pointer-events-none');
-        }
-      }
-    }
-
-    btnSnap.addEventListener('click', takeScreenshot);
-
-    if (btnAttachImage) {
-      btnAttachImage.addEventListener('click', async () => {
-        if (window.api && window.api.pickAssistantImage) {
-          try {
-            const picked = await window.api.pickAssistantImage();
-            if (picked && picked.success && picked.data_url) {
-              setAttachedImage(picked.data_url, picked.width, picked.height, picked.label || 'Image Attachment');
-            } else if (picked && picked.error) {
-              appendAssistantMessage(`*Image attachment unavailable:* ${escapeHtml(picked.error)}`);
-            }
-          } catch (err) {
-            console.error('[ImageAttach] Error:', err);
-          }
-        }
-      });
-    }
-
-    if (btnWebSearch) {
-      btnWebSearch.addEventListener('click', () => {
-        isWebSearchEnabled = !isWebSearchEnabled;
-        if (isWebSearchEnabled) {
-          btnWebSearch.classList.add('border-amber-500/60', 'bg-amber-500/20', 'text-amber-300', 'opacity-100');
-          btnWebSearch.classList.remove('opacity-75');
-          btnWebSearch.title = 'Force Live Web Search (On)';
-        } else {
-          btnWebSearch.classList.remove('border-amber-500/60', 'bg-amber-500/20', 'text-amber-300', 'opacity-100');
-          btnWebSearch.classList.add('opacity-75');
-          btnWebSearch.title = 'Force Live Web Search (Off)';
-        }
-      });
-    }
-
-    const DEFAULT_PINNED_PROMPTS = [
-      'Look at my screen and explain what is shown.',
-      'Inspect the active directory files and summarize the project status.',
-      'Explain and improve the text currently on my clipboard.'
-    ];
-    let pinnedPrompts = [...DEFAULT_PINNED_PROMPTS];
-
-    function formatPinnedChipLabel(promptText, idx) {
-      if (typeof promptText === 'object' && promptText !== null) {
-        return String(promptText.title || promptText.prompt || `Snippet ${idx + 1}`).trim();
-      }
-      const text = String(promptText || '').trim();
-      if (text === DEFAULT_PINNED_PROMPTS[0]) return 'Summarize screen';
-      if (text === DEFAULT_PINNED_PROMPTS[1]) return 'Inspect project';
-      if (text === DEFAULT_PINNED_PROMPTS[2]) return 'Improve clipboard';
-      return text.length > 26 ? `${text.slice(0, 25)}…` : text;
-    }
-
-    function getPinnedPromptValue(item) {
-      if (typeof item === 'object' && item !== null) return String(item.prompt || '').trim();
-      return String(item || '').trim();
-    }
-
-    function renderStarterChipsHtml() {
-      const list = (Array.isArray(pinnedPrompts) && pinnedPrompts.length > 0) ? pinnedPrompts : DEFAULT_PINNED_PROMPTS;
-      return list.map((item, idx) => {
-        const promptText = getPinnedPromptValue(item);
-        const label = formatPinnedChipLabel(item, idx);
-        return `
-          <div class="inline-flex items-center rounded-lg border overflow-hidden transition hover:border-amber-500/40" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
-            <button type="button" class="btn-starter-chip px-2 py-1 text-[9.5px] font-medium transition cursor-pointer" style="color: var(--text-main);" data-starter-prompt="${escapeHtml(promptText)}" title="${escapeHtml(promptText)}">${escapeHtml(label)}</button>
-            <button type="button" class="btn-unpin-chip px-1 py-1 text-[9px] opacity-55 hover:opacity-100 hover:text-rose-400 cursor-pointer border-l" style="border-color: var(--ctrl-border); color: var(--text-muted);" data-pin-idx="${idx}" title="Remove snippet">×</button>
-          </div>
-        `;
-      }).join('');
-    }
-
-    function refreshStarterChipsRows() {
-      const html = renderStarterChipsHtml();
-      document.querySelectorAll('.starter-chips-row').forEach((row) => {
-        row.innerHTML = html;
-      });
-      const popList = document.getElementById('pinned-snippets-popover-list');
-      if (popList) {
-        const list = (Array.isArray(pinnedPrompts) && pinnedPrompts.length > 0) ? pinnedPrompts : DEFAULT_PINNED_PROMPTS;
-        popList.innerHTML = list.map((item, idx) => {
-          const promptText = getPinnedPromptValue(item);
-          const label = formatPinnedChipLabel(item, idx);
-          return `
-            <div class="flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-[10.5px]" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
-              <button type="button" class="btn-pop-insert flex-1 text-left truncate cursor-pointer hover:text-amber-300" style="color: var(--text-main);" data-starter-prompt="${escapeHtml(promptText)}" title="${escapeHtml(promptText)}">${escapeHtml(label)} <span class="opacity-50 font-mono text-[9px]">— ${escapeHtml(promptText)}</span></button>
-              <button type="button" class="btn-unpin-chip px-1 opacity-60 hover:opacity-100 hover:text-rose-400 cursor-pointer shrink-0" data-pin-idx="${idx}" title="Remove snippet">×</button>
-            </div>
-          `;
-        }).join('');
-      }
-    }
-
-    const btnPinnedMenu = document.getElementById('btn-pinned-menu');
-    const pinnedPopover = document.getElementById('pinned-snippets-popover');
-    if (btnPinnedMenu && pinnedPopover) {
-      btnPinnedMenu.addEventListener('click', (e) => {
-        e.stopPropagation();
-        refreshStarterChipsRows();
-        pinnedPopover.classList.toggle('hidden');
-      });
-      document.getElementById('btn-close-pinned-popover')?.addEventListener('click', () => {
-        pinnedPopover.classList.add('hidden');
-      });
-      pinnedPopover.addEventListener('click', (e) => {
-        const unpin = e.target.closest('.btn-unpin-chip');
-        if (unpin) {
-          const idx = parseInt(unpin.dataset.pinIdx || '-1', 10);
-          if (idx >= 0 && idx < pinnedPrompts.length) {
-            pinnedPrompts.splice(idx, 1);
-            refreshStarterChipsRows();
-            window.api?.saveConfig?.({ assistant_pinned_prompts: pinnedPrompts }).catch(() => {});
-          }
-          return;
-        }
-        const pick = e.target.closest('.btn-pop-insert');
-        if (pick && inputField) {
-          const txt = pick.dataset.starterPrompt || '';
-          if (txt) {
-            inputField.value = txt;
-            inputField.dispatchEvent(new Event('input'));
-            inputField.focus();
-          }
-          pinnedPopover.classList.add('hidden');
-        }
-      });
-      document.addEventListener('click', (e) => {
-        if (!pinnedPopover.contains(e.target) && !btnPinnedMenu.contains(e.target)) {
-          pinnedPopover.classList.add('hidden');
-        }
-      });
-    }
-
-    if (btnPinPrompt) {
-      btnPinPrompt.addEventListener('click', async () => {
-        const raw = (inputField?.value || '').trim();
-        if (!raw) {
-          if (inputField) {
-            inputField.placeholder = 'Type a prompt first, then click Pin...';
-            inputField.focus();
-            setTimeout(() => {
-              if (!currentScreenshot) inputField.placeholder = 'Ask AI (Shift+Enter for newline)...';
-            }, 2200);
-          }
-          return;
-        }
-        const existing = pinnedPrompts.filter((p) => getPinnedPromptValue(p) !== raw);
-        pinnedPrompts = [raw, ...existing].slice(0, 8);
-        refreshStarterChipsRows();
-        if (window.api?.saveConfig) {
-          await window.api.saveConfig({ assistant_pinned_prompts: pinnedPrompts }).catch(() => {});
-        }
-        btnPinPrompt.classList.add('border-emerald-500/60', 'text-emerald-300');
-        setTimeout(() => {
-          btnPinPrompt.classList.remove('border-emerald-500/60', 'text-emerald-300');
-        }, 1200);
-      });
-    }
-
     btnRemoveScreenshot.addEventListener('click', () => {
       currentScreenshot = null;
       screenshotTray.classList.add('hidden');
-      inputField.placeholder = "Ask AI (Shift+Enter for newline)...";
+      inputField.placeholder = "Ask AI, Ctrl+V image, or hold mic...";
     });
 
     // Seamless Clipboard Image Attachment (Ctrl+V / Paste)
@@ -3216,9 +3016,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           </div>
           <div id="empty-exec-mode-note" class="inline-flex items-center gap-1.5 text-[9px] font-mono px-2.5 py-0.5 rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-300">
             ${uiIcon(execMeta.icon, 'w-3 h-3')}<span>${escapeHtml(execMeta.summary)}</span>
-          </div>
-          <div class="starter-chips-row flex items-center justify-center gap-1.5 flex-wrap max-w-[340px] pt-0.5">
-            ${renderStarterChipsHtml()}
           </div>
           <div id="empty-recent-chats" class="hidden w-full max-w-[330px] pt-1 space-y-1 text-left"></div>
         </div>
@@ -3637,6 +3434,20 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
     }
 
+    function setMicButtonRecordingUI(isRecording) {
+      if (!btnPromptMic) return;
+      if (isRecording) {
+        btnPromptMic.className = 'w-7 h-7 rounded-xl border flex items-center justify-center leading-none transition shadow-sm cursor-pointer shrink-0 select-none bg-rose-600 border-rose-400 text-white ring-2 ring-rose-400/50';
+        btnPromptMic.title = 'Stop speaking & submit';
+        btnPromptMic.innerHTML = `<span data-icon="square" data-icon-class="w-3 h-3"></span>`;
+      } else {
+        btnPromptMic.className = 'w-7 h-7 rounded-xl border flex items-center justify-center leading-none transition shadow-sm cursor-pointer shrink-0 select-none bg-amber-500/15 border-amber-500/35 text-amber-400 hover:bg-amber-500/25';
+        btnPromptMic.title = `Hold to speak (release to send) or tap to toggle (${configuredAiHotkey})`;
+        btnPromptMic.innerHTML = `<span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span>`;
+      }
+      if (typeof hydrateIcons === 'function') hydrateIcons(btnPromptMic);
+    }
+
     btnPromptMic.addEventListener('pointerdown', async (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       e.preventDefault();
@@ -3670,7 +3481,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         ttsQueue.cancel();
         voiceIndicator.classList.remove('hidden');
         geminiCard.classList.add('listening');
-        btnPromptMic.classList.add('ring-2', 'ring-amber-400');
+        setMicButtonRecordingUI(true);
         renderAssistantVoiceBands([0, 0, 0, 0, 0, 0, 0], true, 0);
         await window.api.triggerDictation({ action: 'start', session_type: 'ai', mode: 'hold' });
       }
@@ -3690,12 +3501,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
     document.getElementById('btn-voice-finish')?.addEventListener('click', async () => {
       assistantIsRecording = false;
+      setMicButtonRecordingUI(false);
       if (window.api && window.api.triggerDictation) {
         await window.api.triggerDictation({ action: 'stop', session_type: 'ai' });
       }
     });
     document.getElementById('btn-voice-cancel')?.addEventListener('click', async () => {
       assistantIsRecording = false;
+      setMicButtonRecordingUI(false);
       renderAssistantVoiceBands([0, 0, 0, 0, 0, 0, 0], false, 0);
       if (window.api && window.api.triggerDictation) {
         await window.api.triggerDictation({ action: 'cancel', session_type: 'ai' });
@@ -3719,13 +3532,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           ttsQueue.cancel();
           voiceIndicator.classList.remove('hidden');
           geminiCard.classList.add('listening');
-          btnPromptMic.classList.add('ring-2', 'ring-amber-400');
+          setMicButtonRecordingUI(true);
           renderAssistantVoiceBands([0, 0, 0, 0, 0, 0, 0], true, 0);
         } else {
           assistantIsRecording = false;
           voiceIndicator.classList.add('hidden');
           geminiCard.classList.remove('listening');
-          btnPromptMic.classList.remove('ring-2', 'ring-amber-400');
+          setMicButtonRecordingUI(false);
           renderAssistantVoiceBands([0, 0, 0, 0, 0, 0, 0], false, 0);
         }
       });
@@ -3743,13 +3556,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           ttsQueue.cancel();
           voiceIndicator.classList.remove('hidden');
           geminiCard.classList.add('listening');
-          btnPromptMic.classList.add('ring-2', 'ring-amber-400');
+          setMicButtonRecordingUI(true);
           if (lbl) lbl.textContent = 'Listening...';
         } else if (!rec && assistantIsRecording) {
           assistantIsRecording = false;
           voiceIndicator.classList.add('hidden');
           geminiCard.classList.remove('listening');
-          btnPromptMic.classList.remove('ring-2', 'ring-amber-400');
+          setMicButtonRecordingUI(false);
           if (lbl) lbl.textContent = 'Listening...';
         }
         if (rec && isAi && lbl && typeof evt.partial_text === 'string' && evt.partial_text.trim()) {
@@ -3818,35 +3631,86 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         activeBtn.classList.remove('border-white/10');
       }
       if (activePolicyBadge) activePolicyBadge.textContent = activeMode.toUpperCase();
-      const hdrPolicyPill = document.getElementById('header-policy-pill');
-      if (hdrPolicyPill) hdrPolicyPill.textContent = activeMode.toUpperCase();
     }
 
     let liveAssistantDefaultModel = '';
     let liveAssistantModelsLoaded = false;
+    let assistantCatalogModels = [];
 
-    // Dynamic Models Catalog & Persistent Memory
-    function updateThinkingLevelVisibility() {
+    function findCatalogModel(modelId) {
+      if (!modelId) return null;
+      const needle = String(modelId).trim();
+      for (const m of assistantCatalogModels) {
+        if (m.modelId === needle) return { model: m, tier: '' };
+        const vmap = m.variantIds;
+        if (vmap && typeof vmap === 'object') {
+          for (const [k, v] of Object.entries(vmap)) {
+            if (v === needle) return { model: m, tier: k };
+          }
+        }
+      }
+      return null;
+    }
+
+    // Dynamic Models Catalog & Supported Thinking Effort Population
+    function updateThinkingLevelVisibility(preferredTier = '') {
       const selOpt = modelSelect.options[modelSelect.selectedIndex];
-      const hasSubLevels = Boolean(selOpt && selOpt.dataset && selOpt.dataset.hasThinkingLevels === '1');
-      thinkingLevelSelect.classList.toggle('hidden', !hasSubLevels);
+      const modelId = selOpt ? selOpt.value : '';
+      const matched = findCatalogModel(modelId);
+      const levels = (matched && matched.model && matched.model.hasThinkingLevels && Array.isArray(matched.model.supportedThinkingLevels))
+        ? matched.model.supportedThinkingLevels
+        : [];
+      thinkingLevelSelect.innerHTML = '';
+      if (!levels.length) {
+        thinkingLevelSelect.classList.add('hidden');
+        return;
+      }
+      levels.forEach((lvl) => {
+        const opt = document.createElement('option');
+        opt.value = lvl.value;
+        opt.textContent = lvl.label || lvl.value;
+        if (lvl.modelId) opt.dataset.modelId = lvl.modelId;
+        thinkingLevelSelect.appendChild(opt);
+      });
+      const wanted = String(preferredTier || (lastLoadedConfig && lastLoadedConfig.ai_assistant_thinking_level) || 'high').toLowerCase();
+      const validValues = new Set(levels.map((l) => l.value));
+      if (validValues.has(wanted)) {
+        thinkingLevelSelect.value = wanted;
+      } else if (validValues.has('high')) {
+        thinkingLevelSelect.value = 'high';
+      } else {
+        thinkingLevelSelect.value = levels[0].value;
+      }
+      thinkingLevelSelect.classList.remove('hidden');
+    }
+
+    function resolveActiveModelAndThinking() {
+      const baseId = modelSelect.value;
+      if (thinkingLevelSelect.classList.contains('hidden') || !thinkingLevelSelect.options.length) {
+        return { modelId: baseId, thinkingLevel: undefined };
+      }
+      const lvlOpt = thinkingLevelSelect.options[thinkingLevelSelect.selectedIndex];
+      const exactId = (lvlOpt && lvlOpt.dataset && lvlOpt.dataset.modelId) ? lvlOpt.dataset.modelId : baseId;
+      return { modelId: exactId || baseId, thinkingLevel: thinkingLevelSelect.value || 'high' };
     }
 
     function applyModelSelectionFromConfig(cfg) {
       if (!cfg) return;
-      if (cfg.ai_assistant_thinking_level) {
-        thinkingLevelSelect.value = cfg.ai_assistant_thinking_level;
-      }
       const saved = cfg.ai_assistant_model;
       const liveIds = new Set(Array.from(modelSelect.options).map(o => o.value).filter(Boolean));
-      if (saved && liveIds.has(saved)) {
+      const matched = findCatalogModel(saved);
+      let preTier = cfg.ai_assistant_thinking_level || '';
+      if (matched && matched.model && liveIds.has(matched.model.modelId)) {
+        modelSelect.value = matched.model.modelId;
+        if (matched.tier) preTier = matched.tier;
+      } else if (saved && liveIds.has(saved)) {
         modelSelect.value = saved;
       } else if (liveAssistantDefaultModel && liveIds.has(liveAssistantDefaultModel)) {
         modelSelect.value = liveAssistantDefaultModel;
       } else if (modelSelect.options.length > 0 && modelSelect.options[0].value) {
         modelSelect.value = modelSelect.options[0].value;
       }
-      updateThinkingLevelVisibility();
+      updateThinkingLevelVisibility(preTier);
     }
 
     const policyEnableCmds = document.getElementById('policy-enable-commands');
@@ -3856,6 +3720,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const policyTtsEnabled = document.getElementById('policy-tts-enabled');
     const policyTtsAutoSpeak = document.getElementById('policy-tts-autospeak');
     const policyTtsService = document.getElementById('policy-tts-service');
+    const policyTtsVoice = document.getElementById('policy-tts-voice');
     const policySecretRedaction = document.getElementById('policy-secret-redaction');
     const policyScreenRes = document.getElementById('policy-screen-res');
     const policyThemeSelect = document.getElementById('policy-theme');
@@ -3929,14 +3794,99 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           ? 'Disabled'
           : (currentExecutionMode === 'unrestricted' ? 'Unrestricted' : (currentExecutionMode === 'always_ask' ? 'Every Command' : 'Balanced'));
       }
-      if (headerExecBadge) {
-        headerExecBadge.className = 'inline-flex items-center gap-1 text-[8px] font-mono font-semibold px-1.5 py-0.5 rounded-full border cursor-pointer transition shrink-0';
-        headerExecBadge.classList.add(...meta.cls);
-        headerExecBadge.innerHTML = `${uiIcon(meta.icon, 'w-2.5 h-2.5')}<span>${meta.badge}</span>`;
-      }
       const emptyNote = document.getElementById('empty-exec-mode-note');
       if (emptyNote) {
         emptyNote.innerHTML = `${uiIcon(meta.icon, 'w-3 h-3')}<span>${escapeHtml(meta.summary)}</span>`;
+      }
+    }
+
+    let assistantVoiceBundle = { voices: [], local_voices: [] };
+    let policyPreviewAudio = null;
+
+    function stopPolicyVoicePreview() {
+      if (policyPreviewAudio) {
+        try {
+          policyPreviewAudio.pause();
+          policyPreviewAudio.removeAttribute('src');
+        } catch (_) {}
+        policyPreviewAudio = null;
+      }
+    }
+
+    function renderPolicyVoiceDropdown(service, cfg = lastLoadedConfig) {
+      if (!policyTtsVoice) return;
+      const normSvc = normalizeTtsServiceName(service);
+      const list = normSvc === 'windows-native'
+        ? (assistantVoiceBundle.local_voices || [])
+        : (assistantVoiceBundle.voices || []);
+      policyTtsVoice.innerHTML = '';
+      if (!list.length) {
+        const opt = document.createElement('option');
+        opt.value = normSvc === 'windows-native' ? '' : 'en-IN-NeerjaNeural';
+        opt.textContent = normSvc === 'windows-native' ? 'Default Windows Voice' : 'Neerja (India)';
+        policyTtsVoice.appendChild(opt);
+        return;
+      }
+      list.forEach((v) => {
+        const opt = document.createElement('option');
+        opt.value = v.id;
+        opt.textContent = v.label || v.name || v.id;
+        policyTtsVoice.appendChild(opt);
+      });
+      const savedVoice = normSvc === 'windows-native'
+        ? (ttsQueue.selectedLocalVoice || (cfg && cfg.tts_local_voice) || '')
+        : (ttsQueue.selectedVoice || (cfg && cfg.tts_voice) || 'en-IN-NeerjaNeural');
+      const hasSaved = Array.from(policyTtsVoice.options).some((o) => o.value === savedVoice);
+      policyTtsVoice.value = hasSaved ? savedVoice : policyTtsVoice.options[0].value;
+    }
+
+    async function loadAssistantVoiceCatalog() {
+      if (!window.api || !window.api.getTtsVoices) return;
+      try {
+        const res = await window.api.getTtsVoices();
+        if (res) {
+          assistantVoiceBundle = {
+            voices: Array.isArray(res.voices) ? res.voices : [],
+            local_voices: Array.isArray(res.local_voices) ? res.local_voices : [],
+          };
+          renderPolicyVoiceDropdown(ttsQueue.service, lastLoadedConfig);
+        }
+      } catch (_) {}
+    }
+
+    async function playPolicyVoicePreview(voiceId, service) {
+      if (!window.api || !window.api.playTtsDemo) return;
+      const statusEl = document.getElementById('policy-tts-preview-status');
+      const btnPrev = document.getElementById('btn-policy-tts-preview');
+      stopPolicyVoicePreview();
+      if (statusEl) {
+        statusEl.textContent = 'Playing voice preview...';
+        statusEl.classList.remove('hidden');
+      }
+      if (btnPrev) btnPrev.disabled = true;
+      try {
+        const res = await window.api.playTtsDemo({
+          voice: voiceId || '',
+          service: normalizeTtsServiceName(service),
+          rate: ttsQueue.rate || '+0%',
+        });
+        if (res && res.success && res.data_url) {
+          const audio = new Audio(res.data_url);
+          policyPreviewAudio = audio;
+          audio.onended = () => {
+            if (statusEl) statusEl.classList.add('hidden');
+          };
+          audio.onerror = () => {
+            if (statusEl) statusEl.classList.add('hidden');
+          };
+          await audio.play();
+        } else if (statusEl) {
+          statusEl.textContent = (res && res.error) ? `Preview unavailable: ${res.error}` : 'Preview unavailable';
+        }
+      } catch (e) {
+        if (statusEl) statusEl.textContent = `Preview failed: ${e.message || e}`;
+      } finally {
+        if (btnPrev) btnPrev.disabled = false;
       }
     }
 
@@ -3949,36 +3899,27 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       if (cfg.tts_service !== undefined) ttsQueue.service = normalizeTtsServiceName(cfg.tts_service);
       if (cfg.tts_voice) ttsQueue.selectedVoice = cfg.tts_voice;
+      if (cfg.tts_local_voice !== undefined) ttsQueue.selectedLocalVoice = cfg.tts_local_voice || '';
       if (cfg.tts_enabled !== undefined) ttsQueue.enabled = cfg.tts_enabled !== false;
       if (cfg.tts_rate !== undefined) ttsQueue.rate = normalizeTtsRate(cfg.tts_rate);
       ttsAutoSpeakVoice = cfg.tts_auto_speak_voice !== false;
       if (policyTtsEnabled) policyTtsEnabled.checked = cfg.tts_enabled !== false;
       if (policyTtsAutoSpeak) policyTtsAutoSpeak.checked = cfg.tts_auto_speak_voice !== false;
       if (policyTtsService) policyTtsService.value = ttsQueue.service;
+      renderPolicyVoiceDropdown(ttsQueue.service, cfg);
       if (policySecretRedaction) policySecretRedaction.checked = cfg.enable_secret_redaction !== false;
       populateAssistantScreenResOptions(cfg.screen_capture_resolution || '720p');
 
       isScreenVisionEnabled = cfg.enable_screen_vision !== false;
       if (policyEnableVision) policyEnableVision.checked = isScreenVisionEnabled;
-      if (btnSnap) {
-        btnSnap.classList.toggle('opacity-45', !isScreenVisionEnabled);
-        btnSnap.title = isScreenVisionEnabled
-          ? 'Capture screen for vision'
-          : 'Screen Vision disabled in Settings (click to check policy)';
-      }
 
       configuredAiHotkey = formatHotkeyLabel(cfg.ai_ptt_hotkey || cfg.ai_toggle_hotkey || 'windows+ctrl');
       const hotkeyBadge = document.getElementById('empty-state-hotkey-badge');
       if (hotkeyBadge) hotkeyBadge.textContent = configuredAiHotkey;
-      if (btnPromptMic) btnPromptMic.title = `Hold to speak (release to send) or quick-tap to toggle (${configuredAiHotkey})`;
+      if (!assistantIsRecording) setMicButtonRecordingUI(false);
 
       applyAssistantAppearanceStyle(cfg);
       syncCustomizationControls(cfg);
-
-      if (Array.isArray(cfg.assistant_pinned_prompts)) {
-        pinnedPrompts = cfg.assistant_pinned_prompts.filter(Boolean);
-      }
-      refreshStarterChipsRows();
 
       applyModelSelectionFromConfig(cfg);
 
@@ -4017,6 +3958,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const allModels = (res && Array.isArray(res.allModels)) ? res.allModels : [];
         if (allModels.length === 0) return;
 
+        assistantCatalogModels = allModels;
         liveAssistantModelsLoaded = true;
         if (res.accountEmail) assistantKnownEmail = String(res.accountEmail).trim().toLowerCase();
         liveAssistantDefaultModel = res.defaultAssistantModel || allModels[0].modelId || '';
@@ -4056,20 +3998,20 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
     modelSelect.addEventListener('change', async () => {
       updateThinkingLevelVisibility();
-      const modelToSave = modelSelect.value;
-      if (modelToSave && window.api && window.api.saveConfig) {
-        await window.api.saveConfig({
-          ai_assistant_model: modelToSave,
-          ai_assistant_thinking_level: thinkingLevelSelect.value
-        });
+      const pair = resolveActiveModelAndThinking();
+      if (pair.modelId && window.api && window.api.saveConfig) {
+        const patch = { ai_assistant_model: pair.modelId };
+        if (pair.thinkingLevel) patch.ai_assistant_thinking_level = pair.thinkingLevel;
+        await window.api.saveConfig(patch);
       }
     });
 
     thinkingLevelSelect.addEventListener('change', async () => {
+      const pair = resolveActiveModelAndThinking();
       if (window.api && window.api.saveConfig) {
-        await window.api.saveConfig({
-          ai_assistant_thinking_level: thinkingLevelSelect.value || 'high'
-        });
+        const patch = { ai_assistant_thinking_level: thinkingLevelSelect.value || 'high' };
+        if (pair.modelId) patch.ai_assistant_model = pair.modelId;
+        await window.api.saveConfig(patch);
       }
     });
 
@@ -4210,11 +4152,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setChk('pill-cust-show-text', Boolean(c.pill_show_text));
       setChk('pill-cust-hide-capture', Boolean(c.pill_hide_from_capture));
       setChk('pill-cust-show-transcript', c.pill_show_transcript !== false);
+      setChk('asst-pill-show-transcript', c.pill_show_transcript !== false);
       setChk('pill-cust-auto-orient', c.pill_auto_orient !== false);
       const tOp = Math.max(20, Math.min(95, Number(c.pill_transcript_opacity ?? 58) || 58));
       const tSz = Math.max(9, Math.min(20, Number(c.pill_transcript_size ?? 12) || 12));
       setVal('pill-cust-transcript-opacity', tOp);
       setTxt('pill-val-transcript-opacity', `${tOp}%`);
+      setVal('asst-pill-transcript-opacity', tOp);
+      setTxt('asst-val-pill-transcript-opacity', `${tOp}%`);
       setVal('pill-cust-transcript-size', tSz);
       setTxt('pill-val-transcript-size', `${tSz}px`);
     }
@@ -4242,28 +4187,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     // System Instructions & Policy Drawer + Appearance Studio
-    let activeDrawerTab = 'instructions';
+    let activeDrawerTab = 'dictation';
     const btnToggleAppearance = document.getElementById('btn-toggle-appearance');
-    btnTogglePolicy.addEventListener('click', () => {
-      if (policyPanel.classList.contains('hidden')) {
-        policyPanel.classList.remove('hidden');
-        setPolicyDrawerTab('instructions');
-      } else if (activeDrawerTab === 'appearance' || activeDrawerTab === 'indicator') {
-        setPolicyDrawerTab('instructions');
-      } else {
-        policyPanel.classList.add('hidden');
-      }
-      autoGrowWindow();
-    });
     if (btnToggleAppearance) {
       btnToggleAppearance.addEventListener('click', () => {
         if (policyPanel.classList.contains('hidden')) {
           policyPanel.classList.remove('hidden');
-          setPolicyDrawerTab('appearance');
-        } else if (activeDrawerTab === 'appearance' || activeDrawerTab === 'indicator') {
-          policyPanel.classList.add('hidden');
+          setPolicyDrawerTab(activeDrawerTab || 'dictation');
         } else {
-          setPolicyDrawerTab('appearance');
+          policyPanel.classList.add('hidden');
         }
         autoGrowWindow();
       });
@@ -4291,14 +4223,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       activeSystemInstruction = policyPromptText.value;
     });
 
-    // Policy Panel Four-Tab Switcher
+    // Policy Panel Five-Tab Switcher
     const ptabButtons = {
+      dictation: document.getElementById('ptab-btn-dictation'),
       instructions: document.getElementById('ptab-btn-instructions'),
       options: document.getElementById('ptab-btn-options'),
       appearance: document.getElementById('ptab-btn-appearance'),
       indicator: document.getElementById('ptab-btn-indicator')
     };
     const ptabPanels = {
+      dictation: document.getElementById('ptab-dictation'),
       instructions: document.getElementById('ptab-instructions'),
       options: document.getElementById('ptab-options'),
       appearance: document.getElementById('ptab-appearance'),
@@ -4306,7 +4240,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     };
 
     function setPolicyDrawerTab(tab) {
-      const target = ptabPanels[tab] ? tab : 'instructions';
+      const target = ptabPanels[tab] ? tab : 'dictation';
       activeDrawerTab = target;
       Object.keys(ptabPanels).forEach((key) => {
         const isActive = key === target;
@@ -4322,6 +4256,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         }
       });
     }
+    ptabButtons.dictation?.addEventListener('click', () => setPolicyDrawerTab('dictation'));
     ptabButtons.instructions?.addEventListener('click', () => setPolicyDrawerTab('instructions'));
     ptabButtons.options?.addEventListener('click', () => setPolicyDrawerTab('options'));
     ptabButtons.appearance?.addEventListener('click', () => setPolicyDrawerTab('appearance'));
@@ -4411,8 +4346,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     });
     document.getElementById('pill-cust-show-transcript')?.addEventListener('change', (e) => {
+      const chk = document.getElementById('asst-pill-show-transcript');
+      if (chk) chk.checked = e.target.checked;
       queueSaveCustomization({ pill_show_transcript: e.target.checked }, true);
     });
+    document.getElementById('asst-pill-show-transcript')?.addEventListener('change', (e) => {
+      const chk = document.getElementById('pill-cust-show-transcript');
+      if (chk) chk.checked = e.target.checked;
+      queueSaveCustomization({ pill_show_transcript: e.target.checked }, true);
+    });
+    bindRange('asst-pill-transcript-opacity', 'asst-val-pill-transcript-opacity', 'pill_transcript_opacity', v => `${v}%`, v => parseInt(v, 10), true);
     document.getElementById('pill-cust-auto-orient')?.addEventListener('change', (e) => {
       queueSaveCustomization({ pill_auto_orient: e.target.checked }, true);
     });
@@ -4442,9 +4385,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
     document.getElementById('btn-open-app-chat')?.addEventListener('click', () => {
       window.api?.openDashboard?.({ view: 'ai-chat', conversationId: assistantConversationId || '' });
-    });
-    document.getElementById('btn-open-dashboard')?.addEventListener('click', () => {
-      window.api?.openDashboard?.({ view: 'dictations' });
     });
     if (window.api && window.api.onOpenAssistantConversation) {
       window.api.onOpenAssistantConversation(async (convId) => {
@@ -4479,13 +4419,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         }
       });
     }
-    if (headerExecBadge) {
-      headerExecBadge.addEventListener('click', () => {
-        policyPanel.classList.remove('hidden');
-        setPolicyDrawerTab('options');
-        autoGrowWindow();
-      });
-    }
+
     if (policyEnableVision) {
       policyEnableVision.addEventListener('change', async () => {
         isScreenVisionEnabled = policyEnableVision.checked;
@@ -4516,11 +4450,34 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const nextSvc = normalizeTtsServiceName(policyTtsService.value);
         ttsQueue.service = nextSvc;
         ttsQueue.prefetchMap.clear();
+        renderPolicyVoiceDropdown(nextSvc, lastLoadedConfig);
         if (window.api && window.api.saveConfig) {
           await window.api.saveConfig({ tts_service: nextSvc });
         }
       });
     }
+    if (policyTtsVoice) {
+      policyTtsVoice.addEventListener('change', async () => {
+        const nextVoice = policyTtsVoice.value || '';
+        const svc = normalizeTtsServiceName(policyTtsService?.value || ttsQueue.service);
+        const cfgKey = svc === 'windows-native' ? 'tts_local_voice' : 'tts_voice';
+        if (svc === 'windows-native') {
+          ttsQueue.selectedLocalVoice = nextVoice;
+        } else {
+          ttsQueue.selectedVoice = nextVoice;
+        }
+        ttsQueue.prefetchMap.clear();
+        if (window.api && window.api.saveConfig) {
+          await window.api.saveConfig({ [cfgKey]: nextVoice });
+        }
+        await playPolicyVoicePreview(nextVoice, svc);
+      });
+    }
+    document.getElementById('btn-policy-tts-preview')?.addEventListener('click', async () => {
+      const svc = normalizeTtsServiceName(policyTtsService?.value || ttsQueue.service);
+      const voiceId = policyTtsVoice?.value || '';
+      await playPolicyVoicePreview(voiceId, svc);
+    });
     if (policySecretRedaction) {
       policySecretRedaction.addEventListener('change', async () => {
         if (window.api && window.api.saveConfig) {
@@ -4692,6 +4649,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       applyAssistantConfig(cfg);
       await refreshAssistantAntigravityStatus(false);
       await loadAvailableModels();
+      await loadAssistantVoiceCatalog();
       await refreshHistoryList();
       if (window.api && window.api.getUpdateState) {
         try {

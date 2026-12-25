@@ -114,6 +114,7 @@ DEFAULT_CONFIG = {
     "ai_assistant_system_prompt": PROMPT_ASSISTANT_GENERAL,
     "tts_service": "edge-tts",
     "tts_voice": "en-IN-NeerjaNeural",
+    "tts_local_voice": "",
     "tts_enabled": True,
     "tts_rate": "+0%",
     "tts_auto_speak_voice": True,

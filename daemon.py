@@ -1370,8 +1370,8 @@ def start_daemon_control_server(daemon_instance, port=48198):
                 return
             elif req_path == "/tts/voices":
                 import edge_tts_service
-                voices = edge_tts_service.get_voices_catalog()
-                self._send_json(200, {"success": True, "voices": voices})
+                bundle = edge_tts_service.get_voices_bundle()
+                self._send_json(200, bundle)
                 return
             elif req_path == "/status":
                 llm_mod = _ensure_symbol("llm_refiner")
@@ -1741,7 +1741,7 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     import edge_tts_service
                     res = edge_tts_service.synthesize_text(
                         text=data.get("text", ""),
-                        voice=data.get("voice", "en-IN-NeerjaNeural"),
+                        voice=data.get("voice", ""),
                         rate=data.get("rate", "+0%"),
                         service=data.get("service") or data.get("tts_service"),
                     )
@@ -1753,7 +1753,7 @@ def start_daemon_control_server(daemon_instance, port=48198):
                 elif req_path == "/tts/demo":
                     import edge_tts_service
                     res = edge_tts_service.get_demo_audio(
-                        voice=data.get("voice", "en-IN-NeerjaNeural"),
+                        voice=data.get("voice", ""),
                         rate=data.get("rate", "+0%"),
                         service=data.get("service") or data.get("tts_service"),
                     )

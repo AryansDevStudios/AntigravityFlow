@@ -238,7 +238,7 @@ def _store_audio_cache(cache_key: str, entry: dict) -> None:
 
 def synthesize_text(
     text: str,
-    voice: str = "en-IN-NeerjaNeural",
+    voice: str = "",
     rate: str = "+0%",
     pitch: str = "+0Hz",
     allow_fallback: bool = True,
@@ -248,14 +248,26 @@ def synthesize_text(
         return {"success": False, "error": "Empty text"}
 
     clean_text = text.strip()
-    norm_voice = (voice or "en-IN-NeerjaNeural").strip()
     norm_rate = normalize_rate(rate)
-    if service is None:
+    cfg = None
+    if service is None or not (voice or "").strip():
         try:
-            service = db.load_config().get("tts_service", "edge-tts")
+            cfg = db.load_config()
         except Exception:
-            service = "edge-tts"
+            cfg = {}
+    if service is None:
+        service = (cfg or {}).get("tts_service", "edge-tts")
     active_service = normalize_tts_service(service)
+
+    req_voice = (voice or "").strip()
+    if not req_voice:
+        if active_service == "windows-native":
+            req_voice = str((cfg or {}).get("tts_local_voice") or (cfg or {}).get("tts_voice") or "").strip()
+        else:
+            req_voice = str((cfg or {}).get("tts_voice") or "en-IN-NeerjaNeural").strip()
+    if active_service == "edge-tts" and not req_voice:
+        req_voice = "en-IN-NeerjaNeural"
+    norm_voice = req_voice or "windows-default"
 
     text_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()[:24]
     cache_key = f"{active_service}_{norm_voice}_{norm_rate}_{pitch}_{text_hash}"
@@ -385,13 +397,62 @@ def synthesize_text(
         return {"success": False, "error": str(e)}
 
 
-def get_demo_audio(voice: str = "en-IN-NeerjaNeural", rate: str = "+0%", service: str = None) -> dict:
+def get_local_voices_catalog() -> list:
+    """Returns installed Windows On-Device SAPI5/OneCore voices."""
+    try:
+        return offline_fallback.list_windows_voices()
+    except Exception:
+        return []
+
+
+def get_voices_bundle() -> dict:
+    """Returns both Edge Neural voices and Windows On-Device voices."""
+    return {
+        "success": True,
+        "voices": EDGE_VOICES,
+        "local_voices": get_local_voices_catalog(),
+    }
+
+
+def get_demo_audio(voice: str = "", rate: str = "+0%", service: str = None) -> dict:
+    if service is None:
+        try:
+            service = db.load_config().get("tts_service", "edge-tts")
+        except Exception:
+            service = "edge-tts"
+    norm_svc = normalize_tts_service(service)
+
+    if norm_svc == "windows-native":
+        local_voices = get_local_voices_catalog()
+        req = (voice or "").strip()
+        req_l = req.lower()
+        matched = next(
+            (
+                v for v in local_voices
+                if req and (
+                    v["id"].lower() == req_l
+                    or v.get("token_id", "").lower() == req_l
+                    or v["name"].lower() == req_l
+                    or req_l in v["id"].lower()
+                )
+            ),
+            None,
+        )
+        if not matched and not req and local_voices:
+            matched = local_voices[0]
+        if matched:
+            chosen_voice = matched["id"]
+            sample_text = matched["sample"]
+        else:
+            chosen_voice = req or (local_voices[0]["id"] if local_voices else "")
+            sample_text = f"Hello! I am {req or 'your Windows voice'}, speaking offline right on your device."
+        return synthesize_text(sample_text, voice=chosen_voice, rate=rate, allow_fallback=False, service="windows-native")
+
     matched = next((v for v in EDGE_VOICES if v["id"] == voice), None)
     if not matched:
         matched = EDGE_VOICES[0]
     sample_text = matched["sample"]
-    norm_svc = normalize_tts_service(service) if service is not None else "edge-tts"
-    return synthesize_text(sample_text, voice=matched["id"], rate=rate, allow_fallback=False, service=norm_svc)
+    return synthesize_text(sample_text, voice=matched["id"], rate=rate, allow_fallback=False, service="edge-tts")
 
 
 def get_voices_catalog() -> list:

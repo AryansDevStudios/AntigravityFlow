@@ -95,6 +95,11 @@
     scope.querySelectorAll('[data-icon]').forEach(function (el) {
       const name = el.getAttribute('data-icon');
       const cls = el.getAttribute('data-icon-class') || 'w-3.5 h-3.5';
+      el.style.display = 'inline-flex';
+      el.style.alignItems = 'center';
+      el.style.justifyContent = 'center';
+      el.style.lineHeight = '0';
+      el.style.flexShrink = '0';
       el.innerHTML = uiIcon(name, cls);
     });
   }

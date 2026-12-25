@@ -7,13 +7,13 @@ with open(INDEX_PATH, "r", encoding="utf-8") as f:
     html = f.read()
 
 # Check key view sections
-for sec_id in ["view-dictations", "view-insights", "view-ai-chat", "view-vocab", "view-ai", "view-general"]:
+for sec_id in ["view-dictations", "view-dictation", "view-insights", "view-ai-chat", "view-vocab", "view-ai", "view-general"]:
     assert f'id="{sec_id}"' in html, f"Missing section #{sec_id}"
     print(f"[OK] Found section #{sec_id}")
 
 # Check key buttons
 for btn_id in [
-    "nav-dictations", "nav-insights", "nav-ai-chat", "nav-vocab", "nav-ai", "nav-general",
+    "nav-dictations", "nav-dictation", "nav-insights", "nav-ai-chat", "nav-vocab", "nav-ai", "nav-general",
     "btn-launch-assistant", "btn-quick-assistant",
     "dash-chat-conv-list", "dash-chat-input", "btn-dash-chat-send", "btn-dash-new-chat", "btn-dash-open-floating",
     "btn-save-vocab", "btn-save-ai", "btn-save-settings",
@@ -53,8 +53,9 @@ for asst_id in [
     "pill-cust-visibility", "pill-cust-layout", "pill-cust-scale", "pill-cust-text-size",
     "pill-cust-opacity", "pill-cust-blur", "pill-cust-sensitivity", "btn-preview-pill",
     "pill-cust-show-transcript", "pill-cust-auto-orient", "pill-cust-transcript-opacity", "pill-cust-transcript-size",
-    "btn-voice-finish", "btn-voice-cancel", "btn-pin-prompt",
-    "btn-pinned-menu", "pinned-snippets-popover", "policy-secret-redaction", "policy-screen-res",
+    "btn-voice-finish", "btn-voice-cancel", "btn-prompt-mic",
+    "ptab-btn-dictation", "ptab-dictation", "policy-tts-voice",
+    "policy-secret-redaction", "policy-screen-res",
     "policy-tts-service", "asst-powered-ag"
 ]:
     assert f'id="{asst_id}"' in asst_html, f"Missing assistant element #{asst_id}"

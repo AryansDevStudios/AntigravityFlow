@@ -174,6 +174,143 @@ def _pick_sapi_voice_token(tokens, preferred_voice: str = ""):
     return best_tok
 
 
+def _parse_windows_voice_entry(desc: str, tok_id: str = "") -> dict:
+    """Normalizes a Windows OneCore/SAPI5 voice token into a UI-ready voice descriptor."""
+    raw_desc = str(desc or "").strip()
+    raw_id = str(tok_id or raw_desc).strip()
+    low = f"{raw_desc} {raw_id}".lower()
+
+    # Friendly name extraction ("Microsoft Ravi - English (India)" -> "Ravi")
+    base_part = raw_desc.split(" - ", 1)[0].strip()
+    short_name = re.sub(r"^microsoft\s+", "", base_part, flags=re.IGNORECASE).strip() or raw_desc or "Windows Voice"
+    short_name = re.sub(r"\s+(desktop|mobile)$", "", short_name, flags=re.IGNORECASE).strip() or short_name
+
+    if "india" in low or "enin" in low or "en-in" in low or "heera" in low or "ravi" in low:
+        locale, region = "en-IN", "India"
+    elif "united kingdom" in low or "engb" in low or "en-gb" in low or "hazel" in low or "george" in low or "susan" in low:
+        locale, region = "en-GB", "United Kingdom"
+    elif "australia" in low or "enau" in low or "catherine" in low or "james" in low:
+        locale, region = "en-AU", "Australia"
+    elif "canada" in low or "enca" in low or "linda" in low or "richard" in low:
+        locale, region = "en-CA", "Canada"
+    else:
+        locale, region = "en-US", "United States"
+
+    if any(m in low for m in ("ravi", "david", "mark", "george", "richard", "james", "guy", "ryan")):
+        gender = "Male"
+    elif any(f in low for f in ("heera", "zira", "hazel", "susan", "catherine", "linda", "aria", "jenny")):
+        gender = "Female"
+    else:
+        gender = "Natural"
+
+    flag = {"en-IN": "🇮🇳", "en-GB": "🇬🇧", "en-AU": "🇦🇺", "en-CA": "🇨🇦"}.get(locale, "🇺🇸")
+    lang_tag = f"English - {region}"
+    if " - " in raw_desc:
+        parsed_lang = raw_desc.split(" - ", 1)[1].strip()
+        if parsed_lang:
+            lang_tag = parsed_lang
+    return {
+        "id": raw_desc or raw_id,
+        "token_id": raw_id,
+        "name": short_name,
+        "locale": locale,
+        "region": region,
+        "gender": gender,
+        "label": f"{flag} {short_name} ({lang_tag}, {gender} On-Device)",
+        "sample": f"Hello! I am {short_name}, running on your Windows device with zero internet latency.",
+        "engine": "windows-native",
+    }
+
+
+def list_windows_voices() -> list:
+    """Lists installed Windows OneCore and SAPI5 TTS voices in preference order."""
+    if os.name != "nt":
+        return []
+    voices = []
+    seen_names = set()
+
+    def _add_voice(desc: str, tok_id: str):
+        item = _parse_windows_voice_entry(desc, tok_id)
+        key = item["name"].lower()
+        if key in seen_names:
+            return
+        seen_names.add(key)
+        voices.append(item)
+
+    did_init = False
+    try:
+        import pythoncom  # type: ignore
+        import win32com.client  # type: ignore
+        try:
+            pythoncom.CoInitialize()
+            did_init = True
+        except Exception:
+            pass
+        try:
+            cat = win32com.client.Dispatch("SAPI.SpObjectTokenCategory")
+            cat.SetId(r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices", False)
+            tokens = cat.EnumerateTokens()
+            for idx in range(tokens.Count if tokens else 0):
+                try:
+                    tok = tokens.Item(idx)
+                    _add_voice(tok.GetDescription() or "", getattr(tok, "Id", "") or "")
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        try:
+            sp = win32com.client.Dispatch("SAPI.SpVoice")
+            tokens = sp.GetVoices()
+            for idx in range(tokens.Count if tokens else 0):
+                try:
+                    tok = tokens.Item(idx)
+                    _add_voice(tok.GetDescription() or "", getattr(tok, "Id", "") or "")
+                except Exception:
+                    continue
+        except Exception:
+            pass
+    except Exception:
+        pass
+    finally:
+        if did_init:
+            try:
+                import pythoncom  # type: ignore
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+
+    if not voices:
+        try:
+            import winreg
+            for hive_path in (
+                r"SOFTWARE\Microsoft\Speech_OneCore\Voices\Tokens",
+                r"SOFTWARE\Microsoft\Speech\Voices\Tokens",
+            ):
+                try:
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, hive_path) as k:
+                        idx = 0
+                        while True:
+                            try:
+                                sub = winreg.EnumKey(k, idx)
+                                idx += 1
+                                with winreg.OpenKey(k, sub) as sk:
+                                    try:
+                                        desc, _ = winreg.QueryValueEx(sk, "")
+                                    except Exception:
+                                        desc = sub
+                                    _add_voice(str(desc), sub)
+                            except OSError:
+                                break
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    # Prefer Indian voices first (matching app default UX), then US/UK alphabetically
+    voices.sort(key=lambda v: (0 if v["locale"] == "en-IN" else 1, v["name"].lower()))
+    return voices
+
+
 def _synthesize_sapi_com_wav(text: str, rate: str = "+0%", voice: str = "") -> dict:
     """In-process Windows SAPI5 + OneCore COM speech synthesis (~25-60ms, zero shell spawn)."""
     if os.name != "nt":

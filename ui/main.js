@@ -3699,16 +3699,22 @@ ipcMain.handle('get-tts-voices', async () => {
 });
 
 ipcMain.handle('play-tts-demo', async (event, payload) => {
-  const voice = typeof payload === 'string' ? payload : (payload && payload.voice) || 'en-IN-NeerjaNeural';
+  const hasVoice = payload && typeof payload === 'object' && ('voice' in payload);
+  let voice = typeof payload === 'string' ? payload : (hasVoice ? String(payload.voice || '') : '');
   let rate = (payload && typeof payload === 'object' && payload.rate) ? payload.rate : null;
   let service = (payload && typeof payload === 'object' && (payload.service || payload.tts_service))
     ? (payload.service || payload.tts_service)
     : null;
-  if ((!rate || !service) && fs.existsSync(CONFIG_PATH)) {
+  if ((!rate || !service || !voice) && fs.existsSync(CONFIG_PATH)) {
     try {
       const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8') || '{}');
       if (!rate) rate = cfg.tts_rate || '+0%';
       if (!service) service = cfg.tts_service || 'edge-tts';
+      if (!voice) {
+        voice = service === 'windows-native'
+          ? (cfg.tts_local_voice || '')
+          : (cfg.tts_voice || 'en-IN-NeerjaNeural');
+      }
     } catch (_) {}
   }
   const reqPayload = { voice, rate: rate || '+0%', service: service || 'edge-tts' };
@@ -3730,6 +3736,15 @@ ipcMain.handle('synthesize-speech', async (event, params) => {
   const reqParams = (params && typeof params === 'object') ? { ...params } : {};
   if (!reqParams.service && reqParams.tts_service) {
     reqParams.service = reqParams.tts_service;
+  }
+  if (!reqParams.voice && fs.existsSync(CONFIG_PATH)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8') || '{}');
+      const svc = reqParams.service || cfg.tts_service || 'edge-tts';
+      reqParams.voice = svc === 'windows-native'
+        ? (cfg.tts_local_voice || '')
+        : (cfg.tts_voice || 'en-IN-NeerjaNeural');
+    } catch (_) {}
   }
   const timeoutMs = reqParams.service === 'windows-native' ? 8000 : 15000;
   try {
