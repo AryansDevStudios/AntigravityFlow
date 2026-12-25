@@ -3867,7 +3867,8 @@ class DictationDaemon:
 
                     # 2. Speech Macro & Snippet Expansion Engine
                     macro_expanded = db.expand_macro_text(final_text)
-                    if macro_expanded != final_text:
+                    is_macro_expanded = (macro_expanded != final_text)
+                    if is_macro_expanded:
                         print(f"[Daemon] Expanded speech macro: '{final_text}' -> '{macro_expanded[:60]}...'")
                         final_text = macro_expanded
 
@@ -3892,7 +3893,7 @@ class DictationDaemon:
                             daemon=True,
                         ).start()
                     else:
-                        # Direct writing / coding / dictation lane: resolve per-app profile, format, and paste
+                        # Direct writing / coding / dictation lane: resolve per-app profile, deterministic cleanup, optional AI polish, and paste
                         app_profile = db.resolve_app_profile(
                             self.active_app_at_start,
                             getattr(self, "active_window_title", ""),
@@ -3919,6 +3920,7 @@ class DictationDaemon:
                                 category=category,
                                 use_polish=use_polish,
                                 use_voice_cmds=use_voice_cmds,
+                                apply_cleanup=not is_macro_expanded,
                             )
                         except Exception as err:
                             print(f"[Daemon] AI Polish/Execution fallback to cleanup version: {err}")

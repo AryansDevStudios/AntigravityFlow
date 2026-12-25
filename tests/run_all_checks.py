@@ -1358,6 +1358,113 @@ def test_streaming_stability_auth_and_caption_trimming():
     print("[PASS] Streaming Stability + Live Hub Auth Protection + Word-Boundary Caption + Toggle Recovery")
 
 
+def test_pill_text_fit_and_silent_updater():
+    import pill as pill_mod
+    from pathlib import Path
+
+    # 1. Verify horizontal & vertical pill dimensions always accommodate full label text without clipping ("Workin")
+    p = pill_mod.FloatingPill(is_recording_fn=lambda: True)
+    try:
+        for lay in ("horizontal", "vertical"):
+            for mode in ("ptt", "toggle"):
+                p.apply_config({
+                    "pill_visibility": "always",
+                    "pill_layout": lay,
+                    "pill_show_text": (lay == "vertical"),
+                    "pill_text_size": 14,
+                    "pill_scale": 1.0,
+                })
+                p.set_session_type("dictate")
+                p.set_mode(mode)
+                p.set_state("processing")
+                done = threading.Event()
+                p._run_on_ui(done.set)
+                done.wait(timeout=1.5)
+                eff = p._effective_scale()
+                lbl = p._status_label_text()
+                assert lbl == "Working...", f"Unexpected label: {lbl!r}"
+                meas_w = p._measure_text_unscaled(lbl, eff)
+                if lay == "horizontal":
+                    _, tx_u, _, right_res = p._horiz_label_layout_metrics(eff, mode, p.height, True, lbl)
+                else:
+                    tx_u, right_res = 42, 18
+                assert p.width >= tx_u + meas_w + right_res, (
+                    f"Pill width too narrow for {lbl!r} in {lay}/{mode}: width={p.width}, need={tx_u + meas_w + right_res}"
+                )
+                img = p._render_pill()
+                assert img.width == p.width and img.height == p.height
+    finally:
+        _cleanup_pill_on_tk_thread(p)
+        del p
+
+    # 2. Verify silent updater spawns PowerShell outside $INSTDIR (cwd: updatesDir), clears app locks, and keeps CWD in TEMP
+    upd_src = Path("ui/updater.js").read_text(encoding="utf-8")
+    assert "cwd: updatesDir" in upd_src, "updater.js must spawn PowerShell with cwd: updatesDir to avoid locking $INSTDIR"
+    assert "Set-Location $env:TEMP" in upd_src, "apply_update.ps1 must switch CWD to $env:TEMP"
+    assert "Stop-AppLocks" in upd_src and "-WorkingDirectory $env:TEMP" in upd_src
+    nsh_src = Path("ui/installer.nsh").read_text(encoding="utf-8")
+    assert "AntigravityFlowDaemon.exe" in nsh_src and "customInit" in nsh_src
+
+    print("[PASS] Pill Capsule Text-Fit Measurement + Silent NSIS Updater Lock-Free Handoff")
+
+
+def test_pre_polish_and_no_ai_deterministic_cleanup():
+    """Verifies cleanup_transcript runs when AI polish is OFF, feeds cleaned text into AI polish when ON, and protects URLs/filenames/CamelCase."""
+    import llm_refiner
+    import formatter
+
+    # 1. Punctuation & CamelCase hardening check
+    tech_text = "Check TypeScript and JavaScript on GitHub at 12:30 on 127.0.0.1 in main.py for 1,000 users in v2.3.0."
+    cleaned_tech = formatter.cleanup_transcript(tech_text)
+    assert cleaned_tech == tech_text, f"Technical tokens got mangled: {cleaned_tech!r}"
+
+    # 2. Fillers/stutters/repeated words/metrics cleanup when AI polish is OFF
+    noisy_input = "um check the the I-I latency at 50 milliseconds on 127.0.0.1 again.Out of memory."
+    out_no_ai = llm_refiner.process_dictation_output(
+        noisy_input,
+        cfg={"dictation_hindi_mode": "hinglish"},
+        use_polish=False,
+    )
+    assert "um " not in out_no_ai.lower()
+    assert "the the" not in out_no_ai.lower()
+    assert "I-I" not in out_no_ai
+    assert "50 ms" in out_no_ai, f"Expected normalized metric in AI-off output: {out_no_ai!r}"
+    assert "127.0.0.1" in out_no_ai and "again. Out" in out_no_ai, f"Expected safe punctuation fix: {out_no_ai!r}"
+
+    # 3. Cleaned transcript is what gets passed into polish_with_gemini when AI polish is ON
+    orig_discover = llm_refiner.discover_server
+    orig_invoke = llm_refiner._invoke_get_model_response
+    captured_payloads = []
+    try:
+        llm_refiner.discover_server = lambda: (59999, "tok")
+
+        def fake_invoke(_port, _tok, user_payload, _model, timeout=12.0, system_prompt=""):
+            captured_payloads.append(user_payload)
+            return "Check the latency at 50 ms on 127.0.0.1 again. Out of memory."
+
+        llm_refiner._invoke_get_model_response = fake_invoke
+        out_with_ai = llm_refiner.process_dictation_output(
+            noisy_input,
+            cfg={"dictation_hindi_mode": "hinglish"},
+            use_polish=True,
+        )
+        assert len(captured_payloads) == 1
+        sent = captured_payloads[0]
+        assert "50 ms" in sent and "the the" not in sent.lower() and "I-I" not in sent, (
+            f"AI polish did not receive deterministic cleaned input: {sent!r}"
+        )
+        assert "50 ms" in out_with_ai
+    finally:
+        llm_refiner.discover_server = orig_discover
+        llm_refiner._invoke_get_model_response = orig_invoke
+
+    # 4. Verbatim speech macro bypass preserves exact indented/raw formatting when apply_cleanup=False
+    macro_snippet = "Best regards,\n    Aryan\num signature"
+    assert llm_refiner.process_dictation_output(macro_snippet, use_polish=False, apply_cleanup=False) == macro_snippet
+
+    print("[PASS] Deterministic Cleanup (AI-Off Paste & Pre-AI Polish Pipeline + Token Protection)")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -1375,6 +1482,8 @@ def main():
     test_unlimited_history_and_retention()
     test_hindi_script_modes_and_hinglish_default()
     test_streaming_stability_auth_and_caption_trimming()
+    test_pill_text_fit_and_silent_updater()
+    test_pre_polish_and_no_ai_deterministic_cleanup()
     print("\nAll automated security & architecture checks PASSED!")
 
 

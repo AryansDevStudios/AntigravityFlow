@@ -167,6 +167,7 @@ class FloatingPill:
         self._hide_gen = 0
         self._preview_gen = 0
         self._font_cache = {}
+        self._measure_draw = None
         self._non_recording_ticks = 0
 
         self.target_hwnd = None
@@ -482,17 +483,83 @@ class FloatingPill:
             return "Ready"
         return ""
 
+    def _get_label_font_px(self, eff_scale: float) -> int:
+        return max(12, int(round(self.text_size * self.SCALE * eff_scale * 0.94)))
+
+    def _get_measure_draw(self):
+        if self._measure_draw is None:
+            dummy = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
+            self._measure_draw = ImageDraw.Draw(dummy)
+        return self._measure_draw
+
+    def _measure_text_unscaled(self, text: str, eff_scale: float) -> int:
+        if not text:
+            return 0
+        fnt = self._get_font(self._get_label_font_px(eff_scale))
+        if fnt is not None:
+            try:
+                bbox = self._get_measure_draw().textbbox((0, 0), text, font=fnt)
+                px_w = max(0.0, float(bbox[2] - bbox[0]))
+                if px_w > 0:
+                    return max(10, int(math.ceil(px_w / float(self.SCALE))))
+            except Exception:
+                pass
+        txt_px = max(9, min(18, int(round(self.text_size))))
+        return max(14, int(math.ceil(len(text) * txt_px * eff_scale * 0.68)))
+
+    def _fit_label_for_max_width(self, lbl_str: str, eff_scale: float, max_text_w: int) -> str:
+        s = str(lbl_str or "")
+        if not s or max_text_w <= 0:
+            return s
+        if self._measure_text_unscaled(s, eff_scale) <= max_text_w:
+            return s
+        ell = "..."
+        lo, hi = 1, len(s)
+        best = ell
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            cand = s[:mid].rstrip() + ell
+            if self._measure_text_unscaled(cand, eff_scale) <= max_text_w:
+                best = cand
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        return best
+
+    def _horiz_label_layout_metrics(self, eff_scale: float, mode: str, h: int, show_lbl: bool, lbl_str: str):
+        S = self.SCALE * eff_scale
+        pad = max(2, int(round(1.5 * S)))
+        is_toggle_active = (mode == "toggle" and self.state in ("recording", "processing"))
+        left_x = pad + int(round(11 * S))
+        inner_l = left_x + (int(round(14 * S)) if is_toggle_active else 0)
+        bars_offset = 14 if self.state in ("processing", "toast") else 22
+        bars_cx = inner_l + int(round(bars_offset * S))
+        ind_right = bars_cx + int(round((12 if self.state in ("processing", "toast") else 18) * S))
+        tx = ind_right + int(round(6 * S))
+        tx_unscaled = int(math.ceil(tx / float(self.SCALE)))
+        if is_toggle_active:
+            right_reserve = max(26, int(math.ceil(28 * eff_scale)))
+        else:
+            right_reserve = max(16, int(math.ceil(max(16 * eff_scale, 0.42 * h))))
+        return tx, tx_unscaled, bars_cx, right_reserve
+
     def _compute_dimensions(self, eff_scale: float, mode: str):
         show_lbl = self._should_render_label()
         txt_px = max(9, min(18, int(round(self.text_size))))
         lbl_str = self._status_label_text() if show_lbl else ""
-        est_text_w = max(46, int(round(len(lbl_str) * txt_px * 0.60 + 18))) if show_lbl and lbl_str else 0
 
         if self.layout_mode == "horizontal":
             base_w = 132 if mode == "toggle" else 92
-            w = int(round(base_w * eff_scale)) + (est_text_w if self.show_text or self.state == "toast" else 0)
-            w = max(96, min(360, w))
             h = max(28, int(round(max(34, txt_px + 20) * eff_scale)))
+            if show_lbl and lbl_str:
+                _, tx_unscaled, _, right_reserve = self._horiz_label_layout_metrics(eff_scale, mode, h, show_lbl, lbl_str)
+                max_w_cap = int(round(460 * max(1.0, eff_scale * 0.85)))
+                max_text_w = max(48, max_w_cap - tx_unscaled - right_reserve)
+                fitted = self._fit_label_for_max_width(lbl_str, eff_scale, max_text_w)
+                meas_w = self._measure_text_unscaled(fitted, eff_scale)
+                w = max(int(round(base_w * eff_scale)), min(max_w_cap, tx_unscaled + meas_w + right_reserve))
+            else:
+                w = max(96, min(360, int(round(base_w * eff_scale))))
             return w, h
 
         # Vertical layout: keep capsule sleek even if expanded for label
@@ -500,8 +567,13 @@ class FloatingPill:
         h = max(48, int(round(base_h * eff_scale)))
         base_w = max(28, int(round(32 * eff_scale)))
         if show_lbl and lbl_str:
-            w = max(base_w + est_text_w + int(round(12 * eff_scale)), int(round(124 * eff_scale)))
-            w = min(320, w)
+            tx_unscaled = int(math.ceil(42 * eff_scale))
+            right_reserve = max(18, int(math.ceil(18 * eff_scale)))
+            max_w_cap = int(round(400 * max(1.0, eff_scale * 0.85)))
+            max_text_w = max(48, max_w_cap - tx_unscaled - right_reserve)
+            fitted = self._fit_label_for_max_width(lbl_str, eff_scale, max_text_w)
+            meas_w = self._measure_text_unscaled(fitted, eff_scale)
+            w = max(int(round(124 * eff_scale)), min(max_w_cap, tx_unscaled + meas_w + right_reserve))
             h = max(int(round(88 * eff_scale)) if (mode == "toggle" and self.state != "idle") else h, int(round((txt_px + 26) * eff_scale)))
         else:
             w = base_w
@@ -778,6 +850,8 @@ class FloatingPill:
     def set_session_type(self, session_type: str):
         def _do():
             self.session_type = session_type
+            if self.is_visible or self.state != "idle":
+                self._sync_geometry_for_active_monitor(recenter_if_unpositioned=not self._user_dragged)
         self._run_on_ui(_do)
 
     def set_state(self, state: str):
@@ -798,7 +872,7 @@ class FloatingPill:
                 with self._audio_lock:
                     self.volume_level = 0.0
                     self._raw_bands = [0.0] * 7
-            if self.is_visible:
+            if self.is_visible or self.state != "idle":
                 self._sync_geometry_for_active_monitor(recenter_if_unpositioned=not self._user_dragged)
         self._run_on_ui(_do)
 
@@ -1308,15 +1382,19 @@ class FloatingPill:
                 inner_l = left_x
                 inner_r = right_x
 
-            bars_cx = (inner_l + inner_r) // 2 if not (show_lbl and lbl_str) else inner_l + int(round(26 * S))
-            self._draw_horiz_center_indicator(draw, bars_cx, cy, S, pal)
-
             if show_lbl and lbl_str:
-                font_px = max(12, int(round(self.text_size * self.SCALE * self._ui_scale * 0.92)))
-                fnt = self._get_font(font_px)
-                tx = bars_cx + int(round(24 * S))
+                tx, tx_unscaled, bars_cx, right_reserve = self._horiz_label_layout_metrics(
+                    eff, self.mode, self.height, show_lbl, lbl_str
+                )
+                self._draw_horiz_center_indicator(draw, bars_cx, cy, S, pal)
+                max_text_w = max(36, self.width - tx_unscaled - right_reserve)
+                draw_lbl = self._fit_label_for_max_width(lbl_str, eff, max_text_w)
+                fnt = self._get_font(self._get_label_font_px(eff))
                 if fnt is not None:
-                    draw.text((tx, cy), lbl_str, font=fnt, fill=(244, 244, 248, 245), anchor="lm")
+                    draw.text((tx, cy), draw_lbl, font=fnt, fill=(244, 244, 248, 245), anchor="lm")
+            else:
+                bars_cx = (inner_l + inner_r) // 2
+                self._draw_horiz_center_indicator(draw, bars_cx, cy, S, pal)
         else:
             pill_core_w = int(round(36 * S)) if (show_lbl and lbl_str) else W
             cx = (pad + int(round(18 * S))) if (show_lbl and lbl_str) else (W // 2)
@@ -1345,11 +1423,14 @@ class FloatingPill:
                 )
 
             if show_lbl and lbl_str:
-                font_px = max(12, int(round(self.text_size * self.SCALE * self._ui_scale * 0.92)))
-                fnt = self._get_font(font_px)
-                tx = pill_core_w + int(round(4 * S))
+                fnt = self._get_font(self._get_label_font_px(eff))
+                tx_unscaled = int(math.ceil(42 * eff))
+                right_reserve = max(18, int(math.ceil(18 * eff)))
+                max_text_w = max(36, self.width - tx_unscaled - right_reserve)
+                draw_lbl = self._fit_label_for_max_width(lbl_str, eff, max_text_w)
+                tx = pill_core_w + int(round(6 * S))
                 if fnt is not None:
-                    draw.text((tx, mid_y), lbl_str, font=fnt, fill=(244, 244, 248, 245), anchor="lm")
+                    draw.text((tx, mid_y), draw_lbl, font=fnt, fill=(244, 244, 248, 245), anchor="lm")
 
         smooth_img = img.resize((self.width, self.height), Image.Resampling.BILINEAR)
         final_img = Image.new("RGB", (self.width, self.height), (0, 0, 1))

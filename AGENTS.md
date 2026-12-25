@@ -6,7 +6,7 @@
 
 ## 1. Current Baseline & Quick Orientation
 
-- **Current Version**: `2.2.1` (`v2.2.1`)
+- **Current Version**: `2.3.0` (`v2.3.0`)
 - **Primary OS / Runtime**: Windows 10 / 11 (`x64`, `arm64`, `ia32`)
 - **Architecture**: Hybrid Python background daemon + Electron desktop UI + Google Antigravity local Language Server (`language_server.exe`) over `127.0.0.1`.
 - **Deep Technical Reference**: [`docs/ARCHITECTURE_AND_DATAFLOW.md`](docs/ARCHITECTURE_AND_DATAFLOW.md) (full startup -> IPC -> audio DSP -> gRPC-Web -> tool execution -> DPAPI vault -> auto-updater dataflow).

@@ -109,12 +109,8 @@
       transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
     }
     input[type="checkbox"]:checked {
-      background: #d97706;
-      border-color: rgba(245, 158, 11, 0.6);
-    }
-    input[type="checkbox"].accent-purple-500:checked {
-      background: #9333ea;
-      border-color: rgba(168, 85, 247, 0.6);
+      background: var(--accent-warm);
+      border-color: var(--accent-warm-border);
     }
     input[type="checkbox"]:checked::after {
       transform: translateX(12px);
@@ -260,7 +256,12 @@
     .drag-region {
       -webkit-app-region: drag;
     }
-    .no-drag {
+    .no-drag,
+    .drag-region button,
+    .drag-region select,
+    .drag-region input,
+    .drag-region textarea,
+    .drag-region a {
       -webkit-app-region: no-drag;
     }
 
@@ -698,15 +699,15 @@
     <!-- Top Drag & Controls Header -->
     <div class="drag-region px-2.5 py-1.5 border-b flex items-center justify-between gap-1.5 select-none shrink-0 min-w-0 relative z-20" style="background: var(--header-bg); border-color: var(--card-border);">
       
-      <!-- Left: Sidebar Toggle & Responsive Branding -->
-      <div class="no-drag flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-        <button id="btn-toggle-history" type="button" aria-label="Conversation History" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0 hover:opacity-90" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Conversation History (Ctrl+H)">
+      <!-- Left: Sidebar Toggle & Responsive Branding (flex-1 keeps middle empty bar draggable) -->
+      <div class="drag-region flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+        <button id="btn-toggle-history" type="button" aria-label="Conversation History" class="no-drag w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0 hover:opacity-90" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Conversation History (Ctrl+H)">
           <span data-icon="sidebar" data-icon-class="w-3.5 h-3.5"></span>
         </button>
         <div class="branding-icon w-6 h-6 rounded-lg bg-gradient-to-tr from-amber-600 to-amber-500 flex items-center justify-center leading-none text-white shrink-0 shadow-sm">
           <span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span>
         </div>
-        <span class="app-branding-text text-[11px] font-bold tracking-tight truncate drag-region" style="color: var(--text-main);">AntigravityFlow</span>
+        <span class="app-branding-text text-[11px] font-bold tracking-tight truncate" style="color: var(--text-main);">AntigravityFlow</span>
       </div>
 
       <!-- Right: Compact Model Selector & Clean Actions -->
@@ -801,7 +802,7 @@
           </button>
           <button type="button" id="ptab-btn-indicator" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium border cursor-pointer transition shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-muted);">
             <span data-icon="layers" data-icon-class="w-3 h-3"></span>
-            <span>Indicator</span>
+            <span>Pill Bar</span>
           </button>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -860,7 +861,7 @@
         <div class="p-2 rounded-xl border flex items-center justify-between gap-2" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
           <div class="min-w-0">
             <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
-              <span data-icon="globe" data-icon-class="w-3 h-3 text-emerald-400"></span>
+              <span data-icon="globe" data-icon-class="w-3 h-3 text-amber-400"></span>
               <span class="truncate">Hindi Speech Output</span>
             </div>
             <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Hinglish default, Devanagari, or English</div>
@@ -904,19 +905,19 @@
       <div id="ptab-instructions" class="hidden space-y-2">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
           <button type="button" class="btn-asst-preset p-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 text-left transition cursor-pointer min-w-0" data-mode="general" id="preset-btn-general">
-            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span data-icon="sparkles" data-icon-class="w-3 h-3 text-emerald-400"></span> General</div>
+            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span data-icon="sparkles" data-icon-class="w-3 h-3 text-amber-400"></span> General</div>
             <div class="text-[8px] truncate" style="color: var(--text-muted);">Automation &amp; Math</div>
           </button>
           <button type="button" class="btn-asst-preset p-1.5 rounded-xl border text-left transition cursor-pointer min-w-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" data-mode="developer" id="preset-btn-developer">
-            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span data-icon="terminal" data-icon-class="w-3 h-3 text-cyan-400"></span> DevOps</div>
+            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span data-icon="terminal" data-icon-class="w-3 h-3 text-slate-300"></span> DevOps</div>
             <div class="text-[8px] truncate" style="color: var(--text-muted);">Code &amp; Shell First</div>
           </button>
           <button type="button" class="btn-asst-preset p-1.5 rounded-xl border text-left transition cursor-pointer min-w-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" data-mode="concise" id="preset-btn-concise">
-            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span data-icon="target" data-icon-class="w-3 h-3 text-amber-400"></span> Direct</div>
+            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span data-icon="target" data-icon-class="w-3 h-3 text-slate-300"></span> Direct</div>
             <div class="text-[8px] truncate" style="color: var(--text-muted);">Zero Preamble</div>
           </button>
           <button type="button" class="btn-asst-preset p-1.5 rounded-xl border text-left transition cursor-pointer min-w-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" data-mode="custom" id="preset-btn-custom">
-            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span data-icon="wrench" data-icon-class="w-3 h-3 text-purple-400"></span> Custom</div>
+            <div class="font-bold flex items-center gap-1 truncate" style="color: var(--text-main);"><span data-icon="wrench" data-icon-class="w-3 h-3 text-slate-300"></span> Custom</div>
             <div class="text-[8px] truncate" style="color: var(--text-muted);">User Rules</div>
           </button>
         </div>
@@ -953,40 +954,40 @@
           <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
             <div class="min-w-0">
               <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
-                <span data-icon="terminal" data-icon-class="w-3 h-3 text-cyan-400"></span>
+                <span data-icon="terminal" data-icon-class="w-3 h-3 text-amber-400"></span>
                 <span class="truncate">PowerShell / Python Tools</span>
               </div>
               <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Silent console, scripts &amp; apps</div>
             </div>
-            <input id="policy-enable-commands" type="checkbox" class="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0" checked>
+            <input id="policy-enable-commands" type="checkbox" class="w-3.5 h-3.5 rounded cursor-pointer shrink-0" checked>
           </label>
 
           <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
             <div class="min-w-0">
               <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
-                <span data-icon="camera" data-icon-class="w-3 h-3 text-purple-400"></span>
+                <span data-icon="camera" data-icon-class="w-3 h-3 text-amber-400"></span>
                 <span class="truncate">Screen Vision Capture</span>
               </div>
               <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Analyze screenshots &amp; screen Q&amp;A</div>
             </div>
-            <input id="policy-enable-vision" type="checkbox" class="w-3.5 h-3.5 accent-purple-500 rounded cursor-pointer shrink-0" checked>
+            <input id="policy-enable-vision" type="checkbox" class="w-3.5 h-3.5 rounded cursor-pointer shrink-0" checked>
           </label>
 
           <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
             <div class="min-w-0">
               <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
-                <span data-icon="shield-check" data-icon-class="w-3 h-3 text-emerald-400"></span>
+                <span data-icon="shield-check" data-icon-class="w-3 h-3 text-amber-400"></span>
                 <span class="truncate">Pre-Flight Secret Redaction</span>
               </div>
               <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Masks API keys, JWTs &amp; tokens</div>
             </div>
-            <input id="policy-secret-redaction" type="checkbox" class="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer shrink-0" checked>
+            <input id="policy-secret-redaction" type="checkbox" class="w-3.5 h-3.5 rounded cursor-pointer shrink-0" checked>
           </label>
 
           <div class="sm:col-span-2 flex items-center justify-between gap-2 p-2 rounded-xl border" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
             <div class="min-w-0">
               <div class="text-[10px] font-semibold flex items-center gap-1.5 truncate" style="color: var(--text-main);">
-                <span data-icon="monitor" data-icon-class="w-3 h-3 text-cyan-400"></span>
+                <span data-icon="monitor" data-icon-class="w-3 h-3 text-amber-400"></span>
                 <span class="truncate">Screenshot Quality</span>
               </div>
               <div class="text-[8.5px] truncate" style="color: var(--text-muted);">720p default saves tokens</div>
@@ -1219,6 +1220,13 @@
             </div>
             <input id="pill-cust-transcript-size" type="range" min="9" max="20" step="1" value="12" class="asst-slider w-full">
           </div>
+          <div class="sm:col-span-2 p-2 rounded-xl border space-y-1.5" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
+            <div class="flex items-center justify-between text-[10px]">
+              <span class="font-medium" style="color: var(--text-main);">Transcript Max Width</span>
+              <span id="pill-val-transcript-width" class="font-mono text-amber-400">320px</span>
+            </div>
+            <input id="pill-cust-transcript-width" type="range" min="180" max="520" step="10" value="320" class="asst-slider w-full">
+          </div>
           <label class="flex items-center justify-between gap-2 p-2 rounded-xl border cursor-pointer" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);">
             <span class="text-[10px] font-medium truncate" style="color: var(--text-main);">Show Status Text</span>
             <input id="pill-cust-show-text" type="checkbox" class="cursor-pointer shrink-0">
@@ -1229,14 +1237,19 @@
           </label>
         </div>
 
-        <div class="flex items-center justify-between gap-2 pt-0.5">
-          <button id="btn-reset-pill-style" type="button" class="inline-flex items-center gap-1 text-[10px] hover:text-amber-400 underline cursor-pointer" style="color: var(--text-muted);">
-            <span data-icon="rotate-ccw" data-icon-class="w-3 h-3"></span>
-            <span>Reset Indicator</span>
-          </button>
+        <div class="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
+          <div class="flex items-center gap-2.5">
+            <button id="btn-reset-pill-style" type="button" class="inline-flex items-center gap-1 text-[10px] hover:text-amber-400 underline cursor-pointer" style="color: var(--text-muted);">
+              <span data-icon="rotate-ccw" data-icon-class="w-3 h-3"></span>
+              <span>Reset Pill Bar</span>
+            </button>
+            <button id="btn-panel-reset-pill-pos" type="button" class="inline-flex items-center gap-1 text-[10px] hover:text-amber-400 underline cursor-pointer" style="color: var(--text-muted);">
+              <span>Snap to Edge</span>
+            </button>
+          </div>
           <button id="btn-preview-pill" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg asst-accent-btn text-[10px] font-semibold cursor-pointer shadow-sm transition">
             <span data-icon="eye" data-icon-class="w-3 h-3"></span>
-            <span>Preview Live Indicator</span>
+            <span>Preview Pill Bar</span>
           </button>
         </div>
       </div>
@@ -2399,26 +2412,26 @@ Your objective is minimum tokens, maximum signal, and direct execution.
                       const stype = s.type || 'powershell';
 
                       if (stype === 'powershell') {
-                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">POWERSHELL</span>';
-                        iconHtml = uiIcon('terminal', 'w-3 h-3 text-cyan-400');
+                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300 border border-white/10">POWERSHELL</span>';
+                        iconHtml = uiIcon('terminal', 'w-3 h-3 text-slate-300');
                       } else if (stype === 'python') {
-                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">PYTHON</span>';
-                        iconHtml = uiIcon('code', 'w-3 h-3 text-amber-400');
+                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300 border border-white/10">PYTHON</span>';
+                        iconHtml = uiIcon('code', 'w-3 h-3 text-slate-300');
                       } else if (stype === 'file_read') {
-                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30">READ FILE</span>';
-                        iconHtml = uiIcon('file-text', 'w-3 h-3 text-blue-400');
+                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300 border border-white/10">READ FILE</span>';
+                        iconHtml = uiIcon('file-text', 'w-3 h-3 text-slate-300');
                       } else if (stype === 'file_write') {
-                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">WRITE FILE</span>';
-                        iconHtml = uiIcon('file-plus', 'w-3 h-3 text-emerald-400');
+                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300 border border-white/10">WRITE FILE</span>';
+                        iconHtml = uiIcon('file-plus', 'w-3 h-3 text-slate-300');
                       } else if (stype === 'file_search') {
-                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">SEARCH</span>';
-                        iconHtml = uiIcon('search', 'w-3 h-3 text-purple-400');
+                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300 border border-white/10">SEARCH</span>';
+                        iconHtml = uiIcon('search', 'w-3 h-3 text-slate-300');
                       } else if (stype === 'app_launch') {
-                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">LAUNCH APP</span>';
-                        iconHtml = uiIcon('rocket', 'w-3 h-3 text-indigo-400');
+                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300 border border-white/10">LAUNCH APP</span>';
+                        iconHtml = uiIcon('rocket', 'w-3 h-3 text-slate-300');
                       } else if (stype === 'screen_vision') {
-                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30">SCREEN VISION</span>';
-                        iconHtml = uiIcon('camera', 'w-3 h-3 text-fuchsia-400');
+                        badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300 border border-white/10">SCREEN VISION</span>';
+                        iconHtml = uiIcon('camera', 'w-3 h-3 text-slate-300');
                       } else if (stype === 'denied') {
                         badge = '<span class="text-[8px] font-mono px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">DENIED</span>';
                         iconHtml = uiIcon('hand', 'w-3 h-3 text-rose-400');
@@ -3844,7 +3857,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         return { icon: 'ban', badge: 'Off', summary: 'System Commands Disabled (Read-Only)', cls: ['text-rose-400', 'bg-rose-500/10', 'border-rose-500/30'] };
       }
       if (mode === 'unrestricted') {
-        return { icon: 'zap', badge: 'Auto', summary: 'Full Automation: Unrestricted system control', cls: ['text-cyan-300', 'bg-cyan-500/10', 'border-cyan-500/30'] };
+        return { icon: 'zap', badge: 'Auto', summary: 'Full Automation: Unrestricted system control', cls: ['text-amber-300', 'bg-amber-500/10', 'border-amber-500/30'] };
       }
       if (mode === 'always_ask') {
         return { icon: 'hand', badge: 'Ask', summary: 'Manual Approval: Reviews every command before running', cls: ['text-emerald-300', 'bg-emerald-500/10', 'border-emerald-500/30'] };
@@ -4231,12 +4244,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setChk('pill-cust-auto-orient', c.pill_auto_orient !== false);
       const tOp = Math.max(20, Math.min(95, Number(c.pill_transcript_opacity ?? 58) || 58));
       const tSz = Math.max(9, Math.min(20, Number(c.pill_transcript_size ?? 12) || 12));
+      const tW = Math.max(180, Math.min(520, Number(c.pill_transcript_max_width ?? 320) || 320));
       setVal('pill-cust-transcript-opacity', tOp);
       setTxt('pill-val-transcript-opacity', `${tOp}%`);
       setVal('asst-pill-transcript-opacity', tOp);
       setTxt('asst-val-pill-transcript-opacity', `${tOp}%`);
       setVal('pill-cust-transcript-size', tSz);
       setTxt('pill-val-transcript-size', `${tSz}px`);
+      setVal('pill-cust-transcript-width', tW);
+      setTxt('pill-val-transcript-width', `${tW}px`);
     }
 
     let custSaveTimer = null;
@@ -4408,6 +4424,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     bindRange('pill-cust-sensitivity', 'pill-val-sensitivity', 'pill_sensitivity', v => `${v.toFixed(1)}x`, parseFloat, true);
     bindRange('pill-cust-transcript-opacity', 'pill-val-transcript-opacity', 'pill_transcript_opacity', v => `${v}%`, v => parseInt(v, 10), true);
     bindRange('pill-cust-transcript-size', 'pill-val-transcript-size', 'pill_transcript_size', v => `${v}px`, v => parseInt(v, 10), true);
+    bindRange('pill-cust-transcript-width', 'pill-val-transcript-width', 'pill_transcript_max_width', v => `${v}px`, v => parseInt(v, 10), true);
 
     ['pill-cust-visibility', 'pill-cust-layout', 'pill-cust-position', 'pill-cust-accent'].forEach((id) => {
       const cfgKey = id.replace('pill-cust-', 'pill_');
@@ -4456,6 +4473,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     document.getElementById('btn-reset-pill-style')?.addEventListener('click', () => {
       syncCustomizationControls({ ...(lastLoadedConfig || {}), ...PILL_STYLE_DEFAULTS });
       queueSaveCustomization(PILL_STYLE_DEFAULTS, true);
+    });
+    document.getElementById('btn-panel-reset-pill-pos')?.addEventListener('click', () => {
+      queueSaveCustomization({ pill_custom_x: -1, pill_custom_y: -1 }, true);
     });
 
     document.getElementById('btn-open-app-chat')?.addEventListener('click', () => {

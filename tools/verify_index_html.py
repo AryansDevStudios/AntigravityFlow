@@ -22,8 +22,9 @@ for btn_id in [
     "cfg-asst-font-size", "cfg-asst-bg-opacity", "cfg-asst-window-opacity",
     "cfg-asst-blur", "cfg-asst-corner-radius", "cfg-asst-always-on-top", "cfg-asst-hide-capture",
     "cfg-pill-visibility", "cfg-pill-layout", "cfg-pill-scale", "cfg-pill-text-size",
-    "cfg-pill-opacity", "cfg-pill-blur", "cfg-pill-sensitivity", "btn-dash-preview-pill",
+    "cfg-pill-opacity", "cfg-pill-blur", "cfg-pill-sensitivity", "btn-dash-preview-pill", "btn-dash-reset-pill-style",
     "cfg-pill-show-transcript", "cfg-pill-auto-orient", "cfg-pill-transcript-opacity", "cfg-pill-transcript-size", "cfg-pill-transcript-width", "btn-dash-reset-pill-pos",
+    "btn-stab-windows", "card-pill-settings", "dict-mirror-pill-visibility", "dict-mirror-pill-show-transcript", "btn-jump-pill-settings", "btn-dict-preview-pill",
     "cfg-undo-paste-hotkey", "btn-record-undo-paste",
     "cfg-smart-cursor-formatting", "cfg-offline-fallback", "cfg-app-profiles-enabled",
     "cfg-paste-insertion-mode", "cfg-voice-commands", "cfg-mic-noise-floor", "btn-test-mic",
@@ -60,13 +61,14 @@ for asst_id in [
     "asst-cust-font-size", "asst-cust-bg-opacity", "asst-cust-win-opacity", "asst-cust-blur",
     "pill-cust-visibility", "pill-cust-layout", "pill-cust-scale", "pill-cust-text-size",
     "pill-cust-opacity", "pill-cust-blur", "pill-cust-sensitivity", "btn-preview-pill",
-    "pill-cust-show-transcript", "pill-cust-auto-orient", "pill-cust-transcript-opacity", "pill-cust-transcript-size",
+    "pill-cust-show-transcript", "pill-cust-auto-orient", "pill-cust-transcript-opacity", "pill-cust-transcript-size", "pill-cust-transcript-width", "btn-panel-reset-pill-pos",
     "btn-voice-finish", "btn-voice-cancel", "btn-prompt-mic", "btn-asst-scroll-latest",
     "ptab-btn-dictation", "ptab-dictation", "policy-tts-voice",
     "policy-secret-redaction", "policy-screen-res",
     "policy-tts-service", "policy-dictation-hindi-mode", "asst-powered-ag"
 ]:
     assert f'id="{asst_id}"' in asst_html, f"Missing assistant element #{asst_id}"
+assert 'no-drag flex items-center gap-1.5 min-w-0 flex-1' not in asst_html, "Found no-drag blocking middle header bar in assistant.html"
 assert 'http-equiv="Content-Security-Policy"' in asst_html, "Missing Content-Security-Policy meta tag in assistant.html"
 print("[OK] Verified assistant.html customization controls and linear equalizer markup")
 

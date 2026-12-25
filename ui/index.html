@@ -92,18 +92,6 @@
       background: #10b981;
       border-color: rgba(16, 185, 129, 0.6);
     }
-    input[type="checkbox"].accent-amber-500:checked {
-      background: #f59e0b;
-      border-color: rgba(245, 158, 11, 0.6);
-    }
-    input[type="checkbox"].accent-cyan-500:checked {
-      background: #06b6d4;
-      border-color: rgba(6, 182, 212, 0.6);
-    }
-    input[type="checkbox"].accent-purple-500:checked {
-      background: #a855f7;
-      border-color: rgba(168, 85, 247, 0.6);
-    }
     input[type="checkbox"]:checked::after {
       transform: translateX(15px);
       background: #ffffff;
@@ -359,8 +347,8 @@
 
   <!-- 1. Top Frameless Header & Titlebar -->
   <header class="h-10 w-full flex items-center justify-between px-3 bg-[#0d0e12] border-b border-[#181a22] drag-region z-50">
-    <div class="flex items-center space-x-2 no-drag select-none pl-1">
-      <img src="icon.png" class="w-4 h-4 rounded-full border border-amber-500/40" alt="AntigravityFlow">
+    <div class="flex items-center space-x-2 select-none pl-1">
+      <img src="icon.png" class="w-4 h-4 rounded-full border border-white/15" alt="AntigravityFlow">
       <span class="text-xs font-semibold text-slate-300 tracking-wide">Antigravity Flow</span>
     </div>
 
@@ -461,13 +449,13 @@
         </button>
 
         <!-- 3. Dictation, Mic, Live Indicator & Voice Output -->
-        <button id="nav-dictation" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-emerald-300 hover:bg-[#161820] border border-transparent transition cursor-pointer" title="Dictation, Microphones, Live Indicator &amp; Character Voices">
+        <button id="nav-dictation" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white hover:bg-[#161820] border border-transparent transition cursor-pointer" title="Dictation, Microphones, Hotkeys &amp; Character Voices">
           <span class="inline-flex items-center justify-center" data-icon="mic" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-medium tracking-tight leading-none">Dictation</span>
         </button>
 
         <!-- 3. AI Chat & Conversations Workspace -->
-        <button id="nav-ai-chat" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-amber-300 hover:bg-[#161820] border border-transparent transition cursor-pointer" title="AI Chat &amp; Shared Conversations">
+        <button id="nav-ai-chat" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white hover:bg-[#161820] border border-transparent transition cursor-pointer" title="AI Chat &amp; Shared Conversations">
           <span class="inline-flex items-center justify-center" data-icon="message-square" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-medium tracking-tight leading-none">AI Chat</span>
         </button>
@@ -479,7 +467,7 @@
         </button>
 
         <!-- 4. Speech Macros & Dynamic Snippets -->
-        <button id="nav-macros" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-amber-300 hover:bg-[#161820] border border-transparent transition cursor-pointer" title="Speech Macros &amp; Dynamic Snippets">
+        <button id="nav-macros" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white hover:bg-[#161820] border border-transparent transition cursor-pointer" title="Speech Macros &amp; Dynamic Snippets">
           <span class="inline-flex items-center justify-center" data-icon="zap" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-medium tracking-tight leading-none">Macros</span>
         </button>
@@ -494,7 +482,7 @@
       <!-- Bottom Action & Settings Group -->
       <div class="flex flex-col items-center space-y-2 w-full pt-2 border-t border-[#1a1c24]">
         <!-- Floating AntigravityFlow AI Assistant Launcher -->
-        <button id="btn-launch-assistant" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-purple-400 hover:text-purple-300 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 transition shadow-sm cursor-pointer" title="Open Floating AntigravityFlow AI Panel">
+        <button id="btn-launch-assistant" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-amber-400 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 transition shadow-sm cursor-pointer" title="Open Floating AntigravityFlow AI Panel">
           <span class="inline-flex items-center justify-center" data-icon="sparkles" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-semibold tracking-tight leading-none">AI Panel</span>
         </button>
@@ -522,21 +510,21 @@
             <h1 id="user-greeting" class="text-xl sm:text-2xl font-bold text-white tracking-tight">Welcome back</h1>
             <p class="text-xs text-slate-400 mt-1 flex items-center gap-1.5 flex-wrap">
               <span>Hold</span>
-              <kbd id="header-ptt-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-[#2b2e3b] font-mono text-[11px] text-amber-400 font-semibold shadow-inner">WINDOWS + ALT</kbd>
+              <kbd id="header-ptt-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-[#2b2e3b] font-mono text-[11px] text-slate-200 font-semibold shadow-inner">WINDOWS + ALT</kbd>
               <span>for Push-to-Talk, tap</span>
               <kbd id="header-toggle-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-[#2b2e3b] font-mono text-[11px] text-emerald-400 font-semibold shadow-inner">WINDOWS + ALT + H</kbd>
               <span>for hands-free</span>
               <span id="header-ai-container" class="inline-flex items-center gap-1.5 flex-wrap">
                 <span class="text-slate-500">• or press</span>
-                <kbd id="header-ai-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-purple-500/40 font-mono text-[11px] text-purple-300 font-semibold shadow-inner">WINDOWS + CTRL</kbd>
-                <span class="text-purple-300/90 font-medium">for AntigravityFlow AI</span>
+                <kbd id="header-ai-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-[#2b2e3b] font-mono text-[11px] text-amber-300 font-semibold shadow-inner">WINDOWS + CTRL</kbd>
+                <span class="text-slate-300 font-medium">for AntigravityFlow AI</span>
               </span>
             </p>
           </div>
           <div class="flex items-center gap-2 flex-wrap shrink-0">
             <!-- Quota Quick Pill -->
             <button id="quick-quota-pill" class="flex items-center space-x-2 bg-[#14151b] hover:bg-[#1a1d26] border border-[#242735] hover:border-emerald-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition group cursor-pointer" title="Click to view live Quota &amp; Account Details in Insights">
-              <span class="text-amber-400 inline-flex items-center group-hover:scale-110 transition-transform" data-icon="zap" data-icon-class="w-3 h-3"></span>
+              <span class="text-emerald-400 inline-flex items-center group-hover:scale-110 transition-transform" data-icon="zap" data-icon-class="w-3 h-3"></span>
               <span id="quick-quota-plan" class="text-emerald-400 font-semibold font-mono text-[10px] tracking-wide">ACCOUNT</span>
               <span class="text-slate-500 font-bold text-[10px]">|</span>
               <span id="quick-quota-pct" class="text-slate-200 font-mono font-semibold text-[11px]">Active</span>
@@ -544,10 +532,10 @@
             </button>
 
             <!-- AntigravityFlow AI Quick Launch Pill -->
-            <button id="btn-quick-assistant" class="flex items-center space-x-1.5 bg-purple-950/40 hover:bg-purple-900/50 border border-purple-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition group cursor-pointer" title="Launch AntigravityFlow AI Assistant">
-              <span class="text-purple-400 inline-flex items-center group-hover:scale-110 transition-transform" data-icon="sparkles" data-icon-class="w-3 h-3"></span>
-              <span class="text-purple-300 font-semibold font-mono text-[10px] tracking-wide">AI ASSISTANT</span>
-              <kbd id="quick-ai-badge" class="px-1.5 py-0.5 rounded bg-purple-900/60 border border-purple-400/40 font-mono text-[9px] text-purple-200">Win+Ctrl</kbd>
+            <button id="btn-quick-assistant" class="flex items-center space-x-1.5 bg-[#14151b] hover:bg-[#1a1d26] border border-[#242735] hover:border-amber-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition group cursor-pointer" title="Launch AntigravityFlow AI Assistant">
+              <span class="text-amber-400 inline-flex items-center group-hover:scale-110 transition-transform" data-icon="sparkles" data-icon-class="w-3 h-3"></span>
+              <span class="text-slate-200 font-semibold font-mono text-[10px] tracking-wide">AI ASSISTANT</span>
+              <kbd id="quick-ai-badge" class="px-1.5 py-0.5 rounded bg-[#1d202b] border border-[#2e3244] font-mono text-[9px] text-amber-300">Win+Ctrl</kbd>
             </button>
 
             <!-- Live Update Status Quick Pill -->
@@ -586,7 +574,7 @@
                 <span class="text-xs text-slate-400 font-medium ml-1">WPM</span>
               </div>
             </div>
-            <div class="w-10 h-10 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-400">
+            <div class="w-10 h-10 rounded-xl bg-[#181a22] border border-[#262936] flex items-center justify-center text-emerald-400">
               <span class="inline-flex items-center" data-icon="zap" data-icon-class="w-5 h-5"></span>
             </div>
           </div>
@@ -600,7 +588,7 @@
                 <span class="text-xs text-slate-400 font-medium ml-1">Days</span>
               </div>
             </div>
-            <div class="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+            <div class="w-10 h-10 rounded-xl bg-[#181a22] border border-[#262936] flex items-center justify-center text-amber-400">
               <span class="inline-flex items-center" data-icon="flame" data-icon-class="w-5 h-5"></span>
             </div>
           </div>
@@ -616,7 +604,7 @@
               <div id="dictation-lane-filters" role="tablist" aria-label="Activity lane filter" class="flex items-center space-x-1 pl-1">
                 <button type="button" role="tab" aria-selected="true" data-lane="all" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition">All</button>
                 <button type="button" role="tab" aria-selected="false" data-lane="dictation" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-slate-200 cursor-pointer transition">Dictations</button>
-                <button type="button" role="tab" aria-selected="false" data-lane="ai" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-purple-300 cursor-pointer transition inline-flex items-center gap-1"><span data-icon="sparkles" data-icon-class="w-2.5 h-2.5"></span><span>AI Queries</span></button>
+                <button type="button" role="tab" aria-selected="false" data-lane="ai" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-slate-200 cursor-pointer transition inline-flex items-center gap-1"><span data-icon="sparkles" data-icon-class="w-2.5 h-2.5"></span><span>AI Queries</span></button>
               </div>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
@@ -628,10 +616,10 @@
                   <span data-icon="x" data-icon-class="w-3 h-3"></span>
                 </button>
               </div>
-              <button id="btn-export-transcripts-csv" type="button" class="px-2.5 py-1.5 rounded-xl bg-[#15161d] hover:bg-[#1e212b] border border-[#232632] text-emerald-300 text-[11px] font-medium transition cursor-pointer inline-flex items-center gap-1" title="Export dictation history to CSV">
+              <button id="btn-export-transcripts-csv" type="button" class="px-2.5 py-1.5 rounded-xl bg-[#15161d] hover:bg-[#1e212b] border border-[#232632] text-slate-200 text-[11px] font-medium transition cursor-pointer inline-flex items-center gap-1" title="Export dictation history to CSV">
                 <span data-icon="download" data-icon-class="w-3 h-3"></span><span>CSV</span>
               </button>
-              <button id="btn-export-transcripts-md" type="button" class="px-2.5 py-1.5 rounded-xl bg-[#15161d] hover:bg-[#1e212b] border border-[#232632] text-amber-300 text-[11px] font-medium transition cursor-pointer inline-flex items-center gap-1" title="Export dictation history to Markdown">
+              <button id="btn-export-transcripts-md" type="button" class="px-2.5 py-1.5 rounded-xl bg-[#15161d] hover:bg-[#1e212b] border border-[#232632] text-slate-200 text-[11px] font-medium transition cursor-pointer inline-flex items-center gap-1" title="Export dictation history to Markdown">
                 <span data-icon="file-text" data-icon-class="w-3 h-3"></span><span>Markdown</span>
               </button>
               <button id="btn-dictations-retention" type="button" class="px-2.5 py-1.5 rounded-xl bg-[#15161d] hover:bg-[#1e212b] border border-[#232632] text-slate-300 hover:text-emerald-300 text-[11px] font-medium transition cursor-pointer inline-flex items-center gap-1" title="Configure auto-delete rules &amp; view encrypted vault storage">
@@ -750,10 +738,10 @@
             <div class="bg-[#181a22] border border-[#242733] rounded-xl p-4 space-y-3 relative min-w-0">
               <div class="flex items-center justify-between">
                 <div class="flex items-center space-x-1.5">
-                  <span class="text-cyan-400 inline-flex items-center" data-icon="timer" data-icon-class="w-3.5 h-3.5"></span>
+                  <span class="text-emerald-400 inline-flex items-center" data-icon="timer" data-icon-class="w-3.5 h-3.5"></span>
                   <span class="text-xs font-semibold text-slate-200 uppercase tracking-wider">5-Hour Cycle Remaining</span>
                 </div>
-                <span id="quota-5h-badge" class="text-[11px] font-mono font-bold text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded-full">
+                <span id="quota-5h-badge" class="text-[11px] font-mono font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
                   --% REMAINING
                 </span>
               </div>
@@ -767,14 +755,14 @@
                   </div>
                   <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5 font-mono">
                     <span class="inline-flex items-center gap-1"><span data-icon="clock" data-icon-class="w-3 h-3 text-slate-400"></span><span>Cycle resets:</span></span>
-                    <span id="quota-5h-reset" class="text-cyan-400 font-semibold font-mono">--</span>
+                    <span id="quota-5h-reset" class="text-emerald-400 font-semibold font-mono">--</span>
                   </div>
                 </div>
               </div>
 
               <!-- Visual Progress Bar -->
               <div class="w-full bg-[#101217] rounded-full h-3 overflow-hidden flex border border-[#1f222c]">
-                <div id="bar-quota-5h" class="bg-gradient-to-r from-blue-500 to-cyan-400 h-full rounded-full transition-all duration-500" style="width: 100%;"></div>
+                <div id="bar-quota-5h" class="bg-emerald-500 h-full rounded-full transition-all duration-500" style="width: 100%;"></div>
               </div>
 
               <div id="quota-5h-desc" class="text-[11px] text-slate-500 font-mono leading-tight">
@@ -791,16 +779,16 @@
             <div class="p-3.5 rounded-xl bg-[#121319] border border-[#1e202a] space-y-2 min-w-0">
               <div class="flex items-center justify-between">
                 <span class="font-semibold text-slate-200 text-xs flex items-center gap-1.5">
-                  <span class="inline-flex items-center gap-1.5"><span data-icon="brain" data-icon-class="w-3.5 h-3.5 text-purple-400"></span><span>Claude &amp; GPT Weekly</span></span>
+                  <span class="inline-flex items-center gap-1.5"><span data-icon="brain" data-icon-class="w-3.5 h-3.5 text-slate-300"></span><span>Claude &amp; GPT Weekly</span></span>
                 </span>
-                <span id="quota-3p-weekly-reset" class="text-[10px] font-mono text-purple-400 bg-purple-500/10 border border-purple-500/20 px-1.5 py-0.5 rounded">--</span>
+                <span id="quota-3p-weekly-reset" class="text-[10px] font-mono text-slate-300 bg-[#181a22] border border-[#2b2e3b] px-1.5 py-0.5 rounded">--</span>
               </div>
               <div class="flex items-baseline space-x-1 font-mono">
                 <span id="quota-3p-weekly-pct" class="text-lg font-bold text-white">--%</span>
                 <span class="text-[11px] text-slate-400">remaining</span>
               </div>
               <div class="w-full bg-[#101217] rounded-full h-2 overflow-hidden flex border border-[#1f222c]">
-                <div id="bar-quota-3p-weekly" class="bg-gradient-to-r from-purple-500 to-indigo-400 h-full rounded-full transition-all duration-500" style="width: 100%;"></div>
+                <div id="bar-quota-3p-weekly" class="bg-emerald-500/80 h-full rounded-full transition-all duration-500" style="width: 100%;"></div>
               </div>
             </div>
 
@@ -808,23 +796,23 @@
             <div class="p-3.5 rounded-xl bg-[#121319] border border-[#1e202a] space-y-2 min-w-0">
               <div class="flex items-center justify-between">
                 <span class="font-semibold text-slate-200 text-xs flex items-center gap-1.5">
-                  <span class="inline-flex items-center gap-1.5"><span data-icon="zap" data-icon-class="w-3.5 h-3.5 text-amber-400"></span><span>Claude &amp; GPT 5-Hour</span></span>
+                  <span class="inline-flex items-center gap-1.5"><span data-icon="zap" data-icon-class="w-3.5 h-3.5 text-slate-300"></span><span>Claude &amp; GPT 5-Hour</span></span>
                 </span>
-                <span id="quota-3p-5h-reset" class="text-[10px] font-mono text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 px-1.5 py-0.5 rounded">--</span>
+                <span id="quota-3p-5h-reset" class="text-[10px] font-mono text-slate-300 bg-[#181a22] border border-[#2b2e3b] px-1.5 py-0.5 rounded">--</span>
               </div>
               <div class="flex items-baseline space-x-1 font-mono">
                 <span id="quota-3p-5h-pct" class="text-lg font-bold text-white">--%</span>
                 <span class="text-[11px] text-slate-400">remaining</span>
               </div>
               <div class="w-full bg-[#101217] rounded-full h-2 overflow-hidden flex border border-[#1f222c]">
-                <div id="bar-quota-3p-5h" class="bg-gradient-to-r from-indigo-500 to-blue-400 h-full rounded-full transition-all duration-500" style="width: 100%;"></div>
+                <div id="bar-quota-3p-5h" class="bg-emerald-500/80 h-full rounded-full transition-all duration-500" style="width: 100%;"></div>
               </div>
             </div>
 
             <!-- Available Prompt & Flow Credits -->
             <div class="p-3.5 rounded-xl bg-[#121319] border border-[#1e202a] space-y-2 min-w-0 sm:col-span-2 lg:col-span-1">
               <div class="flex items-center justify-between">
-                <span class="font-semibold text-slate-200 text-xs inline-flex items-center gap-1.5"><span data-icon="gem" data-icon-class="w-3.5 h-3.5 text-cyan-400"></span><span>Account Credits</span></span>
+                <span class="font-semibold text-slate-200 text-xs inline-flex items-center gap-1.5"><span data-icon="gem" data-icon-class="w-3.5 h-3.5 text-emerald-400"></span><span>Account Credits</span></span>
                 <span id="quota-tier-info" class="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">ACTIVE</span>
               </div>
               <div class="grid grid-cols-2 gap-2 pt-0.5 font-mono">
@@ -834,7 +822,7 @@
                 </div>
                 <div>
                   <div class="text-[10px] text-slate-500 uppercase">Flow</div>
-                  <div id="quota-credits-flow" class="text-base font-bold text-cyan-400">--</div>
+                  <div id="quota-credits-flow" class="text-base font-bold text-slate-200">--</div>
                 </div>
               </div>
             </div>
@@ -1137,7 +1125,7 @@
                 <span>Policy</span>
               </button>
 
-              <button id="btn-dash-open-floating" type="button" class="px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/35 text-purple-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition" title="Continue this conversation in Floating AI Panel">
+              <button id="btn-dash-open-floating" type="button" class="px-2.5 py-1 rounded-lg bg-[#181a22] hover:bg-[#222533] border border-[#2b2e3b] text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition" title="Continue this conversation in Floating AI Panel">
                 <span data-icon="external-link" data-icon-class="w-3 h-3"></span>
                 <span>Float Panel</span>
               </button>
@@ -1153,7 +1141,7 @@
               <div class="space-y-1 max-w-md">
                 <h2 class="text-sm font-bold text-white">AntigravityFlow AI Workspace</h2>
                 <p class="text-xs text-slate-400 leading-relaxed">
-                  Chat directly inside the app with live Antigravity models, code execution, screen vision, web search, and shared history with your floating <span class="font-mono text-purple-300">Win+Ctrl</span> AI panel.
+                  Chat directly inside the app with live Antigravity models, code execution, screen vision, web search, and shared history with your floating <span class="font-mono text-slate-200">Win+Ctrl</span> AI panel.
                 </p>
               </div>
               <div class="flex flex-wrap items-center justify-center gap-2 pt-1 max-w-lg">
@@ -1300,10 +1288,10 @@
             </label>
           </div>
           <div class="flex items-center gap-2 flex-wrap text-[11px] font-mono">
-            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-emerald-500/25 text-emerald-300">"new line" → Line break</span>
-            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-emerald-500/25 text-emerald-300">"new paragraph" → Blank line</span>
-            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-emerald-500/25 text-emerald-300">"bullet point" → • Item</span>
-            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-amber-500/25 text-amber-300">"scratch that" → Remove last sentence</span>
+            <span class="px-2 py-0.5 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-300">"new line" → Line break</span>
+            <span class="px-2 py-0.5 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-300">"new paragraph" → Blank line</span>
+            <span class="px-2 py-0.5 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-300">"bullet point" → • Item</span>
+            <span class="px-2 py-0.5 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-300">"scratch that" → Remove last sentence</span>
           </div>
         </div>
 
@@ -1314,11 +1302,11 @@
             <span>Dynamic Template Variables:</span>
           </div>
           <div class="flex items-center gap-2 flex-wrap text-[11px] font-mono">
-            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-amber-500/30 text-amber-300" title="Today's date e.g. 2026-11-23">{date}</span>
-            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-amber-500/30 text-amber-300" title="Current time e.g. 14:30">{time}</span>
-            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-amber-500/30 text-amber-300" title="Current date & time">{datetime}</span>
-            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-cyan-500/30 text-cyan-300" title="Inserts current clipboard text">{clipboard}</span>
-            <span class="px-2 py-0.5 rounded-lg bg-black/40 border border-emerald-500/30 text-emerald-300" title="Places caret cursor here">{cursor}</span>
+            <span class="px-2 py-0.5 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-200" title="Today's date e.g. 2026-11-23">{date}</span>
+            <span class="px-2 py-0.5 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-200" title="Current time e.g. 14:30">{time}</span>
+            <span class="px-2 py-0.5 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-200" title="Current date & time">{datetime}</span>
+            <span class="px-2 py-0.5 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-200" title="Inserts current clipboard text">{clipboard}</span>
+            <span class="px-2 py-0.5 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-200" title="Places caret cursor here">{cursor}</span>
           </div>
         </div>
 
@@ -1350,10 +1338,10 @@
             <div class="flex items-center justify-between mb-1">
               <label class="text-[10px] text-slate-400 font-semibold uppercase">Expansion Snippet</label>
               <div class="flex items-center gap-1 text-[10px]">
-                <button type="button" class="btn-insert-var text-amber-300 hover:text-white px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 cursor-pointer" data-var="{date}">+{date}</button>
-                <button type="button" class="btn-insert-var text-amber-300 hover:text-white px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 cursor-pointer" data-var="{time}">+{time}</button>
-                <button type="button" class="btn-insert-var text-cyan-300 hover:text-white px-1.5 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/25 cursor-pointer" data-var="{clipboard}">+{clipboard}</button>
-                <button type="button" class="btn-insert-var text-emerald-300 hover:text-white px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 cursor-pointer" data-var="{cursor}">+{cursor}</button>
+                <button type="button" class="btn-insert-var text-slate-200 hover:text-white px-1.5 py-0.5 rounded bg-[#181a22] border border-[#2b2e3b] cursor-pointer" data-var="{date}">+{date}</button>
+                <button type="button" class="btn-insert-var text-slate-200 hover:text-white px-1.5 py-0.5 rounded bg-[#181a22] border border-[#2b2e3b] cursor-pointer" data-var="{time}">+{time}</button>
+                <button type="button" class="btn-insert-var text-slate-200 hover:text-white px-1.5 py-0.5 rounded bg-[#181a22] border border-[#2b2e3b] cursor-pointer" data-var="{clipboard}">+{clipboard}</button>
+                <button type="button" class="btn-insert-var text-slate-200 hover:text-white px-1.5 py-0.5 rounded bg-[#181a22] border border-[#2b2e3b] cursor-pointer" data-var="{cursor}">+{cursor}</button>
               </div>
             </div>
             <textarea id="macro-expansion-input" rows="4" placeholder="Multi-line template text to paste when triggered..." class="w-full bg-[#181a24] border border-[#272b3b] rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 font-mono leading-relaxed resize-none custom-scroll"></textarea>
@@ -1396,7 +1384,7 @@
         <div class="flex items-center justify-between pb-2 border-b border-[#1f222d]">
           <div>
             <h1 class="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              <span class="text-purple-400 inline-flex items-center" data-icon="bot" data-icon-class="w-5 h-5"></span>
+              <span class="text-emerald-400 inline-flex items-center" data-icon="bot" data-icon-class="w-5 h-5"></span>
               <span>AI Policy &amp; Intelligence Engine</span>
             </h1>
             <p class="text-xs text-slate-400 mt-1">
@@ -1416,7 +1404,7 @@
         <!-- Server Status Card -->
         <div class="bg-[#14151b] p-4 rounded-2xl border border-[#20232c] flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
-            <div class="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 shrink-0">
+            <div class="w-10 h-10 rounded-xl bg-[#181a22] border border-[#262936] flex items-center justify-center text-emerald-400 shrink-0">
               <span class="inline-flex items-center" data-icon="zap" data-icon-class="w-5 h-5"></span>
             </div>
             <div class="min-w-0">
@@ -1446,7 +1434,7 @@
               <div class="text-[11px] text-slate-400">Fast models deliver refined dictation in under a second; larger models provide deep reasoning.</div>
             </div>
             <div class="flex items-center gap-2 max-w-full">
-              <select id="cfg-ai-model" class="bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-purple-500 cursor-pointer max-w-full sm:max-w-[300px]">
+              <select id="cfg-ai-model" class="bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500 cursor-pointer max-w-full sm:max-w-[300px]">
                 <option value="" disabled selected>Loading live models from Antigravity...</option>
               </select>
               <button id="btn-refresh-flow-models" type="button" class="px-2.5 py-2 rounded-xl bg-[#191b22] hover:bg-[#232632] border border-[#2b2e3b] text-slate-300 hover:text-white text-xs transition cursor-pointer shrink-0 inline-flex items-center justify-center" title="Refresh live models from Antigravity"><span data-icon="refresh" data-icon-class="w-3.5 h-3.5"></span></button>
@@ -1457,7 +1445,7 @@
           <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3">
             <div class="min-w-0">
               <label for="ai-mirror-hindi-mode" class="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <span class="text-amber-400 inline-flex items-center" data-icon="globe" data-icon-class="w-3.5 h-3.5"></span>
+                <span class="text-slate-300 inline-flex items-center" data-icon="globe" data-icon-class="w-3.5 h-3.5"></span>
                 <span>Hindi Dictation Output Format</span>
               </label>
               <div class="text-[11px] text-slate-400 mt-0.5">Spoken Hindi is heard in Devanagari; choose Hinglish (Default), Devanagari script, or English translation.</div>
@@ -1482,7 +1470,7 @@
                   <span class="text-xs font-semibold text-white flex items-center gap-1.5">
                     <span class="text-emerald-400 inline-flex items-center" data-icon="feather" data-icon-class="w-3.5 h-3.5"></span> Authentic Flow
                   </span>
-                  <span class="text-[9px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">DEFAULT</span>
+                  <span class="text-[9px] font-mono font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">DEFAULT</span>
                 </div>
                 <p class="text-[11px] text-slate-400 leading-relaxed">
                   Golden Middle Ground. Retains natural cadence and voice; cleans slips, stutters, and verbal filler. Context-aware, smart brackets, indentation, and emojis.
@@ -1493,9 +1481,9 @@
               <button type="button" class="btn-ai-mode flex flex-col p-4 rounded-xl border text-left transition cursor-pointer relative" data-mode="generative" id="card-mode-generative">
                 <div class="flex items-center justify-between w-full mb-1.5">
                   <span class="text-xs font-semibold text-white flex items-center gap-1.5">
-                    <span class="text-amber-400 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span> Generative &amp; Coding
+                    <span class="text-slate-300 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span> Generative &amp; Coding
                   </span>
-                  <span class="text-[9px] font-medium text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-1.5 py-0.5 rounded">TASKS</span>
+                  <span class="text-[9px] font-mono text-slate-300 bg-[#181a22] border border-[#2b2e3b] px-1.5 py-0.5 rounded">TASKS</span>
                 </div>
                 <p class="text-[11px] text-slate-400 leading-relaxed">
                   Direct execution. Say "write an essay on...", "write a bash script", or "create a React component", and it generates the finished artifact with zero preamble chatter.
@@ -1506,9 +1494,9 @@
               <button type="button" class="btn-ai-mode flex flex-col p-4 rounded-xl border text-left transition cursor-pointer relative" data-mode="custom" id="card-mode-custom">
                 <div class="flex items-center justify-between w-full mb-1.5">
                   <span class="text-xs font-semibold text-white flex items-center gap-1.5">
-                    <span class="text-cyan-400 inline-flex items-center" data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span> Custom Rules
+                    <span class="text-slate-300 inline-flex items-center" data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span> Custom Rules
                   </span>
-                  <span class="text-[9px] font-medium text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded">CUSTOM</span>
+                  <span class="text-[9px] font-mono text-slate-300 bg-[#181a22] border border-[#2b2e3b] px-1.5 py-0.5 rounded">CUSTOM</span>
                 </div>
                 <p class="text-[11px] text-slate-400 leading-relaxed">
                   Personal instructions. Write your own custom system prompt or domain-specific transformation rules below.
@@ -1552,9 +1540,9 @@
           <div class="flex items-center justify-between pb-3 border-b border-[#20232c]">
             <div class="space-y-0.5">
               <div class="text-sm text-slate-200 font-semibold flex items-center gap-2">
-                <span class="text-purple-400 inline-flex items-center" data-icon="sparkles" data-icon-class="w-4 h-4"></span>
+                <span class="text-emerald-400 inline-flex items-center" data-icon="sparkles" data-icon-class="w-4 h-4"></span>
                 <span>AntigravityFlow AI Policy &amp; Model</span>
-                <span class="text-[9px] font-mono text-purple-400 bg-purple-500/10 border border-purple-500/20 px-2 py-0.5 rounded">AUTONOMOUS MULTI-STEP</span>
+                <span class="text-[9px] font-mono text-slate-300 bg-[#181a22] border border-[#2b2e3b] px-2 py-0.5 rounded">AUTONOMOUS MULTI-STEP</span>
               </div>
               <div class="text-slate-400 text-xs">
                 Configure intelligence model, reasoning budget (High/Med/Low), and system instructions for the floating AntigravityFlow AI window.
@@ -1567,7 +1555,7 @@
             <div class="space-y-1.5">
               <label class="text-xs font-semibold text-slate-300">Assistant Intelligence Model</label>
               <div class="flex items-center gap-2">
-                <select id="cfg-asst-model" class="w-full bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-purple-300 font-mono text-xs focus:outline-none focus:border-purple-500 cursor-pointer">
+                <select id="cfg-asst-model" class="w-full bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500 cursor-pointer">
                   <option value="" disabled selected>Loading live models from Antigravity...</option>
                 </select>
                 <button id="btn-refresh-asst-models" type="button" class="px-2.5 py-2 rounded-xl bg-[#191b22] hover:bg-[#232632] border border-[#2b2e3b] text-slate-300 hover:text-white text-xs transition cursor-pointer shrink-0 inline-flex items-center justify-center" title="Refresh live models from Antigravity"><span data-icon="refresh" data-icon-class="w-3.5 h-3.5"></span></button>
@@ -1575,7 +1563,7 @@
             </div>
             <div id="cfg-asst-thinking-box" class="hidden space-y-1.5">
               <label class="text-xs font-semibold text-slate-300">Reasoning / Thinking Effort</label>
-              <select id="cfg-asst-thinking-level" class="w-full bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-cyan-300 font-mono text-xs focus:outline-none focus:border-cyan-500 cursor-pointer"></select>
+              <select id="cfg-asst-thinking-level" class="w-full bg-[#191b22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-200 font-mono text-xs focus:outline-none focus:border-emerald-500 cursor-pointer"></select>
             </div>
           </div>
 
@@ -1587,7 +1575,7 @@
             </div>
             <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5">
               <!-- Preset 1: General Assistant -->
-              <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-purple-500/40 bg-purple-500/10 text-left transition cursor-pointer" data-mode="general" id="card-asst-general">
+              <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-left transition cursor-pointer" data-mode="general" id="card-asst-general">
                 <div class="flex items-center justify-between w-full mb-1">
                   <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>General</span></span>
                   <span class="text-[8px] font-bold text-emerald-400 bg-emerald-500/10 px-1 py-0.5 rounded">DEFAULT</span>
@@ -1600,8 +1588,8 @@
               <!-- Preset 2: DevOps & Coding -->
               <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-mode="developer" id="card-asst-developer">
                 <div class="flex items-center justify-between w-full mb-1">
-                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="terminal" data-icon-class="w-3.5 h-3.5"></span><span>DevOps</span></span>
-                  <span class="text-[8px] font-medium text-cyan-400 bg-cyan-500/10 px-1 py-0.5 rounded">CODE-FIRST</span>
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="terminal" data-icon-class="w-3.5 h-3.5"></span><span>DevOps</span></span>
+                  <span class="text-[8px] font-mono text-slate-400 bg-[#14151b] border border-[#2b2e3b] px-1 py-0.5 rounded">CODE</span>
                 </div>
                 <p class="text-[10px] text-slate-400 leading-snug">
                   Terminal &amp; PowerShell mastery, direct system inspection, error diagnostics, and zero filler.
@@ -1611,8 +1599,8 @@
               <!-- Preset 3: Zero-Chatter -->
               <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-mode="concise" id="card-asst-concise">
                 <div class="flex items-center justify-between w-full mb-1">
-                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-cyan-400 inline-flex items-center" data-icon="target" data-icon-class="w-3.5 h-3.5"></span><span>Direct</span></span>
-                  <span class="text-[8px] font-medium text-amber-400 bg-amber-500/10 px-1 py-0.5 rounded">PITHY</span>
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="target" data-icon-class="w-3.5 h-3.5"></span><span>Direct</span></span>
+                  <span class="text-[8px] font-mono text-slate-400 bg-[#14151b] border border-[#2b2e3b] px-1 py-0.5 rounded">CONCISE</span>
                 </div>
                 <p class="text-[10px] text-slate-400 leading-snug">
                   Minimum tokens, maximum signal. Executes tools autonomously and returns direct answers.
@@ -1622,8 +1610,8 @@
               <!-- Preset 4: Custom Rules -->
               <button type="button" class="btn-asst-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-mode="custom" id="card-asst-custom">
                 <div class="flex items-center justify-between w-full mb-1">
-                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-purple-400 inline-flex items-center" data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>Custom</span></span>
-                  <span class="text-[8px] font-medium text-purple-400 bg-purple-500/10 px-1 py-0.5 rounded">CUSTOM</span>
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>Custom</span></span>
+                  <span class="text-[8px] font-mono text-slate-400 bg-[#14151b] border border-[#2b2e3b] px-1 py-0.5 rounded">CUSTOM</span>
                 </div>
                 <p class="text-[10px] text-slate-400 leading-snug">
                   Personal rules and tailored instructions for pair-programming and system tasks.
@@ -1637,19 +1625,19 @@
             <div class="flex items-center justify-between">
               <span class="text-xs font-medium text-slate-300 flex items-center gap-1.5">
                 <span class="text-slate-400">Assistant System Instructions:</span>
-                <span id="active-asst-mode-name" class="text-purple-400 font-semibold inline-flex items-center gap-1.5"><span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>General Assistant</span></span>
+                <span id="active-asst-mode-name" class="text-emerald-400 font-semibold inline-flex items-center gap-1.5"><span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>General Assistant</span></span>
               </span>
-              <button type="button" id="btn-reset-asst-prompt" class="text-[11px] text-slate-400 hover:text-purple-400 transition underline flex items-center gap-1 cursor-pointer">
+              <button type="button" id="btn-reset-asst-prompt" class="text-[11px] text-slate-400 hover:text-emerald-400 transition underline flex items-center gap-1 cursor-pointer">
                 <span class="inline-flex items-center gap-1"><span data-icon="rotate-ccw" data-icon-class="w-3 h-3"></span><span>Reset to Mode Default</span></span>
               </button>
             </div>
-            <textarea id="cfg-asst-prompt" rows="6" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-xl p-3.5 text-slate-200 focus:outline-none focus:border-purple-500 font-mono text-xs leading-relaxed resize-none"></textarea>
+            <textarea id="cfg-asst-prompt" rows="6" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-xl p-3.5 text-slate-200 focus:outline-none focus:border-emerald-500 font-mono text-xs leading-relaxed resize-none"></textarea>
           </div>
 
           <!-- Assistant Capabilities & Context Controls (Synced with General Settings) -->
           <div class="pt-3 border-t border-[#1f222d] grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="ai-mirror-system-commands" type="checkbox" class="w-4 h-4 accent-cyan-500 rounded mt-0.5 cursor-pointer" checked>
+              <input id="ai-mirror-system-commands" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
               <div>
                 <div class="text-slate-200 font-medium">Run PowerShell / Python Commands</div>
                 <div class="text-[11px] text-slate-500 mt-0.5">Hidden console execution for diagnostics, scripts, and apps</div>
@@ -1658,10 +1646,10 @@
 
             <div class="flex flex-col justify-center gap-1.5 p-3 rounded-xl bg-[#181a22] border border-[#242733]">
               <label for="ai-mirror-exec-mode" class="text-slate-200 font-medium flex items-center justify-between gap-2">
-                <span class="inline-flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>Command Approval Policy</span></span>
-                <span id="ai-mirror-exec-badge" class="text-[9px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded">BALANCED</span>
+                <span class="inline-flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>Command Approval Policy</span></span>
+                <span id="ai-mirror-exec-badge" class="text-[9px] font-mono text-slate-300 bg-[#14151b] border border-[#2b2e3b] px-1.5 py-0.5 rounded">BALANCED</span>
               </label>
-              <select id="ai-mirror-exec-mode" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-[11px] focus:outline-none focus:border-cyan-500 cursor-pointer">
+              <select id="ai-mirror-exec-mode" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-[11px] focus:outline-none focus:border-emerald-500 cursor-pointer">
                 <option value="unrestricted">Full Automation — Unrestricted Control</option>
                 <option value="review_dangerous">Smart Review — Ask on Dangerous Commands</option>
                 <option value="always_ask">Manual Approval — Review Every Command</option>
@@ -1669,7 +1657,7 @@
             </div>
 
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="ai-mirror-screen-vision" type="checkbox" class="w-4 h-4 accent-purple-500 rounded mt-0.5 cursor-pointer" checked>
+              <input id="ai-mirror-screen-vision" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
               <div>
                 <div class="text-slate-200 font-medium">Screen Vision Analysis</div>
                 <div class="text-[11px] text-slate-500 mt-0.5">Capture display screenshots for multimodal debugging and Q&amp;A</div>
@@ -1679,14 +1667,14 @@
             <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
               <div class="flex items-center justify-between gap-2">
                 <label for="ai-mirror-screen-res" class="text-slate-200 font-medium">Screenshot Resolution</label>
-                <span class="text-[9px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded">720p DEFAULT</span>
+                <span class="text-[9px] font-mono text-slate-300 bg-[#14151b] border border-[#2b2e3b] px-1.5 py-0.5 rounded">720p DEFAULT</span>
               </div>
-              <select id="ai-mirror-screen-res" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-[11px] focus:outline-none focus:border-amber-500 cursor-pointer"></select>
+              <select id="ai-mirror-screen-res" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-[11px] focus:outline-none focus:border-emerald-500 cursor-pointer"></select>
               <div class="text-[11px] text-slate-500">Adapts options to your monitor; lower saves AI tokens &amp; speed.</div>
             </div>
 
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="ai-mirror-cascade" type="checkbox" class="w-4 h-4 accent-purple-500 rounded mt-0.5 cursor-pointer" checked>
+              <input id="ai-mirror-cascade" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
               <div>
                 <div class="text-slate-200 font-medium">IDE Cascade Context Biasing</div>
                 <div class="text-[11px] text-slate-500 mt-0.5">Feed active Antigravity IDE files and cascade context to dictation</div>
@@ -1694,7 +1682,7 @@
             </label>
 
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="ai-mirror-secret-redaction" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <input id="ai-mirror-secret-redaction" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
               <div>
                 <div class="text-slate-200 font-medium">Pre-Flight Secret &amp; Token Redaction</div>
                 <div class="text-[11px] text-slate-500 mt-0.5">Masks Bearer tokens, JWTs &amp; API keys before AI sees screen context or tool output</div>
@@ -1801,10 +1789,10 @@
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between text-xs">
                   <label for="cfg-ctx-history-limit" class="text-slate-300 font-medium">Session History Memory Depth</label>
-                  <span id="badge-ctx-history-limit" class="text-[10px] font-mono font-semibold text-cyan-400 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded">Last 5 dictations</span>
+                  <span id="badge-ctx-history-limit" class="text-[10px] font-mono font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">Last 5 dictations</span>
                 </div>
                 <input id="cfg-ctx-history-limit" type="range" min="1" max="10" step="1" value="5" 
-                  class="w-full accent-cyan-500 bg-[#181a22] rounded-lg h-1.5 cursor-pointer">
+                  class="w-full accent-emerald-500 bg-[#181a22] rounded-lg h-1.5 cursor-pointer">
                 <div class="flex justify-between text-[10px] text-slate-500 font-mono">
                   <span>1 dictation</span>
                   <span>5 dictations</span>
@@ -1848,18 +1836,18 @@
           </div>
 
           <!-- Hybrid Voice Output & Speech Engine (TTS) Sub-Panel -->
-          <div class="p-4 rounded-xl border border-amber-500/20 bg-amber-950/10 space-y-3.5">
+          <div class="p-4 rounded-xl border border-[#242733] bg-[#181a22] space-y-3.5">
             <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center justify-between flex-wrap gap-2">
               <span class="flex items-center gap-2"><span class="text-amber-400 inline-flex items-center" data-icon="volume-2" data-icon-class="w-4 h-4"></span> Voice Output &amp; Speech Engine</span>
-              <span id="badge-tts-engine" class="text-[9px] font-mono text-amber-300 bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 rounded">NEURAL + LOCAL FALLBACK</span>
+              <span id="badge-tts-engine" class="text-[9px] font-mono text-slate-300 bg-[#14151b] border border-[#2b2e3b] px-2 py-0.5 rounded">NEURAL + LOCAL FALLBACK</span>
             </div>
 
-            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div class="p-3 rounded-xl bg-[#14151b] border border-[#242733] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div class="min-w-0">
                 <label for="cfg-tts-service" class="text-slate-200 font-semibold text-xs block">Speech Processing Engine</label>
                 <div class="text-[11px] text-slate-400 mt-0.5">Choose Microsoft Edge Neural online or instant Windows Native On-Device character voices.</div>
               </div>
-              <select id="cfg-tts-service" class="bg-[#111319] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer shrink-0">
+              <select id="cfg-tts-service" class="bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer shrink-0">
                 <option value="edge-tts">Microsoft Edge Neural (Default — Auto Fallback)</option>
                 <option value="windows-native">Windows Native On-Device (~30ms Instant Local)</option>
               </select>
@@ -1869,11 +1857,11 @@
               <div class="space-y-1.5">
                 <label class="block text-slate-300 font-semibold text-xs">Character Voice (Plays Preview on Select)</label>
                 <div class="flex items-center gap-2">
-                  <select id="cfg-tts-voice" class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer">
+                  <select id="cfg-tts-voice" class="flex-1 min-w-0 bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
                     <option value="en-IN-NeerjaNeural">Neerja (English - India, Natural Female)</option>
                   </select>
-                  <button id="btn-play-voice-demo-settings" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-amber-300 text-xs font-semibold rounded-xl border border-amber-500/30 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm">
-                    <span class="inline-flex items-center gap-1.5"><span data-icon="play" data-icon-class="w-3.5 h-3.5"></span><span>Play Demo</span></span>
+                  <button id="btn-play-voice-demo-settings" type="button" class="px-3.5 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 text-xs font-semibold rounded-xl border border-[#2b2e3b] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-sm">
+                    <span class="inline-flex items-center gap-1.5"><span data-icon="play" data-icon-class="w-3.5 h-3.5 text-emerald-400"></span><span>Play Demo</span></span>
                   </button>
                 </div>
                 <div id="tts-demo-status" class="hidden text-[11px] text-rose-400 mt-1"></div>
@@ -1882,11 +1870,11 @@
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between text-xs">
                   <label for="cfg-tts-rate" class="text-slate-300 font-semibold">Speech Rate</label>
-                  <span id="badge-tts-rate" class="text-[10px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">+0%</span>
+                  <span id="badge-tts-rate" class="text-[10px] font-mono text-slate-200 bg-[#14151b] border border-[#2b2e3b] px-2 py-0.5 rounded">+0%</span>
                 </div>
                 <div class="flex items-center gap-2">
-                  <input id="cfg-tts-rate-slider" type="range" min="-50" max="150" step="5" value="0" class="flex-1 accent-amber-500 bg-[#181a22] rounded-lg h-1.5 cursor-pointer">
-                  <input id="cfg-tts-rate" type="text" class="w-20 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-2.5 py-1.5 text-white font-mono text-xs text-center focus:outline-none focus:border-amber-500" value="+0%" placeholder="+0%">
+                  <input id="cfg-tts-rate-slider" type="range" min="-50" max="150" step="5" value="0" class="flex-1 accent-emerald-500 bg-[#14151b] rounded-lg h-1.5 cursor-pointer">
+                  <input id="cfg-tts-rate" type="text" class="w-20 bg-[#14151b] border border-[#2b2e3b] rounded-xl px-2.5 py-1.5 text-white font-mono text-xs text-center focus:outline-none focus:border-emerald-500" value="+0%" placeholder="+0%">
                 </div>
                 <div class="flex justify-between text-[10px] text-slate-500 font-mono">
                   <span>-50% (Slow)</span>
@@ -1896,17 +1884,17 @@
               </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1 border-t border-[#1f222d]">
-              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-                <input id="cfg-tts-enabled" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-2 border-t border-[#242733]">
+              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#14151b] border border-[#242733] cursor-pointer">
+                <input id="cfg-tts-enabled" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
                 <div>
                   <div class="text-slate-200 font-medium">Enable Real-Time Voice Speech Output</div>
                   <div class="text-[11px] text-slate-500 mt-0.5">Synthesizes AI responses via Edge Neural or Windows Native On-Device</div>
                 </div>
               </label>
 
-              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-                <input id="cfg-tts-auto-speak-voice" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
+              <label class="flex items-start gap-3 p-3 rounded-xl bg-[#14151b] border border-[#242733] cursor-pointer">
+                <input id="cfg-tts-auto-speak-voice" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
                 <div>
                   <div class="text-slate-200 font-medium">Auto-Speak on Voice Dictation</div>
                   <div class="text-[11px] text-slate-500 mt-0.5">Spoken queries are answered aloud; typed queries remain silent unless requested</div>
@@ -1916,12 +1904,12 @@
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <div class="md:col-span-2 p-3.5 rounded-xl bg-[#181a22] border border-emerald-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="md:col-span-2 p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="min-w-0">
                 <label for="cfg-dictation-hindi-mode" class="text-slate-200 font-semibold flex items-center gap-1.5 flex-wrap">
                   <span class="text-emerald-400 inline-flex items-center" data-icon="globe" data-icon-class="w-3.5 h-3.5"></span>
                   <span>Hindi Speech Output Script &amp; Translation</span>
-                  <span class="text-[9px] font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded">HINGLISH DEFAULT</span>
+                  <span class="text-[9px] font-mono text-slate-300 bg-[#14151b] border border-[#2b2e3b] px-2 py-0.5 rounded">HINGLISH DEFAULT</span>
                 </label>
                 <div class="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
                   When speaking Hindi, Antigravity listens in Devanagari. Choose whether to write casual <strong class="text-slate-200">Hinglish</strong>, keep <strong class="text-slate-200">Devanagari</strong>, or <strong class="text-slate-200">translate to English</strong>.
@@ -2006,7 +1994,7 @@
 
             <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
               <label for="cfg-paste-insertion-mode" class="text-slate-200 font-medium flex items-center gap-1.5">
-                <span class="text-cyan-400 inline-flex items-center" data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span> Text Insertion Engine
+                <span class="text-slate-300 inline-flex items-center" data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span> Text Insertion Engine
               </label>
               <select id="cfg-paste-insertion-mode" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
                 <option value="auto">Auto (Zero-Clipboard Unicode / Snapshotted Paste)</option>
@@ -2094,138 +2082,50 @@
           </div>
         </div>
 
-        <!-- B. FLOATING FLOW INDICATOR & LIVE TRANSCRIPTION OVERLAY CARD -->
-        <div class="bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
-          <div class="p-4 rounded-xl border border-[#242733] bg-[#181a22] space-y-3 text-xs">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="text-xs font-semibold text-white flex items-center gap-1.5">
-                <span class="text-emerald-400 inline-flex items-center" data-icon="layers" data-icon-class="w-3.5 h-3.5"></span>
-                <span>Floating Flow Indicator &amp; Live Transcription</span>
+        <!-- B. PILL BAR QUICK CONTROLS & LINK TO FULL STUDIO IN SETTINGS -->
+        <div id="dict-pill-summary-card" class="bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
+                <span class="text-emerald-400 inline-flex items-center" data-icon="layers" data-icon-class="w-4 h-4"></span>
+                <span>Floating Pill Bar &amp; Live Caption</span>
               </div>
-              <div class="flex items-center gap-2">
-                <button id="btn-dash-reset-pill-pos" type="button" class="px-2.5 py-1 rounded-lg bg-[#14151b] hover:bg-[#1e212b] text-slate-300 border border-[#2b2e3b] text-[11px] font-medium cursor-pointer inline-flex items-center gap-1 transition" title="Snap indicator back to selected edge">
-                  <span data-icon="rotate-ccw" data-icon-class="w-3 h-3"></span>
-                  <span>Reset Position</span>
-                </button>
-                <button id="btn-dash-preview-pill" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 transition">
-                  <span data-icon="eye" data-icon-class="w-3 h-3"></span>
-                  <span>Preview Indicator</span>
-                </button>
-              </div>
+              <p class="text-[11px] text-slate-400 mt-0.5">Quick controls for the draggable pill bar. Full appearance, scale, blur, sensitivity &amp; caption sliders live in Settings.</p>
             </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
-                <label for="cfg-pill-visibility" class="block text-slate-300 font-medium">Visibility</label>
-                <select id="cfg-pill-visibility" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
-                  <option value="active_only">While Dictating</option>
-                  <option value="always">Always Docked</option>
-                  <option value="hidden">Hidden</option>
-                </select>
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
-                <label for="cfg-pill-layout" class="block text-slate-300 font-medium">Layout</label>
-                <select id="cfg-pill-layout" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
-                  <option value="vertical">Vertical Bar</option>
-                  <option value="horizontal">Horizontal Pill</option>
-                </select>
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
-                <label for="cfg-pill-position" class="block text-slate-300 font-medium">Dock Position</label>
-                <select id="cfg-pill-position" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
-                  <option value="right">Right Edge</option>
-                  <option value="left">Left Edge</option>
-                  <option value="top">Top Center</option>
-                  <option value="bottom">Bottom Center</option>
-                </select>
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1">
-                <label for="cfg-pill-accent" class="block text-slate-300 font-medium">Bar Accent</label>
-                <select id="cfg-pill-accent" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
-                  <option value="gold">Studio Gold</option>
-                  <option value="amber">Warm Amber</option>
-                  <option value="cyan">Electric Cyan</option>
-                  <option value="emerald">Emerald</option>
-                  <option value="violet">Violet</option>
-                  <option value="rose">Crimson Rose</option>
-                </select>
-              </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button id="btn-dict-preview-pill" type="button" class="px-3 py-1.5 rounded-xl bg-[#181a22] hover:bg-[#222533] border border-[#2b2e3b] text-slate-200 text-xs font-medium cursor-pointer inline-flex items-center gap-1.5 transition">
+                <span data-icon="eye" data-icon-class="w-3.5 h-3.5 text-emerald-400"></span>
+                <span>Preview Pill Bar</span>
+              </button>
+              <button id="btn-jump-pill-settings" type="button" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 transition shadow-sm">
+                <span data-icon="sliders" data-icon-class="w-3.5 h-3.5"></span>
+                <span>Customize Pill Bar →</span>
+              </button>
             </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Indicator Scale</span><span id="badge-pill-scale" class="font-mono text-amber-400">1.00x</span></div>
-                <input id="cfg-pill-scale" type="range" min="0.7" max="1.75" step="0.05" value="1.0" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Label Text Size</span><span id="badge-pill-text-size" class="font-mono text-amber-400">11px</span></div>
-                <input id="cfg-pill-text-size" type="range" min="9" max="18" step="1" value="11" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Opacity</span><span id="badge-pill-opacity" class="font-mono text-amber-400">95%</span></div>
-                <input id="cfg-pill-opacity" type="range" min="35" max="100" step="1" value="95" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Glass Blur &amp; Glow</span><span id="badge-pill-blur" class="font-mono text-amber-400">35%</span></div>
-                <input id="cfg-pill-blur" type="range" min="0" max="100" step="1" value="35" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Bar Sensitivity</span><span id="badge-pill-sensitivity" class="font-mono text-amber-400">1.2x</span></div>
-                <input id="cfg-pill-sensitivity" type="range" min="0.5" max="2.5" step="0.1" value="1.2" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="flex flex-col justify-center gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733]">
-                <label class="flex items-center justify-between gap-2 cursor-pointer">
-                  <span class="text-slate-200 font-medium">Show Status Label</span>
-                  <input id="cfg-pill-show-text" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer">
-                </label>
-                <label class="flex items-center justify-between gap-2 cursor-pointer">
-                  <span class="text-slate-200 font-medium">Hide from Screen Share</span>
-                  <input id="cfg-pill-hide-capture" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer">
-                </label>
-              </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] flex items-center justify-between gap-3">
+              <label for="dict-mirror-pill-visibility" class="text-slate-200 font-medium">Pill Bar Visibility</label>
+              <select id="dict-mirror-pill-visibility" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1 text-white text-xs cursor-pointer">
+                <option value="active_only">While Dictating</option>
+                <option value="always">Always Docked</option>
+                <option value="hidden">Hidden</option>
+              </select>
             </div>
-
-            <!-- Live Side Transcription & Draggable Auto-Orient Controls -->
-            <div class="pt-3 border-t border-[#242733] space-y-2.5">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-[11px] font-semibold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <span data-icon="type" data-icon-class="w-3.5 h-3.5"></span>
-                  <span>Faint Real-Time Transcription Overlay &amp; Drag Behavior</span>
-                </span>
-                <span class="text-[10px] text-slate-400">Drag the bar anywhere: left/right switches Vertical, top/bottom switches Horizontal</span>
+            <label class="p-3 rounded-xl bg-[#181a22] border border-[#242733] flex items-center justify-between gap-3 cursor-pointer">
+              <div>
+                <div class="text-slate-200 font-medium">Faint Live Transcription Beside Bar</div>
+                <div class="text-[10.5px] text-slate-500">Real-time words beside the floating indicator</div>
               </div>
-              <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-                <div class="flex flex-col justify-center gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733]">
-                  <label class="flex items-center justify-between gap-2 cursor-pointer">
-                    <span class="text-slate-200 font-medium">Live Transcription Beside Bar</span>
-                    <input id="cfg-pill-show-transcript" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
-                  </label>
-                  <label class="flex items-center justify-between gap-2 cursor-pointer">
-                    <span class="text-slate-200 font-medium">Auto-Orient on Drag</span>
-                    <input id="cfg-pill-auto-orient" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
-                  </label>
-                </div>
-                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Opacity (Faint)</span><span id="badge-pill-transcript-opacity" class="font-mono text-amber-400">58%</span></div>
-                  <input id="cfg-pill-transcript-opacity" type="range" min="20" max="95" step="1" value="58" class="w-full accent-amber-500 cursor-pointer">
-                </div>
-                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Font Size</span><span id="badge-pill-transcript-size" class="font-mono text-amber-400">12px</span></div>
-                  <input id="cfg-pill-transcript-size" type="range" min="9" max="20" step="1" value="12" class="w-full accent-amber-500 cursor-pointer">
-                </div>
-                <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                  <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Transcript Max Width</span><span id="badge-pill-transcript-width" class="font-mono text-amber-400">320px</span></div>
-                  <input id="cfg-pill-transcript-width" type="range" min="180" max="520" step="10" value="320" class="w-full accent-amber-500 cursor-pointer">
-                </div>
-              </div>
-            </div>
+              <input id="dict-mirror-pill-show-transcript" type="checkbox" class="w-4 h-4 cursor-pointer shrink-0" checked>
+            </label>
           </div>
         </div>
 
         <!-- C. HOTKEYS & PROFILE CARD -->
         <div class="bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
           <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-            <span class="text-amber-400 inline-flex items-center" data-icon="keyboard" data-icon-class="w-4 h-4"></span> Profile, Shortcuts &amp; Trigger Modes
+            <span class="text-slate-300 inline-flex items-center" data-icon="keyboard" data-icon-class="w-4 h-4"></span> Profile, Shortcuts &amp; Trigger Modes
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2247,8 +2147,8 @@
           <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
             <div class="flex items-center justify-between text-xs">
               <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span class="inline-flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Dictation Push-to-Talk Shortcut</span></span>
-                <span class="text-[10px] text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded-full border border-amber-400/20 font-medium">Hold to speak, release to paste</span>
+                <span class="inline-flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Dictation Push-to-Talk Shortcut</span></span>
+                <span class="text-[10px] text-slate-400 bg-[#181a22] px-2 py-0.5 rounded-full border border-[#2b2e3b] font-medium">Hold to speak, release to paste</span>
               </label>
             </div>
             <div class="flex items-center gap-2">
@@ -2259,7 +2159,7 @@
             </div>
             <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
               <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
-              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'windows+alt')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-amber-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Alt (Default)</button>
+              <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'windows+alt')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-emerald-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Alt (Default)</button>
               <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'ctrl+space')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Space</button>
               <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'alt+space')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+Space</button>
               <button type="button" onclick="setPresetHotkey('cfg-ptt-hotkey', 'caps lock')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Caps Lock</button>
@@ -2270,8 +2170,8 @@
           <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
             <div class="flex items-center justify-between text-xs">
               <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span class="inline-flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span><span>Dictation Hands-Free Toggle Shortcut</span></span>
-                <span class="text-[10px] text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full border border-emerald-400/20 font-medium">Tap to start, tap to stop</span>
+                <span class="inline-flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span><span>Dictation Hands-Free Toggle Shortcut</span></span>
+                <span class="text-[10px] text-slate-400 bg-[#181a22] px-2 py-0.5 rounded-full border border-[#2b2e3b] font-medium">Tap to start, tap to stop</span>
               </label>
             </div>
             <div class="flex items-center gap-2">
@@ -2293,8 +2193,8 @@
           <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
             <div class="flex items-center justify-between text-xs">
               <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span class="inline-flex items-center gap-1.5"><span class="text-cyan-400 inline-flex items-center" data-icon="copy" data-icon-class="w-3.5 h-3.5"></span><span>Quick-Paste Last Dictation Shortcut</span></span>
-                <span class="text-[10px] text-cyan-400 bg-cyan-400/10 px-2 py-0.5 rounded-full border border-cyan-400/20 font-medium">Missed text box? Press to paste</span>
+                <span class="inline-flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="copy" data-icon-class="w-3.5 h-3.5"></span><span>Quick-Paste Last Dictation Shortcut</span></span>
+                <span class="text-[10px] text-slate-400 bg-[#181a22] px-2 py-0.5 rounded-full border border-[#2b2e3b] font-medium">Missed text box? Press to paste</span>
               </label>
             </div>
             <div class="flex items-center gap-2">
@@ -2305,7 +2205,7 @@
             </div>
             <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
               <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
-              <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'alt+v')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-amber-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+V (Default)</button>
+              <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'alt+v')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-emerald-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+V (Default)</button>
               <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'ctrl+alt+v')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Alt+V</button>
               <button type="button" onclick="setPresetHotkey('cfg-paste-last-hotkey', 'f9')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F9</button>
             </div>
@@ -2314,19 +2214,19 @@
           <div class="space-y-1.5 pt-3 border-t border-[#1f222d]">
             <div class="flex items-center justify-between text-xs">
               <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span class="inline-flex items-center gap-1.5"><span class="text-rose-400 inline-flex items-center" data-icon="rotate-ccw" data-icon-class="w-3.5 h-3.5"></span><span>Undo Last Pasted Dictation Shortcut</span></span>
-                <span class="text-[10px] text-rose-300 bg-rose-500/10 px-2 py-0.5 rounded-full border border-rose-500/20 font-medium">Instant rollback (Ctrl+Z)</span>
+                <span class="inline-flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="rotate-ccw" data-icon-class="w-3.5 h-3.5"></span><span>Undo Last Pasted Dictation Shortcut</span></span>
+                <span class="text-[10px] text-slate-400 bg-[#181a22] px-2 py-0.5 rounded-full border border-[#2b2e3b] font-medium">Instant rollback (Ctrl+Z)</span>
               </label>
             </div>
             <div class="flex items-center gap-2">
-              <input id="cfg-undo-paste-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-rose-500" value="alt+z">
+              <input id="cfg-undo-paste-hotkey" type="text" readonly class="flex-1 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="alt+z">
               <button id="btn-record-undo-paste" type="button" class="px-3.5 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
                 <span class="inline-flex items-center gap-1.5"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record Key</span></span>
               </button>
             </div>
             <div class="flex items-center gap-1.5 pt-0.5 flex-wrap">
               <span class="text-[10px] text-slate-500 font-medium">Quick Pick:</span>
-              <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'alt+z')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-rose-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+Z (Default)</button>
+              <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'alt+z')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-emerald-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Alt+Z (Default)</button>
               <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'ctrl+alt+z')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Ctrl+Alt+Z</button>
               <button type="button" onclick="setPresetHotkey('cfg-undo-paste-hotkey', 'f11')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F11</button>
             </div>
@@ -2335,21 +2235,21 @@
           <div class="space-y-3 pt-3 border-t border-[#1f222d]">
             <div class="flex items-center justify-between text-xs gap-2">
               <label class="text-slate-300 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span class="text-purple-400 inline-flex items-center gap-1.5"><span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>AI Assistant Panel Shortcuts</span></span>
-                <span class="text-[10px] text-purple-300 bg-purple-500/10 px-2 py-0.5 rounded-full border border-purple-500/20 font-medium">Hold to speak or tap to focus panel</span>
+                <span class="text-slate-200 inline-flex items-center gap-1.5"><span data-icon="sparkles" data-icon-class="w-3.5 h-3.5 text-amber-400"></span><span>AI Assistant Panel Shortcuts</span></span>
+                <span class="text-[10px] text-slate-400 bg-[#181a22] px-2 py-0.5 rounded-full border border-[#2b2e3b] font-medium">Hold to speak or tap to focus panel</span>
               </label>
-              <input id="cfg-ai-hotkey-enabled" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer">
+              <input id="cfg-ai-hotkey-enabled" type="checkbox" class="w-4 h-4 rounded cursor-pointer">
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div class="space-y-1.5">
                 <label class="block text-[11px] text-slate-400 font-medium">AI Push-to-Talk &amp; Quick Focus</label>
                 <div class="flex items-center gap-2">
-                  <input id="cfg-ai-hotkey" type="text" readonly class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-purple-300 font-mono font-semibold text-xs focus:outline-none focus:border-purple-500" value="windows+ctrl">
+                  <input id="cfg-ai-hotkey" type="text" readonly class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-100 font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="windows+ctrl">
                   <button id="btn-record-ai-hotkey" type="button" class="px-3 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record</span></button>
                 </div>
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <button type="button" onclick="setPresetHotkey('cfg-ai-hotkey', 'windows+ctrl')" class="px-2 py-0.5 bg-[#1f1d2b] hover:bg-[#2b263e] text-purple-300 border border-purple-500/30 rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl (Default)</button>
+                  <button type="button" onclick="setPresetHotkey('cfg-ai-hotkey', 'windows+ctrl')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-emerald-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl (Default)</button>
                   <button type="button" onclick="setPresetHotkey('cfg-ai-hotkey', 'windows+ctrl+a')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl+A</button>
                   <button type="button" onclick="setPresetHotkey('cfg-ai-hotkey', 'f10')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">F10</button>
                 </div>
@@ -2358,11 +2258,11 @@
               <div class="space-y-1.5">
                 <label class="block text-[11px] text-slate-400 font-medium">AI Hands-Free Toggle Shortcut</label>
                 <div class="flex items-center gap-2">
-                  <input id="cfg-ai-toggle-hotkey" type="text" readonly class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-purple-300 font-mono font-semibold text-xs focus:outline-none focus:border-purple-500" value="windows+ctrl+h">
+                  <input id="cfg-ai-toggle-hotkey" type="text" readonly class="flex-1 min-w-0 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-100 font-mono font-semibold text-xs focus:outline-none focus:border-emerald-500" value="windows+ctrl+h">
                   <button id="btn-record-ai-toggle" type="button" class="px-3 py-2 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-xs font-semibold rounded-xl border border-[#323646] transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"><span data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span><span>Record</span></button>
                 </div>
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <button type="button" onclick="setPresetHotkey('cfg-ai-toggle-hotkey', 'windows+ctrl+h')" class="px-2 py-0.5 bg-[#1f1d2b] hover:bg-[#2b263e] text-purple-300 border border-purple-500/30 rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl+H (Default)</button>
+                  <button type="button" onclick="setPresetHotkey('cfg-ai-toggle-hotkey', 'windows+ctrl+h')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-emerald-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Ctrl+H (Default)</button>
                   <button type="button" onclick="setPresetHotkey('cfg-ai-toggle-hotkey', 'windows+shift+a')" class="px-2 py-0.5 bg-[#1a1d26] hover:bg-[#252936] text-slate-300 border border-[#2f3445] rounded-md font-mono text-[10px] transition cursor-pointer">Win+Shift+A</button>
                 </div>
               </div>
@@ -2370,7 +2270,7 @@
 
             <div>
               <label for="cfg-ai-hotkey-mode" class="block text-[11px] text-slate-400 font-medium mb-1">AI Panel Shortcut Trigger Mode</label>
-              <select id="cfg-ai-hotkey-mode" class="w-full md:w-1/2 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-200 text-xs font-medium focus:outline-none focus:border-purple-500 cursor-pointer" title="AI Assistant Trigger Mode">
+              <select id="cfg-ai-hotkey-mode" class="w-full md:w-1/2 bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-200 text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer" title="AI Assistant Trigger Mode">
                 <option value="both">Both (Hold Voice / Quick-Tap Focus &amp; Toggle)</option>
                 <option value="hold">Hold Only (Push-to-Talk)</option>
                 <option value="toggle">Tap Only (Hands-Free Toggle)</option>
@@ -2389,19 +2289,19 @@
         <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1f222d]">
           <div>
             <h1 class="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
-              <span class="text-amber-400 inline-flex items-center" data-icon="settings" data-icon-class="w-5 h-5"></span>
+              <span class="text-emerald-400 inline-flex items-center" data-icon="settings" data-icon-class="w-5 h-5"></span>
               <span>Settings &amp; Preferences</span>
             </h1>
             <p class="text-xs text-slate-400 mt-1">
-              Cleanly organized controls for shortcuts, audio &amp; voice output, AI permissions, software updates, and backups.
+              Cleanly organized controls for the floating Pill Bar &amp; AI window, permissions, privacy vault, retention, updates, and backups.
             </p>
           </div>
           <div class="flex items-center gap-2.5 flex-wrap">
             <span id="general-status-msg" class="text-xs text-emerald-400 font-medium hidden">
               <span class="inline-flex items-center gap-1"><span data-icon="check" data-icon-class="w-3.5 h-3.5"></span><span>Settings saved</span></span>
             </span>
-            <button id="btn-open-onboarding" type="button" class="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold text-xs transition inline-flex items-center gap-1.5 cursor-pointer" title="Launch 8-step guided setup workflow">
-              <span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span>
+            <button id="btn-open-onboarding" type="button" class="px-3.5 py-2 rounded-xl bg-[#181a22] hover:bg-[#222533] border border-[#2b2e3b] text-slate-200 font-semibold text-xs transition inline-flex items-center gap-1.5 cursor-pointer" title="Launch 8-step guided setup workflow">
+              <span data-icon="rocket" data-icon-class="w-3.5 h-3.5 text-amber-400"></span>
               <span>Quick Setup Wizard</span>
             </button>
             <button id="btn-save-settings" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs px-5 py-2 rounded-xl transition shadow-lg shadow-emerald-600/20 cursor-pointer">
@@ -2413,36 +2313,239 @@
         <!-- Settings Section Filter Tabs -->
         <div id="settings-subtabs" role="tablist" aria-label="Settings sections" class="flex items-center gap-1.5 flex-wrap pb-1">
           <button type="button" role="tab" aria-selected="true" data-stab="all" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1.5">All Sections</button>
+          <button type="button" role="tab" aria-selected="false" id="btn-stab-windows" data-stab="windows" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="layers" data-icon-class="w-3.5 h-3.5"></span><span>Pill Bar &amp; Windows</span></button>
           <button type="button" role="tab" aria-selected="false" data-stab="ai" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>AI &amp; Permissions</span></button>
           <button type="button" role="tab" aria-selected="false" data-stab="privacy" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="lock" data-icon-class="w-3.5 h-3.5"></span><span>Privacy &amp; Vault</span></button>
           <button type="button" role="tab" aria-selected="false" id="btn-stab-history" data-stab="history" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="clock" data-icon-class="w-3.5 h-3.5"></span><span>History &amp; Storage</span></button>
           <button type="button" role="tab" aria-selected="false" data-stab="updates" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Software Updates</span></button>
           <button type="button" role="tab" aria-selected="false" data-stab="system" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>System &amp; Backup</span></button>
-          <button type="button" id="btn-jump-dictation-tab" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 cursor-pointer transition inline-flex items-center gap-1.5 ml-auto"><span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Dictation &amp; Voice →</span></button>
+          <button type="button" id="btn-jump-dictation-tab" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-300 border border-[#2b2e3b] hover:text-white hover:bg-[#1b1e28] cursor-pointer transition inline-flex items-center gap-1.5 ml-auto"><span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Mic, Hotkeys &amp; Voices →</span></button>
+        </div>
+
+        <!-- 1. FLOATING PILL BAR & LIVE CAPTION CUSTOMIZATION CARD -->
+        <div data-settings-section="windows" id="card-pill-settings" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#1f222d]">
+            <div>
+              <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
+                <span class="text-emerald-400 inline-flex items-center" data-icon="layers" data-icon-class="w-4 h-4"></span>
+                <span>Floating Pill Bar &amp; Live Caption Overlay</span>
+              </div>
+              <p class="text-[11px] text-slate-400 mt-0.5">Full customization for the voice equalizer pill bar, size, opacity, blur, reactivity, and faint live transcription.</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button id="btn-dash-reset-pill-pos" type="button" class="px-2.5 py-1.5 rounded-xl bg-[#181a22] hover:bg-[#222533] text-slate-200 border border-[#2b2e3b] text-[11px] font-medium cursor-pointer inline-flex items-center gap-1 transition" title="Snap indicator back to selected edge">
+                <span data-icon="rotate-ccw" data-icon-class="w-3 h-3"></span>
+                <span>Snap to Edge</span>
+              </button>
+              <button id="btn-dash-reset-pill-style" type="button" class="px-2.5 py-1.5 rounded-xl bg-[#181a22] hover:bg-[#222533] text-slate-300 border border-[#2b2e3b] text-[11px] font-medium cursor-pointer inline-flex items-center gap-1 transition" title="Restore Pill Bar defaults">
+                <span>Reset Defaults</span>
+              </button>
+              <button id="btn-dash-preview-pill" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 transition shadow-sm">
+                <span data-icon="eye" data-icon-class="w-3 h-3"></span>
+                <span>Preview Pill Bar</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Group 1: Visibility, Shape & Position -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <label for="cfg-pill-visibility" class="block text-slate-300 font-medium">Visibility Mode</label>
+              <select id="cfg-pill-visibility" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-white text-xs cursor-pointer">
+                <option value="active_only">While Dictating</option>
+                <option value="always">Always Docked</option>
+                <option value="hidden">Hidden</option>
+              </select>
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <label for="cfg-pill-layout" class="block text-slate-300 font-medium">Bar Shape Layout</label>
+              <select id="cfg-pill-layout" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-white text-xs cursor-pointer">
+                <option value="vertical">Vertical Bar</option>
+                <option value="horizontal">Horizontal Pill</option>
+              </select>
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <label for="cfg-pill-position" class="block text-slate-300 font-medium">Screen Dock Edge</label>
+              <select id="cfg-pill-position" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-white text-xs cursor-pointer">
+                <option value="right">Right Edge</option>
+                <option value="left">Left Edge</option>
+                <option value="top">Top Center</option>
+                <option value="bottom">Bottom Center</option>
+              </select>
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <label for="cfg-pill-accent" class="block text-slate-300 font-medium">Bar Accent Theme</label>
+              <select id="cfg-pill-accent" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-white text-xs cursor-pointer">
+                <option value="gold">Studio Gold</option>
+                <option value="amber">Warm Amber</option>
+                <option value="cyan">Electric Cyan</option>
+                <option value="emerald">Emerald</option>
+                <option value="violet">Violet</option>
+                <option value="rose">Crimson Rose</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Group 2: Scale, Opacity, Blur & Reactivity -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Pill Size Scale</span><span id="badge-pill-scale" class="font-mono text-slate-200">1.00x</span></div>
+              <input id="cfg-pill-scale" type="range" min="0.7" max="1.75" step="0.05" value="1.0" class="w-full accent-emerald-500 cursor-pointer">
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Status Text Size</span><span id="badge-pill-text-size" class="font-mono text-slate-200">11px</span></div>
+              <input id="cfg-pill-text-size" type="range" min="9" max="18" step="1" value="11" class="w-full accent-emerald-500 cursor-pointer">
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Bar Opacity</span><span id="badge-pill-opacity" class="font-mono text-slate-200">95%</span></div>
+              <input id="cfg-pill-opacity" type="range" min="35" max="100" step="1" value="95" class="w-full accent-emerald-500 cursor-pointer">
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Glass Blur &amp; Sheen</span><span id="badge-pill-blur" class="font-mono text-slate-200">35%</span></div>
+              <input id="cfg-pill-blur" type="range" min="0" max="100" step="1" value="35" class="w-full accent-emerald-500 cursor-pointer">
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Voice Bar Sensitivity</span><span id="badge-pill-sensitivity" class="font-mono text-slate-200">1.2x</span></div>
+              <input id="cfg-pill-sensitivity" type="range" min="0.5" max="2.5" step="0.1" value="1.2" class="w-full accent-emerald-500 cursor-pointer">
+            </div>
+            <div class="flex flex-col justify-center gap-2.5 p-3 rounded-xl bg-[#181a22] border border-[#242733]">
+              <label class="flex items-center justify-between gap-2 cursor-pointer">
+                <span class="text-slate-200 font-medium">Show Text Inside Vertical Bar</span>
+                <input id="cfg-pill-show-text" type="checkbox" class="w-4 h-4 cursor-pointer">
+              </label>
+              <label class="flex items-center justify-between gap-2 cursor-pointer">
+                <span class="text-slate-200 font-medium">Hide from Screen Share</span>
+                <input id="cfg-pill-hide-capture" type="checkbox" class="w-4 h-4 cursor-pointer">
+              </label>
+            </div>
+          </div>
+
+          <!-- Group 3: Faint Live Transcription Overlay & Drag Orientation -->
+          <div class="pt-3 border-t border-[#1f222d] space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                <span data-icon="type" data-icon-class="w-3.5 h-3.5 text-emerald-400"></span>
+                <span>Live Transcription Overlay &amp; Drag Behavior</span>
+              </span>
+              <span class="text-[10px] text-slate-400">Drag bar anywhere: left/right switches Vertical, top/bottom switches Horizontal</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div class="flex flex-col justify-center gap-2.5 p-3 rounded-xl bg-[#181a22] border border-[#242733]">
+                <label class="flex items-center justify-between gap-2 cursor-pointer">
+                  <span class="text-slate-200 font-medium">Show Live Caption</span>
+                  <input id="cfg-pill-show-transcript" type="checkbox" class="w-4 h-4 cursor-pointer" checked>
+                </label>
+                <label class="flex items-center justify-between gap-2 cursor-pointer">
+                  <span class="text-slate-200 font-medium">Auto-Orient on Drag</span>
+                  <input id="cfg-pill-auto-orient" type="checkbox" class="w-4 h-4 cursor-pointer" checked>
+                </label>
+              </div>
+              <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Caption Opacity (Faint)</span><span id="badge-pill-transcript-opacity" class="font-mono text-slate-200">58%</span></div>
+                <input id="cfg-pill-transcript-opacity" type="range" min="20" max="95" step="1" value="58" class="w-full accent-emerald-500 cursor-pointer">
+              </div>
+              <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Caption Font Size</span><span id="badge-pill-transcript-size" class="font-mono text-slate-200">12px</span></div>
+                <input id="cfg-pill-transcript-size" type="range" min="9" max="20" step="1" value="12" class="w-full accent-emerald-500 cursor-pointer">
+              </div>
+              <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Caption Max Width</span><span id="badge-pill-transcript-width" class="font-mono text-slate-200">320px</span></div>
+                <input id="cfg-pill-transcript-width" type="range" min="180" max="520" step="10" value="320" class="w-full accent-emerald-500 cursor-pointer">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. FLOATING AI WINDOW APPEARANCE CARD -->
+        <div data-settings-section="windows" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4 text-xs">
+          <div class="flex items-center justify-between gap-2 flex-wrap pb-2.5 border-b border-[#1f222d]">
+            <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
+              <span class="text-emerald-400 inline-flex items-center" data-icon="sparkles" data-icon-class="w-4 h-4"></span>
+              <span>AntigravityFlow AI Floating Window</span>
+            </div>
+            <span class="text-[10px] font-mono text-slate-400">Text size, blur, glass opacity &amp; screen privacy</span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Text Size</span><span id="badge-asst-font-size" class="font-mono text-slate-200">13px</span></div>
+              <input id="cfg-asst-font-size" type="range" min="10" max="20" step="1" value="13" class="w-full accent-emerald-500 cursor-pointer">
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Glass Fill Opacity</span><span id="badge-asst-bg-opacity" class="font-mono text-slate-200">92%</span></div>
+              <input id="cfg-asst-bg-opacity" type="range" min="40" max="100" step="1" value="92" class="w-full accent-emerald-500 cursor-pointer">
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Window Opacity</span><span id="badge-asst-window-opacity" class="font-mono text-slate-200">100%</span></div>
+              <input id="cfg-asst-window-opacity" type="range" min="40" max="100" step="1" value="100" class="w-full accent-emerald-500 cursor-pointer">
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Backdrop Blur</span><span id="badge-asst-blur" class="font-mono text-slate-200">24px</span></div>
+              <input id="cfg-asst-blur" type="range" min="0" max="48" step="1" value="24" class="w-full accent-emerald-500 cursor-pointer">
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Corner Radius</span><span id="badge-asst-corner-radius" class="font-mono text-slate-200">14px</span></div>
+              <input id="cfg-asst-corner-radius" type="range" min="0" max="26" step="1" value="14" class="w-full accent-emerald-500 cursor-pointer">
+            </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <label for="cfg-asst-accent" class="block text-slate-300 font-medium">Panel Accent Palette</label>
+              <select id="cfg-asst-accent" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                <option value="amber">Warm Amber</option>
+                <option value="cyan">Electric Cyan</option>
+                <option value="emerald">Emerald</option>
+                <option value="violet">Violet</option>
+                <option value="rose">Crimson Rose</option>
+                <option value="slate">Monochrome Slate</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733]">
+              <label for="cfg-asst-density" class="block text-[11px] text-slate-400 mb-1">Message Density</label>
+              <select id="cfg-asst-density" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
+                <option value="compact">Compact</option>
+                <option value="comfortable">Balanced</option>
+                <option value="spacious">Spacious</option>
+              </select>
+            </div>
+            <label class="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <span class="text-slate-200 font-medium">Always on Top</span>
+              <input id="cfg-asst-always-on-top" type="checkbox" class="w-4 h-4 cursor-pointer" checked>
+            </label>
+            <label class="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <span class="text-slate-200 font-medium">Hide from Screen Share</span>
+              <input id="cfg-asst-hide-capture" type="checkbox" class="w-4 h-4 cursor-pointer">
+            </label>
+            <label class="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <span class="text-slate-200 font-medium">Auto-Grow Height</span>
+              <input id="cfg-asst-auto-grow" type="checkbox" class="w-4 h-4 cursor-pointer" checked>
+            </label>
+          </div>
         </div>
 
         <!-- 3. AI AUTOMATION, VISION & CONTEXT PERMISSIONS CARD -->
         <div data-settings-section="ai" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-              <span class="text-cyan-400 inline-flex items-center" data-icon="shield" data-icon-class="w-4 h-4"></span> AI Capabilities, Screen Vision &amp; Context Permissions
+              <span class="text-emerald-400 inline-flex items-center" data-icon="shield" data-icon-class="w-4 h-4"></span> AI Capabilities, Screen Vision &amp; Context Permissions
             </div>
-            <button id="btn-jump-ai-policy" type="button" class="px-3 py-1 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg text-[11px] font-medium transition cursor-pointer">Configure Prompts &amp; Models →</button>
+            <button id="btn-jump-ai-policy" type="button" class="px-3 py-1 bg-[#181a22] hover:bg-[#222533] text-slate-200 border border-[#2b2e3b] rounded-lg text-[11px] font-medium transition cursor-pointer">Configure Prompts &amp; Models →</button>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
             <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733]">
               <div>
                 <div class="text-xs font-semibold text-white flex items-center gap-2 flex-wrap">
-                  <span class="text-cyan-400 inline-flex items-center" data-icon="terminal" data-icon-class="w-4 h-4"></span>
+                  <span class="text-slate-300 inline-flex items-center" data-icon="terminal" data-icon-class="w-4 h-4"></span>
                   <span>System &amp; Code Execution</span>
-                  <span id="badge-exec-mode" class="text-[9px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">BALANCED</span>
+                  <span id="badge-exec-mode" class="text-[9px] font-mono text-slate-300 bg-[#14151b] border border-[#2b2e3b] px-2 py-0.5 rounded">BALANCED</span>
                 </div>
                 <p class="text-[11px] text-slate-400 mt-0.5">
                   Silent hidden PowerShell/CMD/Python execution, app launching, and file edits (zero popup console screens).
                 </p>
               </div>
-              <input id="cfg-enable-system-commands" type="checkbox" class="w-4 h-4 accent-cyan-500 rounded cursor-pointer shrink-0" checked>
+              <input id="cfg-enable-system-commands" type="checkbox" class="w-4 h-4 rounded cursor-pointer shrink-0" checked>
             </div>
 
             <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733]">
@@ -2455,7 +2558,7 @@
                   Optional cutoff for long background commands (default: Unlimited so 20+ minute tasks complete uninterrupted).
                 </p>
               </div>
-              <select id="cfg-command-timeout" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-xs focus:outline-none focus:border-cyan-500 cursor-pointer shrink-0">
+              <select id="cfg-command-timeout" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-xs focus:outline-none focus:border-emerald-500 cursor-pointer shrink-0">
                 <option value="0">Unlimited (No Limit)</option>
                 <option value="60">1 min</option>
                 <option value="300">5 min</option>
@@ -2475,18 +2578,18 @@
             <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
               <button type="button" class="btn-exec-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-exec-mode="unrestricted" id="card-exec-unrestricted">
                 <div class="flex items-center justify-between w-full mb-1">
-                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-cyan-400 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span><span>Full Automation</span></span>
-                  <span class="text-[8.5px] font-mono font-bold text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-1.5 py-0.5 rounded">UNRESTRICTED</span>
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="zap" data-icon-class="w-3.5 h-3.5"></span><span>Full Automation</span></span>
+                  <span class="text-[8.5px] font-mono font-bold text-slate-300 bg-[#14151b] border border-[#2b2e3b] px-1.5 py-0.5 rounded">UNRESTRICTED</span>
                 </div>
                 <p class="text-[10.5px] text-slate-400 leading-snug">
                   Full unrestricted control. AI executes scripts, commands, and file writes autonomously without waiting.
                 </p>
               </button>
 
-              <button type="button" class="btn-exec-mode flex flex-col p-3 rounded-xl border border-amber-500/50 bg-amber-500/10 text-left transition cursor-pointer" data-exec-mode="review_dangerous" id="card-exec-review_dangerous">
+              <button type="button" class="btn-exec-mode flex flex-col p-3 rounded-xl border border-emerald-500/50 bg-emerald-500/10 text-left transition cursor-pointer" data-exec-mode="review_dangerous" id="card-exec-review_dangerous">
                 <div class="flex items-center justify-between w-full mb-1">
-                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="shield-check" data-icon-class="w-3.5 h-3.5"></span><span>Smart Review</span></span>
-                  <span class="text-[8.5px] font-mono font-bold text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded">DANGEROUS ONLY</span>
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="shield-check" data-icon-class="w-3.5 h-3.5"></span><span>Smart Review</span></span>
+                  <span class="text-[8.5px] font-mono font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">RECOMMENDED</span>
                 </div>
                 <p class="text-[10.5px] text-slate-400 leading-snug">
                   Runs safe read-only inspections freely; dangerous/destructive commands pause until you click Allow Run.
@@ -2495,8 +2598,8 @@
 
               <button type="button" class="btn-exec-mode flex flex-col p-3 rounded-xl border border-white/10 bg-[#181a22] text-left transition cursor-pointer" data-exec-mode="always_ask" id="card-exec-always_ask">
                 <div class="flex items-center justify-between w-full mb-1">
-                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="hand" data-icon-class="w-3.5 h-3.5"></span><span>Manual Approval</span></span>
-                  <span class="text-[8.5px] font-mono font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">EVERY COMMAND</span>
+                  <span class="text-xs font-semibold text-white flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="hand" data-icon-class="w-3.5 h-3.5"></span><span>Manual Approval</span></span>
+                  <span class="text-[8.5px] font-mono font-bold text-slate-300 bg-[#14151b] border border-[#2b2e3b] px-1.5 py-0.5 rounded">EVERY COMMAND</span>
                 </div>
                 <p class="text-[10.5px] text-slate-400 leading-snug">
                   Shows every normal and dangerous command for your review — AI proceeds only after Allow Run.
@@ -2506,27 +2609,26 @@
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
-
             <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#181a22] border border-[#242733]">
               <div>
                 <div class="text-xs font-semibold text-white flex items-center gap-2 flex-wrap">
-                  <span class="text-purple-400 inline-flex items-center" data-icon="camera" data-icon-class="w-4 h-4"></span>
+                  <span class="text-slate-300 inline-flex items-center" data-icon="camera" data-icon-class="w-4 h-4"></span>
                   <span>Screen Vision Analysis</span>
-                  <span class="text-[9px] font-mono text-purple-400 bg-purple-500/10 border border-purple-500/20 px-2 py-0.5 rounded">MULTIMODAL</span>
+                  <span class="text-[9px] font-mono text-slate-300 bg-[#14151b] border border-[#2b2e3b] px-2 py-0.5 rounded">MULTIMODAL</span>
                 </div>
                 <p class="text-[11px] text-slate-400 mt-0.5">
                   Enables camera capture and spoken screen analysis in the AI panel.
                 </p>
               </div>
-              <input id="cfg-enable-screen-vision" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer shrink-0" checked>
+              <input id="cfg-enable-screen-vision" type="checkbox" class="w-4 h-4 rounded cursor-pointer shrink-0" checked>
             </div>
 
             <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <label for="cfg-screen-capture-res" class="text-xs font-semibold text-white">Screenshot Capture Quality</label>
-                <span id="badge-detected-display" class="text-[9px] font-mono text-cyan-300 bg-cyan-500/10 border border-cyan-500/25 px-2 py-0.5 rounded">Display: Detecting...</span>
+                <span id="badge-detected-display" class="text-[9px] font-mono text-slate-300 bg-[#14151b] border border-[#2b2e3b] px-2 py-0.5 rounded">Display: Detecting...</span>
               </div>
-              <select id="cfg-screen-capture-res" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-500 cursor-pointer"></select>
+              <select id="cfg-screen-capture-res" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500 cursor-pointer"></select>
               <p class="text-[11px] text-slate-400">Defaults to 720p for fast AI replies &amp; low token usage; higher monitor-supported options stay available.</p>
             </div>
 
@@ -2535,13 +2637,13 @@
                 <div class="text-xs font-semibold text-white">IDE Cascade Context Biasing</div>
                 <div class="text-[11px] text-slate-400 mt-0.5">Boost transcription accuracy using active Antigravity IDE context.</div>
               </div>
-              <input id="cfg-cascade-enabled" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer shrink-0" checked>
+              <input id="cfg-cascade-enabled" type="checkbox" class="w-4 h-4 rounded cursor-pointer shrink-0" checked>
             </div>
           </div>
         </div>
 
         <!-- 4. SOFTWARE UPDATES & RELEASE DELIVERY CARD -->
-        <div data-settings-section="updates" id="card-software-updates" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-emerald-500/25 space-y-4">
+        <div data-settings-section="updates" id="card-software-updates" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#1f222d]">
             <div>
               <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2 flex-wrap">
@@ -2550,7 +2652,7 @@
                 <span id="upd-status-badge" class="text-[9px] font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">UP TO DATE</span>
               </div>
               <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
-                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v2.2.1</strong></span>
+                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v2.3.0</strong></span>
                 <span id="upd-arch-badge" class="text-[10px] font-mono text-slate-300 bg-[#181a22] border border-[#282c3a] px-1.5 py-0.5 rounded">win32-x64</span>
                 <span id="upd-last-checked" class="text-slate-500">Not checked yet</span>
               </div>
@@ -2566,7 +2668,7 @@
               <button id="btn-cancel-update" type="button" class="hidden px-3 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-medium transition cursor-pointer">Cancel</button>
               <button id="btn-install-update" type="button" class="hidden px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition cursor-pointer">Restart &amp; Install Update</button>
               <button id="btn-install-update-wizard" type="button" class="hidden px-3 py-1.5 bg-[#181a22] hover:bg-[#232632] text-slate-300 border border-[#2b2e3b] rounded-xl text-xs font-medium transition cursor-pointer" title="Launch interactive setup wizard">Setup Wizard</button>
-              <button id="btn-unskip-version" type="button" class="hidden px-2.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl text-[11px] font-medium transition cursor-pointer">Clear Skipped Version</button>
+              <button id="btn-unskip-version" type="button" class="hidden px-2.5 py-1.5 bg-[#181a22] hover:bg-[#232632] text-slate-200 border border-[#2b2e3b] rounded-xl text-[11px] font-medium transition cursor-pointer">Clear Skipped Version</button>
             </div>
           </div>
 
@@ -2577,7 +2679,7 @@
               <span id="upd-progress-pct" class="text-white font-bold">0%</span>
             </div>
             <div class="w-full h-2 bg-[#101217] rounded-full overflow-hidden border border-[#1f2430]">
-              <div id="upd-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-150" style="width: 0%;"></div>
+              <div id="upd-progress-bar" class="h-full bg-emerald-500 transition-all duration-150" style="width: 0%;"></div>
             </div>
           </div>
 
@@ -2607,7 +2709,7 @@
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="cfg-auto-check-updates" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <input id="cfg-auto-check-updates" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
               <div>
                 <div class="text-slate-200 font-medium">Automatically Check for Updates</div>
                 <div class="text-[11px] text-slate-500 mt-0.5">Checks GitHub Releases on startup and schedule</div>
@@ -2615,7 +2717,7 @@
             </label>
 
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="cfg-update-notifications" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <input id="cfg-update-notifications" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
               <div>
                 <div class="text-slate-200 font-medium">Desktop Update Notifications</div>
                 <div class="text-[11px] text-slate-500 mt-0.5">Show Windows toast notification when a new update or download is ready</div>
@@ -2623,7 +2725,7 @@
             </label>
 
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="cfg-auto-download-updates" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer">
+              <input id="cfg-auto-download-updates" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer">
               <div>
                 <div class="text-slate-200 font-medium">Download Updates in Background</div>
                 <div class="text-[11px] text-slate-500 mt-0.5">Automatically fetch &amp; SHA-256 verify installers once detected</div>
@@ -2631,7 +2733,7 @@
             </label>
 
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="cfg-auto-install-on-quit" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer">
+              <input id="cfg-auto-install-on-quit" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer">
               <div>
                 <div class="text-slate-200 font-medium">Install Downloaded Updates on Exit</div>
                 <div class="text-[11px] text-slate-500 mt-0.5">Applies verified downloaded installers silently when AntigravityFlow quits</div>
@@ -2640,59 +2742,16 @@
           </div>
         </div>
 
-        <!-- 5. SYSTEM, APPEARANCE, BACKUP & MAINTENANCE CARD -->
-        <div data-settings-section="system" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
-          <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-            <span class="text-amber-400 inline-flex items-center" data-icon="sliders" data-icon-class="w-4 h-4"></span> Appearance, Startup, Backup &amp; Diagnostics
-          </div>
-
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733]">
-              <label for="cfg-theme" class="flex items-center gap-1.5 text-slate-200 font-medium mb-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="palette" data-icon-class="w-3.5 h-3.5"></span><span>Color Theme Mode</span></label>
-              <select id="cfg-theme" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer">
-                <option value="auto">System Auto (Follows Windows)</option>
-                <option value="dark">Warm Studio Dark</option>
-                <option value="light">Crisp Paper Light</option>
-              </select>
-            </div>
-
-            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733]">
-              <label for="cfg-dashboard-scale" class="flex items-center gap-1.5 text-slate-200 font-medium mb-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="type" data-icon-class="w-3.5 h-3.5"></span><span>Dashboard Text Scale <span class="text-[10px] font-mono text-slate-500">(Ctrl +/-)</span></span></label>
-              <select id="cfg-dashboard-scale" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
-                <option value="compact">Compact (14px)</option>
-                <option value="standard">Standard (Default · 16px)</option>
-                <option value="large">Comfortable Large (18px)</option>
-              </select>
-            </div>
-
-            <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="cfg-start-login" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer">
-              <div>
-                <div class="text-slate-200 font-medium">Start on Windows Login (Registry)</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">Instant launch via HKCU Registry Run entry (clears Startup-folder shortcuts)</div>
-              </div>
-            </label>
-
-            <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="cfg-keep-dashboard-memory" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
-              <div>
-                <div class="text-slate-200 font-medium">Keep Dashboard Warm in Memory</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">Instant (&lt;30ms) reopen (~150 MB RAM); disable for Low-RAM mode</div>
-              </div>
-            </label>
-          </div>
-        </div>
-
-        <!-- 4B. PRIVACY, ENCRYPTION & LOCAL VAULT CARD -->
-        <div data-settings-section="privacy" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-emerald-500/20 space-y-4">
+        <!-- 5. PRIVACY, ENCRYPTION & LOCAL VAULT CARD -->
+        <div data-settings-section="privacy" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
           <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center justify-between gap-2 flex-wrap">
             <span class="flex items-center gap-2"><span class="text-emerald-400 inline-flex items-center" data-icon="lock" data-icon-class="w-4 h-4"></span> Privacy, Encryption &amp; Local Vault</span>
-            <span class="text-[9px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded">WINDOWS DPAPI AES-256-GCM</span>
+            <span class="text-[9px] font-mono text-slate-300 bg-[#181a22] border border-[#2b2e3b] px-2 py-0.5 rounded">WINDOWS DPAPI AES-256-GCM</span>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="cfg-secret-redaction" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <input id="cfg-secret-redaction" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
               <div>
                 <div class="text-slate-200 font-medium flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="shield-check" data-icon-class="w-3.5 h-3.5"></span><span>Pre-Flight Secret &amp; Token Redaction</span></div>
                 <div class="text-[11px] text-slate-500 mt-0.5">Masks Bearer tokens, JWTs, API keys (<span class="font-mono text-slate-300">sk-</span>, <span class="font-mono text-slate-300">ghp_</span>, <span class="font-mono text-slate-300">AIza</span>, <span class="font-mono text-slate-300">AKIA</span>) and <span class="font-mono text-slate-300">.env</span> secrets before sending context or tool output to AI.</div>
@@ -2700,10 +2759,10 @@
             </label>
 
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
-              <input id="cfg-encrypt-text-history" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
+              <input id="cfg-encrypt-text-history" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
               <div class="space-y-1.5">
                 <div class="text-slate-200 font-medium flex items-center gap-1.5 flex-wrap">
-                  <span class="text-amber-400 inline-flex items-center" data-icon="lock" data-icon-class="w-3.5 h-3.5"></span>
+                  <span class="text-emerald-400 inline-flex items-center" data-icon="lock" data-icon-class="w-3.5 h-3.5"></span>
                   <span>DPAPI Encrypted SQLite Text Vault</span>
                   <span id="badge-encrypt-text-mode" class="text-[9px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 rounded">ENCRYPTED</span>
                 </div>
@@ -2718,19 +2777,19 @@
           </div>
         </div>
 
-        <!-- 4C. HISTORY RETENTION & ENCRYPTED DEVICE STORAGE CARD -->
-        <div data-settings-section="history" id="card-history-storage" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-cyan-500/20 space-y-4">
+        <!-- 6. HISTORY RETENTION & ENCRYPTED DEVICE STORAGE CARD -->
+        <div data-settings-section="history" id="card-history-storage" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1f222d]">
             <div>
               <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-                <span class="text-cyan-400 inline-flex items-center" data-icon="clock" data-icon-class="w-4 h-4"></span> History Retention &amp; Encrypted Device Storage
+                <span class="text-emerald-400 inline-flex items-center" data-icon="clock" data-icon-class="w-4 h-4"></span> History Retention &amp; Encrypted Device Storage
               </div>
               <p class="text-[11px] text-slate-400 mt-0.5">
                 Dictation history loads unlimited records (no 500 cap). Configure optional auto-deletion for dictations, AI conversations, and encrypted audio recordings.
               </p>
             </div>
             <div class="flex items-center gap-2">
-              <span id="stat-total-size" class="text-[11px] font-mono text-cyan-300 bg-cyan-500/10 border border-cyan-500/25 px-2.5 py-1 rounded-lg">Calculating...</span>
+              <span id="stat-total-size" class="text-[11px] font-mono text-slate-200 bg-[#181a22] border border-[#2b2e3b] px-2.5 py-1 rounded-lg">Calculating...</span>
               <button id="btn-refresh-storage" type="button" class="px-2.5 py-1 rounded-lg bg-[#181a22] hover:bg-[#1f222c] border border-[#2b2e3b] text-slate-300 text-[11px] cursor-pointer transition inline-flex items-center gap-1" title="Refresh disk usage">
                 <span data-icon="refresh" data-icon-class="w-3 h-3"></span><span>Refresh</span>
               </button>
@@ -2742,8 +2801,8 @@
             <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col justify-between gap-2.5">
               <div>
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-slate-300 font-medium flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Encrypted Recordings</span></span>
-                  <span id="stat-rec-size" class="font-mono text-emerald-300 font-semibold">0 MB</span>
+                  <span class="text-slate-300 font-medium flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Encrypted Recordings</span></span>
+                  <span id="stat-rec-size" class="font-mono text-white font-semibold">0 MB</span>
                 </div>
                 <div id="stat-rec-count" class="text-[11px] text-slate-500 mt-1">0 encrypted .enc voice files on device</div>
               </div>
@@ -2755,8 +2814,8 @@
             <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col justify-between gap-2.5">
               <div>
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-slate-300 font-medium flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="image" data-icon-class="w-3.5 h-3.5"></span><span>AI Chat Media</span></span>
-                  <span id="stat-media-size" class="font-mono text-amber-300 font-semibold">0 MB</span>
+                  <span class="text-slate-300 font-medium flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="image" data-icon-class="w-3.5 h-3.5"></span><span>AI Chat Media</span></span>
+                  <span id="stat-media-size" class="font-mono text-white font-semibold">0 MB</span>
                 </div>
                 <div id="stat-media-count" class="text-[11px] text-slate-500 mt-1">0 screenshots &amp; pasted image blobs</div>
               </div>
@@ -2768,13 +2827,13 @@
             <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col justify-between gap-2.5">
               <div>
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-slate-300 font-medium flex items-center gap-1.5"><span class="text-cyan-400 inline-flex items-center" data-icon="layers" data-icon-class="w-3.5 h-3.5"></span><span>SQLite Vault DB</span></span>
-                  <span id="stat-db-size" class="font-mono text-cyan-300 font-semibold">0 MB</span>
+                  <span class="text-slate-300 font-medium flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="layers" data-icon-class="w-3.5 h-3.5"></span><span>SQLite Vault DB</span></span>
+                  <span id="stat-db-size" class="font-mono text-white font-semibold">0 MB</span>
                 </div>
                 <div id="stat-records-summary" class="text-[11px] text-slate-500 mt-1">0 dictations · 0 AI threads</div>
               </div>
-              <button id="btn-apply-retention-now" type="button" class="w-full py-1.5 px-2.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-[11px] font-medium transition cursor-pointer inline-flex items-center justify-center gap-1.5">
-                <span data-icon="sparkles" data-icon-class="w-3 h-3"></span><span>Run Retention Cleanup Now</span>
+              <button id="btn-apply-retention-now" type="button" class="w-full py-1.5 px-2.5 rounded-lg bg-[#14151b] hover:bg-[#1f222d] border border-[#2b2e3b] text-slate-200 text-[11px] font-medium transition cursor-pointer inline-flex items-center justify-center gap-1.5">
+                <span data-icon="sparkles" data-icon-class="w-3 h-3 text-emerald-400"></span><span>Run Retention Cleanup Now</span>
               </button>
             </div>
           </div>
@@ -2786,8 +2845,8 @@
             <!-- Dictation History Auto-Deletion -->
             <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-3">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-semibold text-white flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="file-text" data-icon-class="w-3.5 h-3.5"></span><span>Dictation History Auto-Delete</span></span>
-                <span class="text-[10px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">Default: Unlimited</span>
+                <span class="font-semibold text-white flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="file-text" data-icon-class="w-3.5 h-3.5"></span><span>Dictation History Auto-Delete</span></span>
+                <span class="text-[10px] font-mono text-slate-300 bg-[#14151b] border border-[#2b2e3b] px-2 py-0.5 rounded">Default: Unlimited</span>
               </div>
               <div class="space-y-2">
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2828,14 +2887,14 @@
             <!-- AI Conversation History Auto-Deletion -->
             <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-3">
               <div class="flex items-center justify-between gap-2">
-                <span class="font-semibold text-white flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="message-square" data-icon-class="w-3.5 h-3.5"></span><span>AI Conversation Auto-Delete</span></span>
-                <span class="text-[10px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">Pinned Safe</span>
+                <span class="font-semibold text-white flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="message-square" data-icon-class="w-3.5 h-3.5"></span><span>AI Conversation Auto-Delete</span></span>
+                <span class="text-[10px] font-mono text-slate-300 bg-[#14151b] border border-[#2b2e3b] px-2 py-0.5 rounded">Pinned Safe</span>
               </div>
               <div class="space-y-2">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <label for="cfg-conversation-retention-days" class="text-slate-300 text-[11px]">Delete conversations older than</label>
                   <div class="flex items-center gap-1.5">
-                    <select id="cfg-conversation-retention-days" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1 text-white text-xs focus:outline-none focus:border-amber-500 cursor-pointer">
+                    <select id="cfg-conversation-retention-days" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1 text-white text-xs focus:outline-none focus:border-emerald-500 cursor-pointer">
                       <option value="0">Unlimited (Keep Forever)</option>
                       <option value="1">1 Day</option>
                       <option value="7">1 Week</option>
@@ -2845,13 +2904,13 @@
                       <option value="365">1 Year</option>
                       <option value="custom">Custom Days...</option>
                     </select>
-                    <input id="cfg-conversation-retention-custom-days" type="number" min="1" max="36500" placeholder="Days" class="hidden w-20 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs font-mono focus:outline-none focus:border-amber-500">
+                    <input id="cfg-conversation-retention-custom-days" type="number" min="1" max="36500" placeholder="Days" class="hidden w-20 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs font-mono focus:outline-none focus:border-emerald-500">
                   </div>
                 </div>
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <label for="cfg-conversation-max-count" class="text-slate-300 text-[11px]">Keep last N conversations</label>
                   <div class="flex items-center gap-1.5">
-                    <select id="cfg-conversation-max-count" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1 text-white text-xs focus:outline-none focus:border-amber-500 cursor-pointer">
+                    <select id="cfg-conversation-max-count" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1 text-white text-xs focus:outline-none focus:border-emerald-500 cursor-pointer">
                       <option value="0">Unlimited</option>
                       <option value="10">Last 10</option>
                       <option value="20">Last 20</option>
@@ -2861,7 +2920,7 @@
                       <option value="1000">Last 1,000 (Default)</option>
                       <option value="custom">Custom...</option>
                     </select>
-                    <input id="cfg-conversation-max-custom" type="number" min="1" max="100000" placeholder="Count" class="hidden w-20 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs font-mono focus:outline-none focus:border-amber-500">
+                    <input id="cfg-conversation-max-custom" type="number" min="1" max="100000" placeholder="Count" class="hidden w-20 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs font-mono focus:outline-none focus:border-emerald-500">
                   </div>
                 </div>
               </div>
@@ -2890,90 +2949,65 @@
           </div>
         </div>
 
+        <!-- 7. SYSTEM APPEARANCE, STARTUP, BACKUP & MAINTENANCE CARDS -->
         <div data-settings-section="system" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
-          <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
-            <span class="text-amber-400 inline-flex items-center" data-icon="layers" data-icon-class="w-4 h-4"></span> Floating Windows, Backups &amp; Maintenance
+          <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2 pb-2 border-b border-[#1f222d]">
+            <span class="text-emerald-400 inline-flex items-center" data-icon="sliders" data-icon-class="w-4 h-4"></span> Dashboard Theme, Startup &amp; Memory
           </div>
 
-          <!-- Floating AI Window Customization -->
-          <div class="p-4 rounded-xl border border-[#242733] bg-[#181a22] space-y-3 text-xs">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="text-xs font-semibold text-white flex items-center gap-1.5">
-                <span class="text-amber-400 inline-flex items-center" data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span>
-                <span>AntigravityFlow AI Floating Window</span>
-              </div>
-              <span class="text-[10px] font-mono text-slate-400">Text size, blur, glass opacity &amp; screen privacy</span>
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733]">
+              <label for="cfg-theme" class="flex items-center gap-1.5 text-slate-200 font-medium mb-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="palette" data-icon-class="w-3.5 h-3.5"></span><span>Color Theme Mode</span></label>
+              <select id="cfg-theme" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="auto">System Auto (Follows Windows)</option>
+                <option value="dark">Warm Studio Dark</option>
+                <option value="light">Crisp Paper Light</option>
+              </select>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Text Size</span><span id="badge-asst-font-size" class="font-mono text-amber-400">13px</span></div>
-                <input id="cfg-asst-font-size" type="range" min="10" max="20" step="1" value="13" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Glass Fill Opacity</span><span id="badge-asst-bg-opacity" class="font-mono text-amber-400">92%</span></div>
-                <input id="cfg-asst-bg-opacity" type="range" min="40" max="100" step="1" value="92" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Window Opacity</span><span id="badge-asst-window-opacity" class="font-mono text-amber-400">100%</span></div>
-                <input id="cfg-asst-window-opacity" type="range" min="40" max="100" step="1" value="100" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Backdrop Blur</span><span id="badge-asst-blur" class="font-mono text-amber-400">24px</span></div>
-                <input id="cfg-asst-blur" type="range" min="0" max="48" step="1" value="24" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between"><span class="text-slate-300 font-medium">Corner Radius</span><span id="badge-asst-corner-radius" class="font-mono text-amber-400">14px</span></div>
-                <input id="cfg-asst-corner-radius" type="range" min="0" max="26" step="1" value="14" class="w-full accent-amber-500 cursor-pointer">
-              </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <label for="cfg-asst-accent" class="block text-slate-300 font-medium">Accent Palette</label>
-                <select id="cfg-asst-accent" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
-                  <option value="amber">Warm Amber</option>
-                  <option value="cyan">Electric Cyan</option>
-                  <option value="emerald">Emerald</option>
-                  <option value="violet">Violet</option>
-                  <option value="rose">Crimson Rose</option>
-                  <option value="slate">Monochrome Slate</option>
-                </select>
-              </div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733]">
+              <label for="cfg-dashboard-scale" class="flex items-center gap-1.5 text-slate-200 font-medium mb-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="type" data-icon-class="w-3.5 h-3.5"></span><span>Dashboard Text Scale <span class="text-[10px] font-mono text-slate-500">(Ctrl +/-)</span></span></label>
+              <select id="cfg-dashboard-scale" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="compact">Compact (14px)</option>
+                <option value="standard">Standard (Default · 16px)</option>
+                <option value="large">Comfortable Large (18px)</option>
+              </select>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5 items-center">
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733]">
-                <label for="cfg-asst-density" class="block text-[11px] text-slate-400 mb-1">Message Density</label>
-                <select id="cfg-asst-density" class="w-full bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs cursor-pointer">
-                  <option value="compact">Compact</option>
-                  <option value="comfortable">Balanced</option>
-                  <option value="spacious">Spacious</option>
-                </select>
+            <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <input id="cfg-start-login" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer">
+              <div>
+                <div class="text-slate-200 font-medium">Start on Windows Login (Registry)</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Instant launch via HKCU Registry Run entry (clears Startup-folder shortcuts)</div>
               </div>
-              <label class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733] cursor-pointer">
-                <span class="text-slate-200 font-medium">Always on Top</span>
-                <input id="cfg-asst-always-on-top" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
-              </label>
-              <label class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733] cursor-pointer">
-                <span class="text-slate-200 font-medium">Hide from Screen Share</span>
-                <input id="cfg-asst-hide-capture" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer">
-              </label>
-              <label class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#14151b] border border-[#242733] cursor-pointer">
-                <span class="text-slate-200 font-medium">Auto-Grow Height</span>
-                <input id="cfg-asst-auto-grow" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" checked>
-              </label>
-            </div>
+            </label>
+
+            <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <input id="cfg-keep-dashboard-memory" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Keep Dashboard Warm in Memory</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Instant (&lt;30ms) reopen (~150 MB RAM); disable for Low-RAM mode</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div data-settings-section="system" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4">
+          <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2 pb-2 border-b border-[#1f222d]">
+            <span class="text-slate-300 inline-flex items-center" data-icon="wrench" data-icon-class="w-4 h-4"></span> Backups, Diagnostics &amp; Maintenance
           </div>
 
-          <div class="p-3.5 rounded-xl border border-[#242733] bg-[#181a22] space-y-2.5">
+          <div class="p-3.5 rounded-xl border border-[#242733] bg-[#181a22] space-y-3">
             <div id="maintenance-status-msg" class="text-[11px] text-slate-400">Manage persistent data vault, portable config backups, diagnostic logs, and default preferences.</div>
             <div class="flex items-center gap-2 flex-wrap text-xs">
-              <button id="btn-open-data-folder" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="folder" data-icon-class="w-3.5 h-3.5"></span><span>Open Data Vault</span></button>
-              <button id="btn-open-logs" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span class="text-slate-300 inline-flex items-center" data-icon="file-text" data-icon-class="w-3.5 h-3.5"></span><span>View Daemon Logs</span></button>
-              <button id="btn-cleanup-vault" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-violet-300 border border-violet-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>Compact &amp; Clean Vault</span></button>
-              <button id="btn-export-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-emerald-300 border border-emerald-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="download" data-icon-class="w-3.5 h-3.5"></span><span>Export Settings &amp; Vocab</span></button>
-              <button id="btn-import-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-cyan-300 border border-cyan-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="arrow-up" data-icon-class="w-3.5 h-3.5"></span><span>Import Backup</span></button>
-              <button id="btn-export-diagnostics" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-amber-300 border border-amber-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>Export Redacted Diagnostics (.zip)</span></button>
-              <button id="btn-open-onboarding-maint" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-amber-300 border border-amber-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Re-run Quick Setup Wizard</span></button>
-              <button id="btn-reset-settings" type="button" class="px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="rotate-ccw" data-icon-class="w-3.5 h-3.5"></span><span>Reset Preferences to Defaults</span></button>
+              <button id="btn-open-data-folder" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span class="text-slate-400 inline-flex items-center" data-icon="folder" data-icon-class="w-3.5 h-3.5"></span><span>Open Data Vault</span></button>
+              <button id="btn-open-logs" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span class="text-slate-400 inline-flex items-center" data-icon="file-text" data-icon-class="w-3.5 h-3.5"></span><span>View Daemon Logs</span></button>
+              <button id="btn-cleanup-vault" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span class="text-slate-400 inline-flex items-center" data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span><span>Compact &amp; Clean Vault</span></button>
+              <button id="btn-export-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span class="text-slate-400 inline-flex items-center" data-icon="download" data-icon-class="w-3.5 h-3.5"></span><span>Export Settings &amp; Vocab</span></button>
+              <button id="btn-import-backup" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span class="text-slate-400 inline-flex items-center" data-icon="arrow-up" data-icon-class="w-3.5 h-3.5"></span><span>Import Backup</span></button>
+              <button id="btn-export-diagnostics" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span class="text-slate-400 inline-flex items-center" data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>Export Redacted Diagnostics (.zip)</span></button>
+              <button id="btn-open-onboarding-maint" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-slate-200 border border-[#2b2e3b] rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span class="text-slate-400 inline-flex items-center" data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Re-run Quick Setup Wizard</span></button>
+              <button id="btn-reset-settings" type="button" class="px-3 py-2 bg-[#14151b] hover:bg-[#1e212b] text-amber-300 border border-amber-500/30 rounded-xl font-medium transition cursor-pointer inline-flex items-center gap-1.5"><span data-icon="rotate-ccw" data-icon-class="w-3.5 h-3.5"></span><span>Reset Preferences to Defaults</span></button>
             </div>
           </div>
 
@@ -2985,29 +3019,29 @@
           </div>
         </div>
 
-        <!-- 6. ABOUT & CREDITS CARD -->
-        <div data-settings-section="system" class="settings-card p-5 rounded-2xl border border-[#262936] bg-[#14151c] space-y-4 shadow-lg">
+        <!-- 8. ABOUT & CREDITS CARD -->
+        <div data-settings-section="system" class="settings-card p-5 rounded-2xl border border-[#20232c] bg-[#14151b] space-y-4 shadow-sm">
           <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#20232f]">
             <div class="flex items-center gap-3">
-              <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500/20 to-emerald-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 font-bold text-sm shadow-sm">
+              <div class="w-9 h-9 rounded-xl bg-[#181a22] border border-[#2b2e3b] flex items-center justify-center text-amber-400 font-bold text-sm shadow-sm">
                 <span class="inline-flex items-center" data-icon="zap" data-icon-class="w-4 h-4"></span>
               </div>
               <div>
                 <h3 class="text-sm font-bold text-white tracking-tight flex items-center gap-2 flex-wrap">
                   AntigravityFlow
-                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v2.2.1 PRODUCTION</span>
+                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v2.3.0 PRODUCTION</span>
                 </h3>
                 <p class="text-[11px] text-slate-400 mt-0.5">Context-Aware Real-Time Dictation &amp; Multimodal AI Copilot for Windows</p>
               </div>
             </div>
-            <a href="https://github.com/AryansDevStudios/AntigravityFlow" target="_blank" class="px-3 py-1.5 rounded-xl bg-[#1b1d27] hover:bg-[#252837] border border-[#2b2e3e] hover:border-slate-500 text-slate-200 text-xs font-medium transition flex items-center gap-1.5 cursor-pointer select-none">
+            <a href="https://github.com/AryansDevStudios/AntigravityFlow" target="_blank" class="px-3 py-1.5 rounded-xl bg-[#181a22] hover:bg-[#222533] border border-[#2b2e3e] hover:border-slate-500 text-slate-200 text-xs font-medium transition flex items-center gap-1.5 cursor-pointer select-none">
               <svg class="w-3.5 h-3.5 text-slate-300" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
               <span>GitHub Repository</span>
             </a>
           </div>
 
           <!-- Featured Core Runtime Attribution Banner -->
-          <div id="about-ag-credit" class="p-3.5 rounded-xl bg-gradient-to-r from-emerald-500/10 via-amber-500/10 to-cyan-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3">
+          <div id="about-ag-credit" class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex flex-wrap items-center justify-between gap-3">
             <div class="space-y-0.5 min-w-0 flex-1">
               <div class="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
                 <span class="text-emerald-400 inline-flex items-center" data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span>
@@ -3019,7 +3053,7 @@
               </p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <a href="https://antigravity.google" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-[#14151c] hover:bg-[#1e212d] border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer">
+              <a href="https://antigravity.google" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-[#14151c] hover:bg-[#1e212d] border border-[#2b2e3b] text-slate-200 text-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer">
                 <span>antigravity.google</span>
                 <span data-icon="external-link" data-icon-class="w-3 h-3"></span>
               </a>
@@ -3027,33 +3061,33 @@
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-            <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-amber-400 font-semibold flex items-center gap-1.5"><span data-icon="crown" data-icon-class="w-3.5 h-3.5"></span> Author &amp; Creator</div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1">
+              <div class="text-[10px] font-mono uppercase text-slate-400 font-semibold flex items-center gap-1.5"><span data-icon="crown" data-icon-class="w-3.5 h-3.5 text-amber-400"></span> Author &amp; Creator</div>
               <div class="text-white font-semibold text-xs">AryansDevStudios</div>
-              <div class="text-[11px] text-slate-400">Lead Design &amp; Architecture (<a href="https://github.com/AryansDevStudios" target="_blank" rel="noopener noreferrer" class="text-amber-400 hover:underline">@AryansDevStudios</a>)</div>
+              <div class="text-[11px] text-slate-400">Lead Design &amp; Architecture (<a href="https://github.com/AryansDevStudios" target="_blank" rel="noopener noreferrer" class="text-slate-200 hover:underline">@AryansDevStudios</a>)</div>
             </div>
-            <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-emerald-400 font-semibold flex items-center gap-1.5"><span data-icon="brain" data-icon-class="w-3.5 h-3.5"></span> Multimodal AI Core</div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1">
+              <div class="text-[10px] font-mono uppercase text-slate-400 font-semibold flex items-center gap-1.5"><span data-icon="brain" data-icon-class="w-3.5 h-3.5 text-slate-300"></span> Multimodal AI Core</div>
               <div class="text-white font-semibold text-xs">Google Antigravity &amp; Gemini</div>
               <div class="text-[11px] text-slate-400">Dynamic live models, thinking budgets &amp; Screen Vision via Antigravity</div>
             </div>
-            <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-cyan-400 font-semibold flex items-center gap-1.5"><span data-icon="volume-2" data-icon-class="w-3.5 h-3.5"></span> Neural Speech (TTS)</div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1">
+              <div class="text-[10px] font-mono uppercase text-slate-400 font-semibold flex items-center gap-1.5"><span data-icon="volume-2" data-icon-class="w-3.5 h-3.5 text-slate-300"></span> Neural Speech (TTS)</div>
               <div class="text-white font-semibold text-xs">Microsoft Edge Voice</div>
               <div class="text-[11px] text-slate-400">Online neural speech synthesis + offline Windows SAPI fallback</div>
             </div>
-            <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-purple-400 font-semibold flex items-center gap-1.5"><span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span> Dual-Lane Transcription</div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1">
+              <div class="text-[10px] font-mono uppercase text-slate-400 font-semibold flex items-center gap-1.5"><span data-icon="mic" data-icon-class="w-3.5 h-3.5 text-slate-300"></span> Dual-Lane Transcription</div>
               <div class="text-white font-semibold text-xs">Antigravity ASR &amp; Offline Whisper</div>
               <div class="text-[11px] text-slate-400">Streaming gRPC-Web ASR + local Whisper &amp; Windows Speech fallback</div>
             </div>
-            <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-rose-400 font-semibold flex items-center gap-1.5"><span data-icon="lock" data-icon-class="w-3.5 h-3.5"></span> Privacy &amp; Vault</div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1">
+              <div class="text-[10px] font-mono uppercase text-slate-400 font-semibold flex items-center gap-1.5"><span data-icon="lock" data-icon-class="w-3.5 h-3.5 text-slate-300"></span> Privacy &amp; Vault</div>
               <div class="text-white font-semibold text-xs">DPAPI AES-256-GCM + Redaction</div>
               <div class="text-[11px] text-slate-400">User-scoped DPAPI vault for audio (AFV2) &amp; SQLite text (AFV2T:)</div>
             </div>
-            <div class="p-3 rounded-xl bg-[#181a24] border border-[#232635] space-y-1">
-              <div class="text-[10px] font-mono uppercase text-blue-400 font-semibold flex items-center gap-1.5"><span data-icon="monitor" data-icon-class="w-3.5 h-3.5"></span> Desktop Runtime</div>
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1">
+              <div class="text-[10px] font-mono uppercase text-slate-400 font-semibold flex items-center gap-1.5"><span data-icon="monitor" data-icon-class="w-3.5 h-3.5 text-slate-300"></span> Desktop Runtime</div>
               <div class="text-white font-semibold text-xs">Electron, Tailwind CSS &amp; Win32</div>
               <div class="text-[11px] text-slate-400">Native UIA, SendInput Unicode, KaTeX, Marked &amp; PyInstaller</div>
             </div>
@@ -3127,7 +3161,7 @@
           <span id="modal-upd-progress-pct" class="text-white font-bold">0%</span>
         </div>
         <div class="w-full h-2 bg-[#0b0d12] rounded-full overflow-hidden border border-[#1f2430]">
-          <div id="modal-upd-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-150" style="width: 0%;"></div>
+          <div id="modal-upd-progress-bar" class="h-full bg-emerald-500 transition-all duration-150" style="width: 0%;"></div>
         </div>
       </div>
 
@@ -3290,7 +3324,7 @@
               </div>
               <div class="p-2.5 rounded-xl bg-[#111218] border border-[#252836] space-y-1">
                 <div class="text-[10px] font-semibold uppercase text-slate-400">Built-In Quick Shortcuts</div>
-                <div class="text-[11px] text-slate-300 font-mono pt-1">AI Prompt: <span class="text-purple-300">Win+Ctrl</span> • Undo Paste: <span class="text-rose-300">Alt+Z</span></div>
+                <div class="text-[11px] text-slate-300 font-mono pt-1">AI Prompt: <span class="text-slate-100">Win+Ctrl</span> • Undo Paste: <span class="text-slate-100">Alt+Z</span></div>
               </div>
             </div>
 
@@ -3340,7 +3374,7 @@
                 <div class="text-[11px] text-slate-300 mt-1">Near-zero latency. Automatically strips filler words ("um", "uh"), fixes stutters &amp; cursor spacing without waiting on cloud cleanup.</div>
               </button>
               <button type="button" data-ob-style="flow" class="ob-style-card p-3.5 rounded-xl border border-[#262936] bg-[#181a24] text-left cursor-pointer">
-                <div class="flex items-center justify-between"><span class="font-bold text-white">Authentic Flow AI Polish</span><span class="text-[9px] font-mono text-cyan-300 bg-cyan-500/15 px-2 py-0.5 rounded">AI GRAMMAR &amp; CONTEXT</span></div>
+                <div class="flex items-center justify-between"><span class="font-bold text-white">Authentic Flow AI Polish</span><span class="text-[9px] font-mono text-slate-300 bg-[#111218] border border-[#2b2e3b] px-2 py-0.5 rounded">AI GRAMMAR &amp; CONTEXT</span></div>
                 <div class="text-[11px] text-slate-400 mt-1">Polishes phrasing, punctuation, code symbols &amp; emails using your active window context via Antigravity AI.</div>
               </button>
               <button type="button" data-ob-style="generative" class="ob-style-card p-3.5 rounded-xl border border-[#262936] bg-[#181a24] text-left cursor-pointer">
@@ -3413,11 +3447,11 @@
           <div class="p-4 rounded-xl bg-[#181a24] border border-[#252836] space-y-3">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label class="flex items-center gap-2 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
-                <input id="ob-ai-hotkey-enabled" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer" checked>
+                <input id="ob-ai-hotkey-enabled" type="checkbox" class="w-4 h-4 rounded cursor-pointer" checked>
                 <span class="text-slate-200 font-medium">Enable AI Hotkey (Win+Ctrl)</span>
               </label>
               <label class="flex items-center gap-2 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
-                <input id="ob-screen-vision" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer" checked>
+                <input id="ob-screen-vision" type="checkbox" class="w-4 h-4 rounded cursor-pointer" checked>
                 <span class="text-slate-200 font-medium">Allow AI Screen Vision Context</span>
               </label>
             </div>
@@ -3612,7 +3646,7 @@
           ? 'bg-[#111c18]/95 border-emerald-500/45 text-emerald-200'
           : 'bg-[#171923]/95 border-slate-500/40 text-slate-200');
       const iconName = variant === 'error' ? 'alert-triangle' : (variant === 'success' ? 'check-circle' : 'info');
-      const iconColor = variant === 'error' ? 'text-rose-400' : (variant === 'success' ? 'text-emerald-400' : 'text-cyan-400');
+      const iconColor = variant === 'error' ? 'text-rose-400' : (variant === 'success' ? 'text-emerald-400' : 'text-slate-300');
       const el = document.createElement('div');
       el.setAttribute('role', 'status');
       el.className = `pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border shadow-2xl text-xs leading-snug backdrop-blur-md transition-all duration-200 opacity-0 translate-y-1.5 ${palette}`;
@@ -3862,8 +3896,8 @@ CORE EXECUTION RULES:
       const _icon = (name, cls) => (typeof uiIcon === 'function' ? uiIcon(name, cls) : '');
       if (modeLabel) {
         if (validMode === 'flow') modeLabel.innerHTML = `${_icon('feather', 'w-3.5 h-3.5 text-emerald-400')}<span>Authentic Flow (Default)</span>`;
-        else if (validMode === 'generative') modeLabel.innerHTML = `${_icon('zap', 'w-3.5 h-3.5 text-amber-400')}<span>Generative &amp; Coding</span>`;
-        else modeLabel.innerHTML = `${_icon('wrench', 'w-3.5 h-3.5 text-cyan-400')}<span>Custom Instructions</span>`;
+        else if (validMode === 'generative') modeLabel.innerHTML = `${_icon('zap', 'w-3.5 h-3.5 text-emerald-400')}<span>Generative &amp; Coding</span>`;
+        else modeLabel.innerHTML = `${_icon('wrench', 'w-3.5 h-3.5 text-emerald-400')}<span>Custom Instructions</span>`;
       }
 
       // If requested, update prompt textarea
@@ -3916,7 +3950,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       document.querySelectorAll('.btn-asst-mode').forEach(card => {
         const cardMode = card.dataset.mode;
         if (cardMode === validMode) {
-          card.className = "btn-asst-mode flex flex-col p-3 rounded-xl border text-left transition cursor-pointer relative border-purple-500 bg-purple-500/10 shadow-[0_0_15px_rgba(168,85,247,0.15)] ring-1 ring-purple-500/40";
+          card.className = "btn-asst-mode flex flex-col p-3 rounded-xl border text-left transition cursor-pointer relative border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/35";
         } else {
           card.className = "btn-asst-mode flex flex-col p-3 rounded-xl border border-[#262936] bg-[#161820] hover:bg-[#1a1d27] text-left transition cursor-pointer relative";
         }
@@ -3926,9 +3960,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const _icon = (name, cls) => (typeof uiIcon === 'function' ? uiIcon(name, cls) : '');
       if (label) {
         if (validMode === 'general') label.innerHTML = `${_icon('sparkles', 'w-3.5 h-3.5 text-emerald-400')}<span>General Assistant (Default)</span>`;
-        else if (validMode === 'developer') label.innerHTML = `${_icon('terminal', 'w-3.5 h-3.5 text-amber-400')}<span>DevOps &amp; Coding</span>`;
-        else if (validMode === 'concise') label.innerHTML = `${_icon('target', 'w-3.5 h-3.5 text-cyan-400')}<span>Zero-Chatter Direct</span>`;
-        else label.innerHTML = `${_icon('wrench', 'w-3.5 h-3.5 text-purple-400')}<span>Custom Instructions</span>`;
+        else if (validMode === 'developer') label.innerHTML = `${_icon('terminal', 'w-3.5 h-3.5 text-emerald-400')}<span>DevOps &amp; Coding</span>`;
+        else if (validMode === 'concise') label.innerHTML = `${_icon('target', 'w-3.5 h-3.5 text-emerald-400')}<span>Zero-Chatter Direct</span>`;
+        else label.innerHTML = `${_icon('wrench', 'w-3.5 h-3.5 text-emerald-400')}<span>Custom Instructions</span>`;
       }
 
       if (updatePrompt) {
@@ -4607,6 +4641,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const pillBlur = Number(cfg.pill_blur ?? 35);
       const pillSens = Number(cfg.pill_sensitivity ?? 1.2) || 1.2;
       setVal('cfg-pill-visibility', cfg.pill_visibility || 'active_only');
+      setVal('dict-mirror-pill-visibility', cfg.pill_visibility || 'active_only');
       setVal('cfg-pill-layout', cfg.pill_layout || 'vertical');
       setVal('cfg-pill-position', cfg.pill_position || 'right');
       setVal('cfg-pill-accent', cfg.pill_accent || 'gold');
@@ -4623,6 +4658,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setCheck('cfg-pill-show-text', Boolean(cfg.pill_show_text));
       setCheck('cfg-pill-hide-capture', Boolean(cfg.pill_hide_from_capture));
       setCheck('cfg-pill-show-transcript', cfg.pill_show_transcript !== false);
+      setCheck('dict-mirror-pill-show-transcript', cfg.pill_show_transcript !== false);
       setCheck('cfg-pill-auto-orient', cfg.pill_auto_orient !== false);
       const tOp = Math.max(20, Math.min(95, Number(cfg.pill_transcript_opacity ?? 58) || 58));
       const tSize = Math.max(9, Math.min(20, Number(cfg.pill_transcript_size ?? 12) || 12));
@@ -5276,6 +5312,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           if (id === 'cfg-pill-position') {
             currentConfig.pill_custom_x = -1;
             currentConfig.pill_custom_y = -1;
+          } else if (id === 'cfg-pill-visibility') {
+            const m = document.getElementById('dict-mirror-pill-visibility');
+            if (m) m.value = el.value;
+          } else if (id === 'cfg-pill-show-transcript') {
+            const m = document.getElementById('dict-mirror-pill-show-transcript');
+            if (m) m.checked = el.checked;
           }
           await saveAllConfig();
           if (id !== 'cfg-pill-visibility' || el.value !== 'hidden') {
@@ -5285,10 +5327,63 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
     });
 
+    document.getElementById('dict-mirror-pill-visibility')?.addEventListener('change', async (e) => {
+      const master = document.getElementById('cfg-pill-visibility');
+      if (master) master.value = e.target.value;
+      await saveAllConfig();
+      if (e.target.value !== 'hidden') {
+        window.api?.previewPill?.({ duration: 3.0 }).catch(() => {});
+      }
+    });
+    document.getElementById('dict-mirror-pill-show-transcript')?.addEventListener('change', async (e) => {
+      const master = document.getElementById('cfg-pill-show-transcript');
+      if (master) master.checked = e.target.checked;
+      await saveAllConfig();
+      window.api?.previewPill?.({ duration: 3.0 }).catch(() => {});
+    });
+    document.getElementById('btn-dict-preview-pill')?.addEventListener('click', async () => {
+      await saveAllConfig();
+      await window.api?.previewPill?.({ duration: 3.5 });
+    });
+    document.getElementById('btn-jump-pill-settings')?.addEventListener('click', () => {
+      switchView('general');
+      setActiveSettingsTab('windows');
+      setTimeout(() => {
+        document.getElementById('card-pill-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    });
+
     document.getElementById('btn-dash-reset-pill-pos')?.addEventListener('click', async () => {
       currentConfig.pill_custom_x = -1;
       currentConfig.pill_custom_y = -1;
       await saveAllConfig();
+      window.api?.previewPill?.({ duration: 3.0 }).catch(() => {});
+    });
+    document.getElementById('btn-dash-reset-pill-style')?.addEventListener('click', async () => {
+      const pillDefaults = {
+        pill_visibility: 'active_only',
+        pill_layout: 'vertical',
+        pill_scale: 1.0,
+        pill_text_size: 11,
+        pill_show_text: false,
+        pill_opacity: 95,
+        pill_blur: 35,
+        pill_sensitivity: 1.2,
+        pill_accent: 'gold',
+        pill_position: 'right',
+        pill_hide_from_capture: false,
+        pill_show_transcript: true,
+        pill_transcript_size: 12,
+        pill_transcript_opacity: 58,
+        pill_transcript_max_width: 320,
+        pill_auto_orient: true,
+        pill_custom_x: -1,
+        pill_custom_y: -1,
+      };
+      currentConfig = { ...currentConfig, ...pillDefaults };
+      populateConfigUI(currentConfig);
+      await saveAllConfig();
+      showToast('Pill Bar settings restored to defaults.', 'success');
       window.api?.previewPill?.({ duration: 3.0 }).catch(() => {});
     });
 
@@ -5364,9 +5459,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           'border-white/10', 'bg-[#181a22]'
         );
         if (isActive) {
-          if (mode === 'unrestricted') btn.classList.add('border-cyan-500/60', 'bg-cyan-500/10');
-          else if (mode === 'always_ask') btn.classList.add('border-emerald-500/50', 'bg-emerald-500/10');
-          else btn.classList.add('border-amber-500/50', 'bg-amber-500/10');
+          btn.classList.add('border-emerald-500/50', 'bg-emerald-500/10');
         } else {
           btn.classList.add('border-white/10', 'bg-[#181a22]');
         }
@@ -6175,9 +6268,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           const isActive = (b.dataset.lane === activeLaneFilter);
           b.setAttribute('aria-selected', isActive ? 'true' : 'false');
           if (isActive) {
-            b.className = activeLaneFilter === 'ai'
-              ? 'btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/40 cursor-pointer transition inline-flex items-center gap-1'
-              : 'btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1';
+            b.className = 'btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1';
           } else {
             b.className = 'btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-slate-200 cursor-pointer transition inline-flex items-center gap-1';
           }
@@ -6759,12 +6850,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const _icon = (n, c) => (typeof uiIcon === 'function' ? uiIcon(n, c) : '');
 
         return dividerHtml + `
-          <div data-dictation-id="${item.id}" class="group relative rounded-xl bg-[#14151b]/65 hover:bg-[#171922] border border-[#1d202b] hover:border-[#2a2e3d] transition px-4 py-3.5 flex items-start space-x-4 shadow-sm" style="box-shadow: inset 3px 0 0 ${isAiLane ? 'rgba(168, 85, 247, 0.55)' : 'rgba(16, 185, 129, 0.45)'};">
+          <div data-dictation-id="${item.id}" class="group relative rounded-xl bg-[#14151b]/65 hover:bg-[#171922] border border-[#1d202b] hover:border-[#2a2e3d] transition px-4 py-3.5 flex items-start space-x-4 shadow-sm" style="box-shadow: inset 3px 0 0 ${isAiLane ? 'rgba(245, 158, 11, 0.55)' : 'rgba(16, 185, 129, 0.45)'};">
             
             <!-- Left: Time, Lane & App Badge -->
             <div class="w-24 shrink-0 pt-0.5 flex flex-col space-y-1 select-none">
               <span class="text-xs text-slate-400 font-mono font-medium">${escapeHtml(timeDisplay)}</span>
-              ${isAiLane ? `<span class="text-[9px] text-purple-300 font-mono font-semibold w-fit bg-purple-500/15 px-1.5 py-0.5 rounded border border-purple-500/30 inline-flex items-center gap-1">${_icon('sparkles', 'w-2.5 h-2.5')}<span>AI</span></span>` : ''}
+              ${isAiLane ? `<span class="text-[9px] text-amber-300 font-mono font-semibold w-fit bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30 inline-flex items-center gap-1">${_icon('sparkles', 'w-2.5 h-2.5')}<span>AI</span></span>` : ''}
               ${appLabel ? `<span class="text-[10px] text-slate-500 font-mono truncate max-w-[88px] bg-[#181a24] px-1.5 py-0.5 rounded border border-[#242735]" title="${escapeHtml(item.app_name)}">${escapeHtml(appLabel)}</span>` : ''}
             </div>
 
@@ -7764,7 +7855,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           statusBadge.className = 'text-[9px] font-mono text-emerald-300 bg-emerald-500/20 border border-emerald-500/40 px-2 py-0.5 rounded-full';
         } else if (isDl) {
           statusBadge.textContent = `DOWNLOADING ${st.progress ? st.progress.percent : 0}%`;
-          statusBadge.className = 'text-[9px] font-mono text-cyan-300 bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 rounded-full';
+          statusBadge.className = 'text-[9px] font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full';
         } else if (isAvail) {
           statusBadge.textContent = `v${st.availableVersion} AVAILABLE`;
           statusBadge.className = 'text-[9px] font-mono text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-full';

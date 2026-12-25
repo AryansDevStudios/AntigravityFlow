@@ -1,6 +1,11 @@
 ; Custom NSIS Hooks for AntigravityFlow
 ; Registers instant Windows Registry HKCU Run entry and removes slow Startup-folder shortcuts.
 
+!macro customInit
+  ; Ensure background Python daemon releases all binary/EXE locks before upgrade/uninstall runs
+  nsExec::Exec 'taskkill /IM "AntigravityFlowDaemon.exe" /T /F'
+!macroend
+
 !macro customInstall
   ; Remove any slow Startup-folder shortcuts or scripts from legacy/manual installs
   Delete "$SMSTARTUP\AntigravityFlow.lnk"

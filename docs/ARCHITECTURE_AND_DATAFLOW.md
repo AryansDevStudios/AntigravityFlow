@@ -193,8 +193,10 @@ When `final_text` is non-empty:
 2. `db.expand_macro_text()` expands triggered speech macros interpolating `{date}`, `{time}`, `{datetime}`, `{clipboard}`, and `{cursor}`.
 3. **Dual-Lane Split**:
    - **AI Lane (`session_type == "ai"`)**: Dispatches `notify_assistant_bridge("query", final_text)` to Electron port `48199` so `ui/assistant.html` immediately submits the spoken prompt, and saves the entry with `session_type="ai"` asynchronously.
-   - **Dictation Lane (`session_type == "dictate"`)**: Evaluates `db.resolve_app_profile(app_name, window_title, cfg)` (overriding `enable_ai_polish` / `ai_preset_mode` for matching Code, Docs, or Chat apps).
-     - If AI polish is active, [`polish_with_gemini()`](../llm_refiner.py#L1591) builds a context envelope (`prompts.build_context_envelope` — scrubbing sensitive tokens via `crypto_audio.redact_secrets()` when `enable_secret_redaction` is enabled) and invokes `GetModelResponse`, retrying up to 2 live fallback models and falling back deterministically to `formatter.cleanup_transcript()` on failure.
+   - **Dictation Lane (`session_type == "dictate"`)**: Evaluates `db.resolve_app_profile(app_name, window_title, cfg)` (overriding `enable_ai_polish` / `ai_preset_mode` for matching Code, Docs, or Chat apps), then runs [`llm_refiner.process_dictation_output()`](../llm_refiner.py#L1958):
+     - Always produces a deterministic cleaned transcript first via `formatter.cleanup_transcript()` (removing fillers, stutters, repeated words, normalizing metrics/currencies, fixing punctuation spacing while preserving IPs/filenames/CamelCase, unless bypassed for a verbatim expanded speech macro).
+     - When AI polish is **OFF**, this deterministic cleaned transcript (plus automatic Hinglish/English conversion if Devanagari Hindi is present) is what gets pasted.
+     - When AI polish is **ON**, the cleaned transcript (rather than noisy raw ASR text) is passed inside `prompts.build_context_envelope` (scrubbed via `crypto_audio.redact_secrets()` when enabled) to `polish_with_gemini()` -> `GetModelResponse`, retrying up to 2 live fallback models and falling back to `_fallback_cleanup()` on failure.
      - If `smart_cursor_formatting` is enabled, `system_context.adjust_text_for_cursor_context()` fixes leading space and sentence casing based on trailing characters before the cursor.
 
 ### Step 6: Insertion & Background Encryption Persistence

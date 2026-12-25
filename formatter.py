@@ -175,13 +175,13 @@ def apply_app_profile(text: str, category: str) -> str:
     return text
 
 def clean_punctuation_and_flow(text: str) -> str:
-    """Fixes ASR artifacts: glued words, split questions, missing spaces after punctuation, and broken pause-periods."""
-    # 1. Glued words (e.g. thatThis -> that this, ButCan -> But can)
-    text = re.sub(r'([a-z])([A-Z][a-z])', r'\1 \2', text)
-    # Lowercase second word if preceded by common conjunctions/relative pronouns
-    text = re.sub(r'\b(that|which|who|if|as|like|because|then|and|but|or)\s+([A-Z][a-z]+)\b',
-                  lambda m: f"{m.group(1)} {m.group(2).lower()}" if m.group(2) not in ['I', 'Google', 'Windows', 'Antigravity'] else m.group(0),
-                  text)
+    """Fixes ASR artifacts: glued function words, split questions, missing spaces after prose punctuation, and broken pause-periods."""
+    # 1. Glued function words (e.g. thatThis -> that this, ButCan -> But can) without breaking CamelCase/PascalCase identifiers
+    text = re.sub(
+        r'\b(that|which|who|when|where|but|then|also|just)([A-Z][a-z]+)\b',
+        lambda m: f"{m.group(1)} {m.group(2) if m.group(2) == 'I' else m.group(2).lower()}",
+        text,
+    )
 
     # 2. Fix split questions caused by acoustic pause before predicate/object
     # e.g., "Can I use this anti-gravity? API itself to get the results of the chat." -> "Can I use this anti-gravity API itself to get the results of the chat?"
@@ -199,11 +199,14 @@ def clean_punctuation_and_flow(text: str) -> str:
         return m.group(0)
     text = re.sub(pattern_q, repl_q, text, flags=re.IGNORECASE)
 
-    # 3. Ensure space after punctuation if missing (e.g. "again.Out" -> "again. Out", "working?Like" -> "working? Like")
-    text = re.sub(r'([.?!,;:])([A-Za-z0-9])', r'\1 \2', text)
+    # 3. Ensure space after prose punctuation if missing without breaking filenames (.py), IPs (127.0.0.1), versions (v2.3.0), numbers (1,000), or times (12:30)
+    text = re.sub(r'([?!])([A-Za-z])', r'\1 \2', text)
+    text = re.sub(r'(?<=[a-z]{2})\.([A-Z][a-z]+)', r'. \1', text)
+    text = re.sub(r'([,;])([A-Za-z])', r'\1 \2', text)
+    text = re.sub(r'(?<=[A-Za-z]{2}):(?=[A-Za-z])', r': ', text)
 
-    # 4. Remove space before punctuation (e.g. "word , " -> "word, ")
-    text = re.sub(r'\s+([,.:;?!])', r'\1', text)
+    # 4. Remove horizontal spaces directly before punctuation (preserve line breaks)
+    text = re.sub(r'[ \t]+([,.:;?!])', r'\1', text)
 
     # 5. Clean broken mid-clause pause periods (e.g. "like it is. Just. Messing" -> "like it is just messing")
     pattern_pause = r'\b(is|was|are|were|be|been|that|which|if|as|like|because|just|kind of)\.\s+([A-Za-z]+)'

@@ -64,10 +64,13 @@ def retranscribe(item_id: int):
     if not final_text or not final_text.strip():
         raise RuntimeError("No transcription received from batch audio decoding.")
 
-    final_text = formatter.format_transcript(final_text.strip(), category)
-    final_text = db.expand_macro_text(final_text)
+    use_voice_cmds = bool(cfg.get("enable_voice_commands", True))
+    final_text = formatter.format_transcript(final_text.strip(), category, voice_commands=use_voice_cmds)
+    macro_expanded = db.expand_macro_text(final_text)
+    is_macro_expanded = (macro_expanded != final_text)
+    final_text = macro_expanded
 
-    # AI Polish + Hindi/Hinglish/English mode conversion
+    # AI Polish + Deterministic cleanup + Hindi/Hinglish/English mode conversion
     preset_mode = cfg.get("ai_preset_mode", "flow")
     saved_flow_presets = cfg.get("ai_flow_presets") if isinstance(cfg.get("ai_flow_presets"), dict) else {}
     sys_prompt = saved_flow_presets.get(preset_mode) or cfg.get("ai_system_prompt", "")
@@ -81,7 +84,8 @@ def retranscribe(item_id: int):
         window_title=window_title,
         category=category,
         use_polish=bool(cfg.get("enable_ai_polish", False)),
-        use_voice_cmds=bool(cfg.get("enable_voice_commands", True)),
+        use_voice_cmds=use_voice_cmds,
+        apply_cleanup=not is_macro_expanded,
     )
 
     # Update database and return full updated row

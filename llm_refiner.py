@@ -1782,12 +1782,18 @@ def _invoke_get_model_response(port: int, csrf_token: str, full_prompt: str, mod
     return (res.get("response") or "") if res.get("ok") else ""
 
 
-def _fallback_cleanup(clean_input: str, app_name: str = "", window_title: str = "", hindi_mode: str = "hinglish") -> str:
+def _fallback_cleanup(
+    clean_input: str,
+    app_name: str = "",
+    window_title: str = "",
+    hindi_mode: str = "hinglish",
+    voice_commands: bool = True,
+) -> str:
     """Deterministic cleanup fallback when AI refinement fails or is skipped."""
     try:
         mode = normalize_hindi_output_mode(hindi_mode)
         category = db.categorize_app(app_name, window_title) if (app_name or window_title) else "Other Tasks"
-        cleaned = formatter.cleanup_transcript(clean_input, category=category)
+        cleaned = formatter.cleanup_transcript(clean_input, category=category, voice_commands=voice_commands)
         out = cleaned if (cleaned and cleaned.strip()) else clean_input
         if mode == "hinglish" and formatter.contains_devanagari(out):
             out = formatter.transliterate_devanagari_to_hinglish(out)
@@ -1862,26 +1868,35 @@ def polish_with_gemini(
     app_name: str = "",
     window_title: str = "",
     system_ctx: dict = None,
-    config: dict = None
+    config: dict = None,
+    voice_commands: bool = True,
 ) -> str:
-    """Passes raw dictation text through local Antigravity AI to clean grammar,
+    """Passes pre-cleaned dictation text through local Antigravity AI to refine grammar,
     execute commands, or apply contextual user formatting according to active mode and context settings.
 
-    On model error/removal, retries live fallback models; if all AI calls fail, falls back to
-    deterministic transcript cleanup (`formatter.cleanup_transcript`) for clean usable output.
+    Runs deterministic transcript cleanup before sending to AI and, on model error/removal,
+    falls back cleanly to `formatter.cleanup_transcript()` for reliable usable output.
     """
     if not raw_text or not raw_text.strip():
         return raw_text
 
     cfg = config or {}
     hindi_mode = normalize_hindi_output_mode(cfg.get("dictation_hindi_mode", "hinglish"))
-    clean_input = raw_text.strip()
+    clean_input = _fallback_cleanup(
+        raw_text.strip(),
+        app_name=app_name,
+        window_title=window_title,
+        hindi_mode="devanagari",  # Keep native Devanagari intact here so AI can handle Hinglish/English mode explicitly
+        voice_commands=voice_commands,
+    )
     has_dev = formatter.contains_devanagari(clean_input)
     needs_script_conversion = (has_dev and hindi_mode != "devanagari") or (hindi_mode == "english" and formatter.looks_like_hinglish(clean_input))
 
     # Don't waste an LLM call on tiny 1-2 word utterances in regular flow mode unless Hindi script/translation conversion is needed
     if preset_mode not in ("generative", "custom") and len(clean_input.split()) < 3 and not needs_script_conversion:
-        return _fallback_cleanup(clean_input, app_name, window_title, hindi_mode=hindi_mode)
+        if hindi_mode == "hinglish" and has_dev:
+            return formatter.transliterate_devanagari_to_hinglish(clean_input)
+        return clean_input
 
     try:
         port, csrf_token = discover_server()
@@ -1953,8 +1968,9 @@ def process_dictation_output(
     category: str = "Other Tasks",
     use_polish: bool = False,
     use_voice_cmds: bool = True,
+    apply_cleanup: bool = True,
 ) -> str:
-    """Unified dictation post-processor applying AI polish and/or Hinglish/Devanagari/English conversion."""
+    """Unified dictation post-processor: runs deterministic transcript cleanup before AI polish and/or fast paste (unless bypassed for verbatim macro snippets)."""
     raw = str(text or "").strip()
     if not raw:
         return raw
@@ -1962,10 +1978,21 @@ def process_dictation_output(
     config = cfg if isinstance(cfg, dict) else {}
     hindi_mode = normalize_hindi_output_mode(config.get("dictation_hindi_mode", "hinglish"))
 
+    # Always prepare the deterministic cleaned transcript first (removes fillers, stutters, repeated words,
+    # fixes ASR punctuation/metrics, applies app formatting & vocabulary) without prematurely stripping Devanagari
+    if apply_cleanup:
+        try:
+            cleaned = formatter.cleanup_transcript(raw, category=category, voice_commands=use_voice_cmds)
+            cleaned_text = cleaned.strip() if (cleaned and cleaned.strip()) else raw
+        except Exception:
+            cleaned_text = raw
+    else:
+        cleaned_text = raw
+
     if use_polish:
         try:
             polished = polish_with_gemini(
-                raw,
+                cleaned_text,
                 model=model,
                 preset_mode=preset_mode,
                 system_prompt=system_prompt,
@@ -1973,35 +2000,36 @@ def process_dictation_output(
                 window_title=window_title,
                 system_ctx=system_ctx,
                 config=config,
+                voice_commands=use_voice_cmds,
             )
             if polished and polished.strip():
                 out = polished.strip()
             else:
-                out = _fallback_cleanup(raw, app_name, window_title, hindi_mode=hindi_mode)
+                out = _fallback_cleanup(cleaned_text, app_name, window_title, hindi_mode=hindi_mode, voice_commands=use_voice_cmds)
         except Exception:
-            out = _fallback_cleanup(raw, app_name, window_title, hindi_mode=hindi_mode)
+            out = _fallback_cleanup(cleaned_text, app_name, window_title, hindi_mode=hindi_mode, voice_commands=use_voice_cmds)
         if hindi_mode == "hinglish" and formatter.contains_devanagari(out):
             out = formatter.transliterate_devanagari_to_hinglish(out)
         return out
 
-    # Fast mode (AI polish disabled): convert/translate spoken Hindi automatically according to setting
-    has_dev = formatter.contains_devanagari(raw)
+    # AI Polish OFF: paste the cleaned transcript (plus automatic Hinglish/English conversion if spoken Hindi is present)
+    has_dev = formatter.contains_devanagari(cleaned_text)
     if hindi_mode == "hinglish" and has_dev:
         return convert_hindi_script(
-            raw,
+            cleaned_text,
             hindi_mode="hinglish",
             model=model,
             app_name=app_name,
             window_title=window_title,
             config=config,
         )
-    if hindi_mode == "english" and (has_dev or formatter.looks_like_hinglish(raw)):
+    if hindi_mode == "english" and (has_dev or formatter.looks_like_hinglish(cleaned_text)):
         return convert_hindi_script(
-            raw,
+            cleaned_text,
             hindi_mode="english",
             model=model,
             app_name=app_name,
             window_title=window_title,
             config=config,
         )
-    return raw
+    return cleaned_text

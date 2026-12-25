@@ -2,6 +2,16 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [2.3.0] - 2026-12-25
+
+### Added
+- **Organized Pill Bar & Windows Settings + Unified Workspace Palette (`ui/index.html`, `ui/assistant.html`, `ui/tailwind.css`)**: Added a dedicated **Pill Bar & Windows** Settings sub-tab (`#btn-stab-windows`) housing full Floating Pill Bar styling controls, **Reset Pill Position**, and AI Floating Window appearance sliders alongside a **Floating Pill Bar** summary & shortcut card inside Dictation Studio, organized **System & Backup**, unified scattered rainbow UI accents into a cohesive slate palette, renamed the floating panel `Indicator` tab to **Pill Bar** with live transcript width tuning (`#pill-cust-transcript-width`) and position reset (`#btn-panel-reset-pill-pos`), and extended `-webkit-app-region: drag` across the entire AI panel top header bar.
+
+### Fixed
+- **Automatic Post-Dictation Cleanup When AI Is OFF & Pre-AI Polishing (`llm_refiner.py`, `formatter.py`, `daemon.py`, `retranscribe.py`)**: Enabled deterministic `formatter.cleanup_transcript()` directly inside `process_dictation_output()` so verbal hesitation fillers (`um`, `uh`, `er`), stutters, repeated short words, ASR pause/punctuation glitches, and unit formatting are cleaned automatically before pasting even when AI Enhancement is disabled—and cleaned before passing text to `polish_with_gemini()` when AI Enhancement is enabled (bypassed safely for verbatim speech macros). Hardened `clean_punctuation_and_flow()` to leave IPs (`127.0.0.1`), times (`12:30`), versions, filenames (`main.py`), formatted numbers (`1,000`), and CamelCase identifiers (`TypeScript`, `JavaScript`, `GitHub`) intact.
+- **Floating Pill Capsule Text Clipping (`pill.py`)**: Replaced character-count width estimation with accurate PIL `textbbox` text-fit measurement (`_get_label_font_px`, `_measure_text_unscaled`, `_fit_label_for_max_width`, `_horiz_label_layout_metrics`, `_compute_dimensions`) and forced geometry resync on session/state changes so labels such as `Working...` never clip or collide with pill borders across horizontal/vertical/compact/large layouts.
+- **One-Click Silent In-App Update Handoff (`ui/updater.js`, `ui/installer.nsh`)**: Fixed Restart & Install Update failing or falling back to an interactive setup wizard by launching the detached PowerShell installer helper outside `$INSTDIR` (`cwd: updatesDir`, `Set-Location $env:TEMP`), cleanly clearing background app/daemon locks (`Stop-AppLocks`, NSIS `!macro customInit`), adding `-WorkingDirectory $env:TEMP` and `apply_update.log` diagnostics, and retrying `/S` cleanly.
+
 ## [2.2.1] - 2026-12-25
 
 ### Fixed
