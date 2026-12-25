@@ -2620,9 +2620,18 @@
 
             <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
               <input id="cfg-encrypt-text-history" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
-              <div>
-                <div class="text-slate-200 font-medium flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="lock" data-icon-class="w-3.5 h-3.5"></span><span>DPAPI Encrypted SQLite Text Vault</span></div>
-                <div class="text-[11px] text-slate-500 mt-0.5">Encrypts new dictations and AI chat transcripts at rest (<span class="font-mono text-slate-300">AFV2T:</span> AES-256-GCM + Windows DPAPI) inside SQLite.</div>
+              <div class="space-y-1.5">
+                <div class="text-slate-200 font-medium flex items-center gap-1.5 flex-wrap">
+                  <span class="text-amber-400 inline-flex items-center" data-icon="lock" data-icon-class="w-3.5 h-3.5"></span>
+                  <span>DPAPI Encrypted SQLite Text Vault</span>
+                  <span id="badge-encrypt-text-mode" class="text-[9px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 rounded">ENCRYPTED</span>
+                </div>
+                <div class="text-[11px] text-slate-400 leading-relaxed">
+                  Locks new dictations and AI chat text inside <span class="font-mono text-slate-300">flow.db</span> with AES-256-GCM tied to your Windows login.
+                </div>
+                <div id="note-encrypt-text-history" class="text-[10.5px] text-slate-500 leading-relaxed border-t border-[#242733] pt-1.5">
+                  <strong class="text-slate-300">If turned off:</strong> Only <em>newly saved</em> dictations &amp; chats are written as plain readable text in SQLite (faster external DB access). <strong class="text-slate-300">Older encrypted items &amp; voice audio (<span class="font-mono">.enc</span>) remain encrypted</strong> and still decrypt normally — nothing is lost or locked out.
+                </div>
               </div>
             </label>
           </div>
@@ -3424,8 +3433,8 @@
             <label class="flex items-start gap-2.5 p-3 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
               <input id="ob-encrypt-text" type="checkbox" class="w-4 h-4 accent-amber-500 rounded mt-0.5 cursor-pointer" checked>
               <div>
-                <div class="text-slate-200 font-medium">Encrypt Local History &amp; Recordings (Windows DPAPI AES-256-GCM)</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">Stores transcripts and voice vault files encrypted at rest under your Windows account.</div>
+                <div class="text-slate-200 font-medium">Encrypt Saved Dictation &amp; AI Chat Text (Windows DPAPI)</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Locks new transcripts inside <span class="font-mono text-slate-300">flow.db</span> to your Windows account. Turning off later writes new text plainly while older encrypted rows &amp; voice recordings (<span class="font-mono">.enc</span>) stay encrypted and still open normally.</div>
               </div>
             </label>
 
@@ -4263,6 +4272,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setCheck('cfg-secret-redaction', cfg.enable_secret_redaction !== false);
       setCheck('ai-mirror-secret-redaction', cfg.enable_secret_redaction !== false);
       setCheck('cfg-encrypt-text-history', cfg.encrypt_text_history !== false);
+      syncEncryptTextVaultNote(cfg.encrypt_text_history !== false);
       renderAiPinnedPromptsUI(
         Array.isArray(cfg.assistant_pinned_prompts) ? cfg.assistant_pinned_prompts : DEFAULT_PINNED_PROMPTS_LIST
       );
@@ -5026,6 +5036,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           } else if (id === 'cfg-app-profiles-enabled') {
             const box = document.getElementById('app-profiles-list');
             if (box) box.classList.toggle('opacity-45', !el.checked);
+          } else if (id === 'cfg-encrypt-text-history') {
+            syncEncryptTextVaultNote(el.checked);
           } else if (id === 'cfg-tts-service') {
             const b = document.getElementById('badge-tts-engine');
             if (b) b.textContent = el.value === 'windows-native' ? 'ON-DEVICE SAPI' : 'NEURAL + LOCAL FALLBACK';
@@ -5105,6 +5117,22 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       await saveAllConfig();
       await window.api?.previewPill?.({ duration: 3.5 });
     });
+
+    function syncEncryptTextVaultNote(isEncrypted) {
+      const badge = document.getElementById('badge-encrypt-text-mode');
+      const note = document.getElementById('note-encrypt-text-history');
+      if (badge) {
+        badge.textContent = isEncrypted ? 'ENCRYPTED' : 'PLAINTEXT NEW';
+        badge.className = isEncrypted
+          ? 'text-[9px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 rounded'
+          : 'text-[9px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded';
+      }
+      if (note) {
+        note.innerHTML = isEncrypted
+          ? '<strong class="text-slate-300">Active:</strong> New dictations &amp; chats are sealed in SQLite (<span class="font-mono">AFV2T:</span>). If turned off later, only newly saved rows become plain UTF-8 text — older encrypted items and <span class="font-mono">.enc</span> voice audio keep working normally.'
+          : '<strong class="text-amber-300">Off (Plaintext for new entries):</strong> New dictations &amp; chats save as readable UTF-8 inside <span class="font-mono">flow.db</span>. Previously encrypted items and all <span class="font-mono">.enc</span> voice recordings remain encrypted and still open normally.';
+      }
+    }
 
     function applyExecutionModeUI(modeVal, cmdsEnabled = true) {
       const mode = modeVal || 'review_dangerous';
