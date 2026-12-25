@@ -1025,11 +1025,13 @@ def _rpc_post_json(port: int, csrf_token: str, method: str, payload: dict = None
         res = conn.getresponse()
         raw = res.read()
         gs = res.getheader("grpc-status")
+        data, t_gs, _t_gm = llm_refiner._parse_grpc_web_unary_body(raw)
+        if gs in (None, "", "0") and t_gs not in (None, "", "0"):
+            gs = t_gs
         if res.status != 200 or (gs is not None and gs not in ("0", "")):
             return {}
-        if len(raw) >= 5:
-            l = int.from_bytes(raw[1:5], "big")
-            return json.loads(raw[5:5+l].decode("utf-8", errors="replace")) or {}
+        if isinstance(data, dict):
+            return data
     except Exception:
         pass
     finally:

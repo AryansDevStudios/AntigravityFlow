@@ -2,6 +2,16 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [2.3.4] - 2026-12-25
+
+### Fixed
+- **`Win + Alt` Dictation Hotkey Reliability & `AltGr` / Onboarding Fix (`daemon.py`, `ui/index.html`, `tests/run_all_checks.py`)**:
+  - Fixed `_extra_physical_keys_down()` rejecting `Win + Right Alt` (`AltGr`, scan code `541`) on English (India), UK, and International Windows layouts where the OS simultaneously asserts `VK_CONTROL` (`0x11` / `0xA2`) alongside `VK_RMENU` (`0xA5`).
+  - Fixed First-Launch Onboarding Step 3 (`#ob-dictation-mode`) saving `dictation_mode: "ptt"` instead of `"push_to_talk"`, which disabled `Win + Alt` / `Win + Alt + H` while leaving `Win + Ctrl` working; added `HotkeyManager._normalize_mode()` plus UI config normalization so existing `"ptt"` configs recover automatically.
+  - Hardened `HotkeyManager.handle_event()` to ignore unmapped Windows mask keys (`vk=0xFF` / `None` / `"unknown"`), prune stale non-modifier keys after dropped `WM_KEYUP`s via `GetAsyncKeyState`, and prevent `AltGraph` `event.ctrlKey` contamination during Settings hotkey recording (`setupKeyRecorder`).
+- **Account & Quota Fetch Regression + gRPC Dict Response Preservation (`llm_refiner.py`, `quota_service.py`, `assistant_service.py`, `daemon.py`, `ui/preload.js`, `ui/main.js`, `ui/index.html`)**: Fixed `_parse_grpc_web_unary_body()` converting nested dictionary `response` payloads (used by `RetrieveUserQuotaSummary` and `GetAvailableModels`) into Python strings via `str(obj["response"])`, which broke `quota_service.get_quota_summary()` (`AttributeError: 'str' object has no attribute 'get'`) in `v2.3.2`–`v2.3.3`. Preserved nested `dict` payloads cleanly while keeping multi-frame string concatenation for `GetModelResponse`, unified `assistant_service._rpc_post_json()` onto `_parse_grpc_web_unary_body()`, iterated all running Hub servers when resolving Unified Login sessions, guarded `/assistant/quota` daemon HTTP error paths, and added force-refresh support on manual quota refresh (`loadQuotaSummary(true)`).
+- **Regression Coverage (`tests/run_all_checks.py`)**: Added `test_quota_and_dict_grpc_response_parsing()` testing `RetrieveUserQuotaSummary` dict decoding, multi-frame text concatenation, and end-to-end `quota_service.get_quota_summary()`, and extended `test_hp_emoji_macro_and_modifier_chord_isolation()` for `Win + Left Alt`, `Win + Right Alt (AltGr)`, legacy `mode="ptt"`, unmapped OS mask events, and stale ghost key pruning.
+
 ## [2.3.3] - 2026-12-25
 
 ### Fixed

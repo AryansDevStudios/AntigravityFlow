@@ -1429,8 +1429,11 @@ def start_daemon_control_server(daemon_instance, port=48198):
                 self._send_json(200, {"success": True, **ag_info})
                 return
             elif req_path == "/assistant/quota":
-                import quota_service
-                res = quota_service.get_quota_summary()
+                try:
+                    import quota_service
+                    res = quota_service.get_quota_summary()
+                except Exception as q_err:
+                    res = {"success": False, "error": str(q_err)}
                 self._send_json(200, res)
                 return
             elif req_path == "/assistant/vocabulary":
@@ -1852,12 +1855,12 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     self.wfile.write(json.dumps({"success": bool(item), "data": item}, ensure_ascii=False).encode('utf-8'))
                     return
                 elif req_path == "/assistant/quota":
-                    import quota_service
-                    res = quota_service.get_quota_summary()
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/json')
-                    self.end_headers()
-                    self.wfile.write(json.dumps(res, ensure_ascii=False).encode('utf-8'))
+                    try:
+                        import quota_service
+                        res = quota_service.get_quota_summary()
+                    except Exception as q_err:
+                        res = {"success": False, "error": str(q_err)}
+                    self._send_json(200, res)
                     return
                 elif req_path == "/dictation/undo-last":
                     threading.Thread(target=daemon_instance.trigger_undo_last_paste, daemon=True).start()
@@ -1935,7 +1938,7 @@ class HotkeyManager:
         on_cancel=None,
         on_summon=None,
     ):
-        self.mode_setting = mode  # "both", "push_to_talk", "toggle"
+        self.mode_setting = self._normalize_mode(mode, default="both")  # "both", "push_to_talk", "toggle"
         self.dictate_toggle_keys = self._normalize_combo(toggle_hotkey)
         self.dictate_ptt_keys = self._normalize_combo(ptt_hotkey)
         self.paste_last_keys = self._normalize_combo(paste_last_hotkey)
@@ -1952,7 +1955,7 @@ class HotkeyManager:
         self.ai_ptt_keys = self._normalize_combo(ai_ptt_hotkey)
         self.ai_toggle_keys = self._normalize_combo(ai_toggle_hotkey)
         self.ai_alias_keys = self._normalize_combo(ai_hotkey)
-        self.ai_mode = ai_mode  # "both", "hold", "toggle"
+        self.ai_mode = self._normalize_mode(ai_mode, default="both", ai=True)  # "both", "hold", "toggle"
         self.enable_ai_hotkey = enable_ai_hotkey
 
         self.on_start = on_start  # callback(mode, session_type="dictate"|"ai")
@@ -1987,6 +1990,17 @@ class HotkeyManager:
         else:
             threading.Thread(target=notify_assistant_bridge, args=("summon", ""), daemon=True).start()
 
+    @staticmethod
+    def _normalize_mode(mode, default: str = "both", ai: bool = False) -> str:
+        raw = str(mode or "").strip().lower().replace("-", "_").replace(" ", "_")
+        if raw in ("both", "dual", "auto"):
+            return "both"
+        if raw in ("toggle", "hands_free", "handsfree", "ai_toggle"):
+            return "toggle"
+        if raw in ("push_to_talk", "pushtotalk", "ptt", "hold", "ai_ptt"):
+            return "hold" if ai else "push_to_talk"
+        return default
+
     def _is_pure_modifier_combo(self, combo: set) -> bool:
         return bool(combo) and combo.issubset({"windows", "alt", "ctrl", "shift"})
 
@@ -1996,8 +2010,19 @@ class HotkeyManager:
             return False
         try:
             u32 = ctypes.windll.user32
+            # On English (India)/UK/Intl layouts, Right Alt (AltGr) makes Windows assert VK_CONTROL (0x11)
+            # and VK_LCONTROL (0xA2) alongside VK_RMENU (0xA5). Allow Win+AltGr when physical Ctrl is not held.
+            altgr_synth_ctrl = (
+                "alt" in combo
+                and "ctrl" not in combo
+                and "ctrl" not in self.currently_pressed
+                and bool(u32.GetAsyncKeyState(0xA5) & 0x8000)
+                and not (u32.GetAsyncKeyState(0xA3) & 0x8000)
+            )
             for mod_name in ("windows", "alt", "ctrl", "shift"):
                 if mod_name not in combo:
+                    if mod_name == "ctrl" and altgr_synth_ctrl:
+                        continue
                     for vk in self._key_name_to_vks(mod_name):
                         if u32.GetAsyncKeyState(vk) & 0x8000:
                             return True
@@ -2215,7 +2240,7 @@ class HotkeyManager:
         enable_ai_hotkey=True
     ):
         with self._lock:
-            self.mode_setting = mode
+            self.mode_setting = self._normalize_mode(mode, default="both")
             self.dictate_toggle_keys = self._normalize_combo(toggle_hotkey)
             self.dictate_ptt_keys = self._normalize_combo(ptt_hotkey)
             self.paste_last_keys = self._normalize_combo(paste_last_hotkey)
@@ -2231,7 +2256,7 @@ class HotkeyManager:
             self.ai_ptt_keys = self._normalize_combo(ai_ptt_hotkey)
             self.ai_toggle_keys = self._normalize_combo(ai_toggle_hotkey)
             self.ai_alias_keys = self._normalize_combo(ai_hotkey)
-            self.ai_mode = ai_mode
+            self.ai_mode = self._normalize_mode(ai_mode, default="both", ai=True)
             self.enable_ai_hotkey = enable_ai_hotkey
 
     def _normalize_combo(self, combo_str):
@@ -2298,12 +2323,12 @@ class HotkeyManager:
         synth_extra = getattr(sys_ctx, "SYNTHETIC_KEY_EXTRA_INFO", None)
         if synth_extra is not None and getattr(event, "extra_info", None) == synth_extra:
             return
-        name = event.name.lower() if event.name else ""
+        name = event.name.lower().strip() if event.name else ""
         sc = getattr(event, 'scan_code', None)
 
         if sc in (91, 92, 57435, 57436) or "windows" in name or name in ("win", "left win", "right win") or "meta" in name:
             name = "windows"
-        elif sc in (56, 57400) or "alt" in name or "menu" in name:
+        elif sc in (56, 57400, 541) or "alt" in name or "menu" in name:
             name = "alt"
         elif sc in (29, 57373) or "ctrl" in name or "control" in name:
             name = "ctrl"
@@ -2311,6 +2336,10 @@ class HotkeyManager:
             name = "shift"
         elif sc in (58,) or "caps" in name:
             name = "caps lock"
+
+        # Ignore unmapped/phantom OS mask events (e.g. vk=0xFF Start Menu suppression) so they cannot poison chords
+        if not name or name == "unknown":
+            return
 
         with self._lock:
             # 0. Temporarily disable dictation trigger while recording new keys in settings or actively pasting
@@ -2320,17 +2349,23 @@ class HotkeyManager:
                 return
 
             if event.event_type == "down":
-                # Hardware-level modifier synchronization to prevent ghost keys from Windows key-up drops
+                # Hardware-level key synchronization to prevent ghost keys from Windows key-up drops
                 try:
                     u32 = ctypes.windll.user32
-                    if not ((u32.GetAsyncKeyState(0x5B) & 0x8000) or (u32.GetAsyncKeyState(0x5C) & 0x8000)):
-                        self.currently_pressed.discard("windows")
-                    if not (u32.GetAsyncKeyState(0x12) & 0x8000):
-                        self.currently_pressed.discard("alt")
-                    if not (u32.GetAsyncKeyState(0x11) & 0x8000):
-                        self.currently_pressed.discard("ctrl")
-                    if not (u32.GetAsyncKeyState(0x10) & 0x8000):
-                        self.currently_pressed.discard("shift")
+                    for mod_name, vks in (
+                        ("windows", (0x5B, 0x5C)),
+                        ("alt", (0x12, 0xA4, 0xA5)),
+                        ("ctrl", (0x11, 0xA2, 0xA3)),
+                        ("shift", (0x10, 0xA0, 0xA1)),
+                    ):
+                        if not any(u32.GetAsyncKeyState(vk) & 0x8000 for vk in vks):
+                            self.currently_pressed.discard(mod_name)
+                    for pressed_k in list(self.currently_pressed):
+                        if pressed_k in ("windows", "alt", "ctrl", "shift") or pressed_k == name:
+                            continue
+                        k_vks = self._key_name_to_vks(pressed_k)
+                        if k_vks and not any(u32.GetAsyncKeyState(vk) & 0x8000 for vk in k_vks):
+                            self.currently_pressed.discard(pressed_k)
                     # Reset latched toggle-press guards if Windows dropped a prior WM_KEYUP
                     if self.toggle_active_press and (not self.dictate_toggle_keys or not self.is_combo_physically_down(self.dictate_toggle_keys)):
                         self.toggle_active_press = False
@@ -2588,7 +2623,7 @@ class DictationDaemon:
         self.enable_context_cascade = self.cfg.get("enable_context_cascade", True)
         self.toggle_hotkey = self.cfg.get("toggle_hotkey", self.cfg.get("hotkey", "windows+alt+h"))
         self.ptt_hotkey = self.cfg.get("push_to_talk_hotkey", "windows+alt")
-        self.dictation_mode = self.cfg.get("dictation_mode", "both")
+        self.dictation_mode = HotkeyManager._normalize_mode(self.cfg.get("dictation_mode", "both"), default="both")
 
         self.port = None
         self.csrf_token = None
@@ -4303,7 +4338,7 @@ class DictationDaemon:
                 pass
             self.toggle_hotkey = self.cfg.get("toggle_hotkey", self.cfg.get("hotkey", "windows+alt+h"))
             self.ptt_hotkey = self.cfg.get("push_to_talk_hotkey", "windows+alt")
-            self.dictation_mode = self.cfg.get("dictation_mode", "both")
+            self.dictation_mode = HotkeyManager._normalize_mode(self.cfg.get("dictation_mode", "both"), default="both")
             self.enable_sound = self.cfg.get("enable_sound", True)
             self.auto_mute_media_on_dictate = self.cfg.get("auto_mute_media_on_dictate", True)
             if not self.auto_mute_media_on_dictate:

@@ -1748,11 +1748,148 @@ def test_hp_emoji_macro_and_modifier_chord_isolation():
         release("ctrl", sc=29)
         release("windows", sc=91)
         assert ("ai_ptt", "ai") in stops and not summons, f"Expected ai_ptt stop without summon, got stops={stops}, summons={summons}"
+
+        # 9. Clean Win + Left Alt hold starts ('ptt', 'dictate') and stops on release
+        hm.sync_session_state(False)
+        starts.clear()
+        stops.clear()
+        summons.clear()
+        press("windows", sc=91)
+        press("alt", sc=56)
+        time.sleep(0.11)
+        assert ("ptt", "dictate") in starts, f"Expected Win+Left Alt ptt start, got starts={starts}"
+        assert hm.is_combo_physically_down({"windows", "alt"}) is True
+        release("alt", sc=56)
+        release("windows", sc=91)
+        assert ("ptt", "dictate") in stops, f"Expected Win+Left Alt ptt stop, got stops={stops}"
+
+        # 10. Win + Right Alt (AltGr sc=541 on English-India/UK/Intl): asserts VK_CONTROL+VK_LCONTROL+VK_RMENU+VK_MENU
+        # Must work cleanly in both Win-first and AltGr-first order, even with legacy onboarding mode='ptt'
+        hm_ptt = daemon_mod.HotkeyManager(
+            mode="ptt",
+            toggle_hotkey="windows+alt+h",
+            ptt_hotkey="windows+alt",
+            ai_ptt_hotkey="windows+ctrl",
+            ai_toggle_hotkey="windows+ctrl+h",
+            ai_mode="both",
+            on_start=lambda *a: starts.append(a),
+            on_stop=lambda *a: stops.append(a),
+        )
+        assert hm_ptt.mode_setting == "push_to_talk"
+        starts.clear()
+        stops.clear()
+        fake_u32.down_vks.update({0x5B})
+        hm_ptt.handle_event(_Evt("left windows", "down", sc=91))
+        fake_u32.down_vks.update({0x11, 0xA2, 0x12, 0xA5})  # OS asserts LCtrl+RMenu for AltGr
+        hm_ptt.handle_event(_Evt("alt gr", "down", sc=541))
+        time.sleep(0.11)
+        assert ("ptt", "dictate") in starts, f"Win+Right Alt (AltGr) blocked as phantom Ctrl! starts={starts}"
+        assert hm_ptt.is_combo_physically_down({"windows", "alt"}) is True
+        fake_u32.down_vks.difference_update({0x11, 0xA2, 0x12, 0xA5})
+        hm_ptt.handle_event(_Evt("alt gr", "up", sc=541))
+        fake_u32.down_vks.discard(0x5B)
+        hm_ptt.handle_event(_Evt("left windows", "up", sc=91))
+        assert ("ptt", "dictate") in stops
+        hm_ptt._cancel_pending_ptt(poison=False)
+
+        # 11. Unmapped Windows mask event (vk=0xFF -> name=None/'unknown') & stale non-modifier ghost key ('tab') must not block Win+Alt
+        hm.sync_session_state(False)
+        starts.clear()
+        stops.clear()
+        hm.currently_pressed.add("tab")  # simulates dropped Alt+Tab WM_KEYUP while VK_TAB (0x09) is actually up
+        press("alt", sc=56)
+        press("windows", sc=91)
+        hm.handle_event(_Evt(None, "down", sc=-255))
+        hm.handle_event(_Evt("unknown", "down", sc=0))
+        time.sleep(0.11)
+        assert ("ptt", "dictate") in starts, f"Win+Alt blocked by stale key or unmapped OS event: starts={starts}, pressed={hm.currently_pressed}"
+        release("windows", sc=91)
+        release("alt", sc=56)
+        assert ("ptt", "dictate") in stops
+
+        # 12. Real physical Left Ctrl + Win + AltGr must STILL stay blocked (only pure Win+AltGr passes)
+        hm.sync_session_state(False)
+        starts.clear()
+        summons.clear()
+        press("ctrl", sc=29)
+        fake_u32.down_vks.update({0x5B, 0x11, 0xA2, 0x12, 0xA5})
+        hm.handle_event(_Evt("left windows", "down", sc=91))
+        hm.handle_event(_Evt("alt gr", "down", sc=541))
+        time.sleep(0.10)
+        assert not starts and not summons, f"Real Ctrl+Win+AltGr unexpectedly fired: starts={starts}, summons={summons}"
+        fake_u32.down_vks.difference_update({0x5B, 0x12, 0xA5})
+        hm.handle_event(_Evt("alt gr", "up", sc=541))
+        hm.handle_event(_Evt("left windows", "up", sc=91))
+        release("ctrl", sc=29)
     finally:
         hm._cancel_pending_ptt(poison=False)
         ctypes.windll.user32 = orig_u32
 
     print("[PASS] HP Emoji F1 Macro Isolation + Pure-Modifier Chord Settle + Clean Win+Ctrl Taps/Holds")
+
+
+def test_quota_and_dict_grpc_response_parsing():
+    """Verifies _parse_grpc_web_unary_body preserves dict responses (RetrieveUserQuotaSummary / GetAvailableModels) and end-to-end quota retrieval."""
+    import json as _json
+    import tempfile
+    import llm_refiner
+    import quota_service
+    import db
+
+    # 1. Dict 'response' payloads must stay dicts (not stringified via str(...)), while multi-frame strings concatenate
+    quota_payload = {
+        "response": {
+            "groups": [
+                {"displayName": "Gemini Models", "buckets": [{"window": "weekly", "remainingFraction": 0.6}, {"window": "5h", "remainingFraction": 0.8}]}
+            ]
+        }
+    }
+    raw_q = llm_refiner.make_grpc_web_frame(_json.dumps(quota_payload).encode("utf-8"), flag=0)
+    parsed_q, tgs_q, _ = llm_refiner._parse_grpc_web_unary_body(raw_q)
+    assert isinstance(parsed_q.get("response"), dict), f"Quota response must stay dict, got {type(parsed_q.get('response'))}"
+    assert parsed_q["response"]["groups"][0]["displayName"] == "Gemini Models"
+
+    raw_str = (
+        llm_refiner.make_grpc_web_frame(_json.dumps({"response": "Part A "}).encode("utf-8"), flag=0)
+        + llm_refiner.make_grpc_web_frame(_json.dumps({"response": "Part B"}).encode("utf-8"), flag=0)
+    )
+    parsed_s, _, _ = llm_refiner._parse_grpc_web_unary_body(raw_str)
+    assert parsed_s.get("response") == "Part A Part B"
+
+    # 2. End-to-end quota_service.get_quota_summary() over mocked gRPC-web frame
+    tmp_dir = tempfile.mkdtemp(prefix="af_quota_chk_")
+    orig_data, orig_cfg, orig_db, orig_init = db.DATA_DIR, db.CONFIG_PATH, db.DB_PATH, db._DB_INITIALIZED
+    orig_auth = llm_refiner.get_antigravity_auth_status
+    orig_disc = llm_refiner.discover_server
+    orig_live_probe = llm_refiner._probe_live_auth_on_server
+    orig_grpc_post = llm_refiner._grpc_web_post
+    try:
+        db.close_cached_db()
+        db.DATA_DIR = tmp_dir
+        db.CONFIG_PATH = os.path.join(tmp_dir, "config.json")
+        db.DB_PATH = os.path.join(tmp_dir, "flow.db")
+        db._DB_INITIALIZED = False
+
+        llm_refiner.get_antigravity_auth_status = lambda **kw: {"installed": True, "authenticated": True, "logged_out": False, "email": "friend@example.com", "name": "Friend User"}
+        llm_refiner.discover_server = lambda **kw: (4186, "tok")
+        user_status_obj = {"email": "friend@example.com", "name": "Friend User", "planStatus": {"planInfo": {"planName": "Pro"}, "availablePromptCredits": 250, "availableFlowCredits": 50}}
+        llm_refiner._probe_live_auth_on_server = lambda p, t, timeout=2.0: {"reachable": True, "authenticated": True, "email": "friend@example.com", "name": "Friend User", "user_status": user_status_obj}
+        llm_refiner._grpc_web_post = lambda p, t, method, body, timeout=3.0: (200, "0", "", raw_q)
+
+        q_out = quota_service.get_quota_summary()
+        assert q_out.get("success") is True and q_out.get("authenticated") is True
+        assert q_out["user"]["email"] == "friend@example.com" and q_out["user"]["planBadge"] == "Google AI Pro"
+        assert q_out["gemini"]["weeklyPercentRemaining"] == 60.0 and q_out["gemini"]["fiveHourPercentRemaining"] == 80.0
+    finally:
+        llm_refiner.get_antigravity_auth_status = orig_auth
+        llm_refiner.discover_server = orig_disc
+        llm_refiner._probe_live_auth_on_server = orig_live_probe
+        llm_refiner._grpc_web_post = orig_grpc_post
+        db.close_cached_db()
+        db.DATA_DIR, db.CONFIG_PATH, db.DB_PATH, db._DB_INITIALIZED = orig_data, orig_cfg, orig_db, orig_init
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    print("[PASS] Dict vs String gRPC Frame Decoding + Account & Quota Fetch Recovery")
 
 
 def main():
@@ -1777,6 +1914,7 @@ def main():
     test_assistant_bubble_stream_no_ref_error()
     test_assistant_cascade_error_and_multiframe_recovery()
     test_hp_emoji_macro_and_modifier_chord_isolation()
+    test_quota_and_dict_grpc_response_parsing()
     print("\nAll automated security & architecture checks PASSED!")
 
 

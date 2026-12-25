@@ -25,7 +25,7 @@ contextBridge.exposeInMainWorld('api', {
   saveVocabulary: (vocab) => ipcRenderer.invoke('save-vocabulary', vocab),
 
   // Quota & User Allowance Summary
-  getQuotaSummary: () => ipcRenderer.invoke('get-quota-summary'),
+  getQuotaSummary: (opts) => ipcRenderer.invoke('get-quota-summary', opts),
   getUserCache: () => ipcRenderer.invoke('get-user-cache'),
   getAvailableModels: (opts) => ipcRenderer.invoke('get-available-models', opts),
   getDaemonStatus: () => ipcRenderer.invoke('get-daemon-status'),

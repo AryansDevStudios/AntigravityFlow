@@ -1,19 +1,24 @@
-## AntigravityFlow v2.3.3
+## AntigravityFlow v2.3.4
 
-**Hotfix Release: Prevents HP Laptop `F1` Emoji Key & Windows Hardware Macro Chords from Accidentally Opening AntigravityFlow AI.**
+**Hotfix Release: Fixes `Win + Alt` Dictation Hotkey Reliability (`AltGr` / Onboarding Mode) & Restores Antigravity Account, Plan & Quota Fetch.**
 
 ---
 
-### 🔧 Fix Included in v2.3.3
+### 🔧 Fixes Included in v2.3.4
 
-- **HP Emoji Key / Windows Macro Chord Isolation (`daemon.py`)**:
-  - Dedicated laptop Emoji/Office hardware keys (such as the HP `F1` Emoji key) emit rapid composite modifier macros (`Ctrl + Win + Alt + Shift + Space` / `Win + Ctrl + ...`) that previously matched the `Win + Ctrl` quick-tap (`< 220ms`) trigger and popped up the AntigravityFlow AI window unexpectedly.
-  - Updated `HotkeyManager._blocked_keys_for()` to block all extraneous modifier keys (including `Shift`), added exact-combo validation and a `65ms` pure-modifier settle & combo-poisoning window (`_arm_pending_ptt()`, `_cancel_pending_ptt()`, `_extra_physical_keys_down()`, and an `18ms` minimum physical tap threshold) so OEM macro bursts and OS shortcuts (`Win + Ctrl + D`, `Shift + Win + Ctrl + ...`) never fire AI or dictation while clean `Win + Ctrl` taps/holds and `Win + Ctrl + H` toggles continue working normally.
-  - Removed Pause/Break extended prefix scan code `57629` (`0xE11D`) from aliasing to `ctrl`.
+- **`Win + Alt` Dictation Hotkey Fix (`daemon.py`, `ui/index.html`)**:
+  - Fixed `Win + Right Alt` (`AltGr`, scan code `541`) being falsely blocked on English (India), UK, and International Windows keyboard layouts where Windows asserts synthetic `VK_CONTROL` (`0x11` / `0xA2`) alongside `VK_RMENU` (`0xA5`).
+  - Fixed First-Launch Onboarding Step 3 saving `dictation_mode: "ptt"` instead of `"push_to_talk"`, which silently disabled `Win + Alt` dictation while keeping `Win + Ctrl` active; automatically normalizes legacy `"ptt"` settings in both the daemon and dashboard.
+  - Ignored unmapped OS mask events (`vk=0xFF` / `None` / `"unknown"`) and cleared stale non-modifier keys after missed `WM_KEYUP`s so Windows menu/focus transitions cannot poison `Win + Alt`, and fixed `AltGraph` recording in Settings hotkey capture.
+- **Account, Plan & Quota Fetch Restoration (`llm_refiner.py`, `quota_service.py`, `assistant_service.py`)**:
+  - Fixed a regression introduced in `v2.3.2` where `_parse_grpc_web_unary_body()` coerced object-typed `response` fields (returned by `RetrieveUserQuotaSummary` and `GetAvailableModels`) to strings (`str(obj["response"])`), causing `quota_service.get_quota_summary()` to fail with `AttributeError: 'str' object has no attribute 'get'`.
+  - Now preserves nested `dict` `response` objects intact while keeping multi-frame string concatenation for `GetModelResponse`, unifies `assistant_service._rpc_post_json()` onto `_parse_grpc_web_unary_body()`, and iterates through all active host-bridge Hub servers when resolving Unified Login sessions.
+- **Dashboard Quota Force-Refresh & Error Handling (`daemon.py`, `ui/preload.js`, `ui/main.js`, `ui/index.html`)**:
+  - Added guarded JSON error responses on `GET/POST /assistant/quota` and added `{ force: true }` cache bypass + user toast error feedback when clicking **Refresh Quota**.
 - **Regression Coverage (`tests/run_all_checks.py`)**:
-  - Added `test_hp_emoji_macro_and_modifier_chord_isolation()` verifying Emoji hardware macros (`Ctrl+Win+Alt+Shift+Space`), reversed macro order, OS chords, sub-18ms bursts, Pause scan code `57629`, and clean `Win+Ctrl` / `Win+Ctrl+H` activation.
+  - Added `test_quota_and_dict_grpc_response_parsing()` and extended `test_hp_emoji_macro_and_modifier_chord_isolation()` to cover `Win + Left Alt`, `Win + Right Alt (AltGr)`, legacy `mode="ptt"`, unmapped OS mask keys, and stale ghost key cleanup.
 
-*(Includes all `v2.3.2`–`v2.3.0` improvements: multi-frame gRPC decoding & live model auto-refresh, fixed `bubbleApi is not defined` AI panel crash, always-on deterministic pre-AI & AI-Off transcript cleanup, PIL `textbbox` pill sizing, organized Pill Bar & Windows settings, and lock-free silent `/S` updater handoff.)*
+*(Includes all `v2.3.3`–`v2.3.0` updates: HP `F1` Emoji macro hotkey isolation, multi-frame gRPC fallback & live catalog auto-refresh, `bubbleApi` fix, always-on deterministic pre-AI & AI-Off transcript cleanup, PIL `textbbox` pill sizing, organized Pill Bar & Windows controls, and lock-free silent `/S` updater handoff.)*
 
 ---
 
@@ -21,7 +26,7 @@
 
 Each installer below is an **all-in-one standalone installer & updater** bundling the Electron UI, native daemon, Edge TTS voices, and Antigravity bridges (no Python installation required):
 
-- **[AntigravityFlow-Installer-2.3.3-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.3/AntigravityFlow-Installer-2.3.3-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
-- **[AntigravityFlow-Setup-2.3.3-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.3/AntigravityFlow-Setup-2.3.3-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
-- **[AntigravityFlow-Setup-2.3.3-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.3/AntigravityFlow-Setup-2.3.3-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
-- **[AntigravityFlow-Setup-2.3.3-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.3/AntigravityFlow-Setup-2.3.3-x32.exe)**: Windows 32-bit (x86 PCs)
+- **[AntigravityFlow-Installer-2.3.4-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.4/AntigravityFlow-Installer-2.3.4-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
+- **[AntigravityFlow-Setup-2.3.4-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.4/AntigravityFlow-Setup-2.3.4-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
+- **[AntigravityFlow-Setup-2.3.4-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.4/AntigravityFlow-Setup-2.3.4-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
+- **[AntigravityFlow-Setup-2.3.4-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.3.4/AntigravityFlow-Setup-2.3.4-x32.exe)**: Windows 32-bit (x86 PCs)

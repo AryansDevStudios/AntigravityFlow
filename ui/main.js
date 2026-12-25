@@ -2397,9 +2397,10 @@ function reconcileMainAuthCache(isLoggedOut, liveEmail = '') {
 }
 
 // Retrieve live Antigravity user quota and word allowance approximations
-ipcMain.handle('get-quota-summary', async () => {
+ipcMain.handle('get-quota-summary', async (event, opts) => {
+  const force = Boolean(opts && opts.force);
   const now = Date.now();
-  if (!lastKnownLoggedOut && quotaCache && !quotaCache.loggedOut && (now - quotaCacheTime < 20000)) {
+  if (!force && !lastKnownLoggedOut && quotaCache && !quotaCache.loggedOut && (now - quotaCacheTime < 20000)) {
     return quotaCache;
   }
   if (inFlightQuotaPromise) {

@@ -854,7 +854,8 @@ def _parse_grpc_web_unary_body(raw: bytes) -> tuple:
 
     pos = 0
     n = len(raw)
-    resp_parts = []
+    resp_str_parts = []
+    resp_dict = None
     think_parts = []
     tool_calls = []
 
@@ -872,10 +873,22 @@ def _parse_grpc_web_unary_body(raw: bytes) -> tuple:
             except Exception:
                 obj = None
             if isinstance(obj, dict):
-                if obj.get("response"):
-                    resp_parts.append(str(obj["response"]))
-                if obj.get("thinking"):
-                    think_parts.append(str(obj["thinking"]))
+                rval = obj.get("response")
+                if isinstance(rval, str):
+                    if rval:
+                        resp_str_parts.append(rval)
+                elif isinstance(rval, dict):
+                    if resp_dict is None:
+                        resp_dict = dict(rval)
+                    else:
+                        resp_dict.update(rval)
+                elif rval is not None:
+                    merged["response"] = rval
+
+                tval = obj.get("thinking")
+                if isinstance(tval, str) and tval:
+                    think_parts.append(tval)
+
                 if isinstance(obj.get("toolCalls"), list) and obj["toolCalls"]:
                     tool_calls.extend(obj["toolCalls"])
                 for k, v in obj.items():
@@ -899,8 +912,10 @@ def _parse_grpc_web_unary_body(raw: bytes) -> tuple:
                     except Exception:
                         trailer_gm = v
 
-    if resp_parts:
-        merged["response"] = "".join(resp_parts)
+    if resp_dict is not None:
+        merged["response"] = resp_dict
+    elif resp_str_parts:
+        merged["response"] = "".join(resp_str_parts)
     if think_parts:
         merged["thinking"] = "".join(think_parts)
     if tool_calls:
@@ -1292,8 +1307,12 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
         hub_live = None
         for hub in _find_running_hub_servers():
             if hub.get("is_host_bridge") and _probe_https_port(hub["port"], hub["csrf_token"], timeout=0.5):
-                hub_live = _probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=1.0)
-                break
+                cand_live = _probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=1.0)
+                if cand_live.get("authenticated") and cand_live.get("email"):
+                    hub_live = cand_live
+                    break
+                if hub_live is None:
+                    hub_live = cand_live
         if hub_live and hub_live.get("authenticated") and hub_live.get("email"):
             return {
                 "installed": True,

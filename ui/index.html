@@ -2652,7 +2652,7 @@
                 <span id="upd-status-badge" class="text-[9px] font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">UP TO DATE</span>
               </div>
               <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
-                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v2.3.3</strong></span>
+                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v2.3.4</strong></span>
                 <span id="upd-arch-badge" class="text-[10px] font-mono text-slate-300 bg-[#181a22] border border-[#282c3a] px-1.5 py-0.5 rounded">win32-x64</span>
                 <span id="upd-last-checked" class="text-slate-500">Not checked yet</span>
               </div>
@@ -3029,7 +3029,7 @@
               <div>
                 <h3 class="text-sm font-bold text-white tracking-tight flex items-center gap-2 flex-wrap">
                   AntigravityFlow
-                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v2.3.3 PRODUCTION</span>
+                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v2.3.4 PRODUCTION</span>
                 </h3>
                 <p class="text-[11px] text-slate-400 mt-0.5">Context-Aware Real-Time Dictation &amp; Multimodal AI Copilot for Windows</p>
               </div>
@@ -3309,7 +3309,7 @@
               <label for="ob-dictation-mode" class="block text-slate-200 font-semibold mb-1">How do you prefer to trigger dictation?</label>
               <select id="ob-dictation-mode" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
                 <option value="both">Both Modes Active (Hold to Talk OR Tap to Toggle — Recommended)</option>
-                <option value="ptt">Push-to-Talk Only (Hold shortcut, release to paste)</option>
+                <option value="push_to_talk">Push-to-Talk Only (Hold shortcut, release to paste)</option>
                 <option value="toggle">Toggle Only (Tap to start, tap again to stop)</option>
               </select>
             </div>
@@ -4084,6 +4084,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const pressedSet = new Set();
         let timeoutHandle = null;
         let commitHandle = null;
+        let altGrActive = false;
+        let explicitCtrlDown = false;
 
         function normalizeKey(event) {
           const code = event.code || '';
@@ -4164,7 +4166,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             commitHandle = null;
           }
 
-          if (event.ctrlKey) pressedSet.add('ctrl');
+          const rawCode = event.code || '';
+          const rawKey = (event.key || '').toLowerCase();
+          if (rawCode === 'AltRight' || rawKey === 'altgraph') {
+            altGrActive = true;
+          }
+          if (rawCode.startsWith('Control') || rawKey === 'control' || rawKey === 'ctrl') {
+            explicitCtrlDown = true;
+          }
+
+          if (event.ctrlKey && (explicitCtrlDown || !altGrActive)) pressedSet.add('ctrl');
           if (event.altKey) pressedSet.add('alt');
           if (event.shiftKey) pressedSet.add('shift');
           if (event.metaKey) pressedSet.add('windows');
@@ -4474,7 +4485,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       };
 
       setVal('cfg-user-name', (cfg.user_name && cfg.user_name !== 'Copy') ? cfg.user_name : '');
-      setVal('cfg-dictation-mode', cfg.dictation_mode || 'both');
+      const normDictationMode = (String(cfg.dictation_mode || '').toLowerCase() === 'ptt' || String(cfg.dictation_mode || '').toLowerCase() === 'hold')
+        ? 'push_to_talk'
+        : (cfg.dictation_mode || 'both');
+      setVal('cfg-dictation-mode', normDictationMode);
       setVal('cfg-ptt-hotkey', cfg.push_to_talk_hotkey || 'windows+alt');
       setVal('cfg-toggle-hotkey', cfg.toggle_hotkey || cfg.hotkey || 'windows+alt+h');
       setVal('cfg-paste-last-hotkey', cfg.paste_last_hotkey || 'alt+v');
@@ -4846,7 +4860,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const undoPasteVal = (undoPasteEl?.value || currentConfig.undo_paste_hotkey || 'alt+z').trim();
 
       const modeEl = document.getElementById('cfg-dictation-mode');
-      const modeVal = modeEl?.value || currentConfig.dictation_mode || 'both';
+      const rawModeVal = modeEl?.value || currentConfig.dictation_mode || 'both';
+      const modeVal = (rawModeVal === 'ptt' || rawModeVal === 'hold') ? 'push_to_talk' : rawModeVal;
 
       const startLoginEl = document.getElementById('cfg-start-login');
       const startLoginVal = startLoginEl ? startLoginEl.checked : (currentConfig.start_on_login !== false);
@@ -7248,16 +7263,19 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
     let latestQuotaData = null;
 
-    async function loadQuotaSummary() {
+    async function loadQuotaSummary(forceRefresh = false) {
       try {
         if (!window.api || !window.api.getQuotaSummary) return;
-        const res = await window.api.getQuotaSummary();
+        const res = await window.api.getQuotaSummary(forceRefresh ? { force: true } : undefined);
         if (res && res.success) {
           latestQuotaData = res;
           renderQuotaUI();
+        } else if (forceRefresh) {
+          showToast((res && res.error) || 'Could not refresh Antigravity account quota.', 'error', 3000);
         }
       } catch (err) {
         console.error('Failed to load quota summary:', err);
+        if (forceRefresh) showToast('Failed to fetch Antigravity account status.', 'error', 3000);
       }
     }
 
@@ -7423,7 +7441,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       btnRefreshQuota.addEventListener('click', async () => {
         const spinner = document.getElementById('refresh-quota-spinner');
         if (spinner) spinner.classList.add('animate-spin');
-        await loadQuotaSummary();
+        await loadQuotaSummary(true);
         setTimeout(() => {
           if (spinner) spinner.classList.remove('animate-spin');
         }, 600);
@@ -8328,7 +8346,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       obSelectedNoise = Number(cfg.mic_noise_floor ?? 0.0065) || 0.0065;
       setC('ob-auto-mute-media', cfg.auto_mute_media_on_dictate !== false);
       setC('ob-sound', cfg.enable_sound !== false);
-      setV('ob-dictation-mode', cfg.dictation_mode || 'both');
+      setV('ob-dictation-mode', (String(cfg.dictation_mode || '').toLowerCase() === 'ptt' || String(cfg.dictation_mode || '').toLowerCase() === 'hold') ? 'push_to_talk' : (cfg.dictation_mode || 'both'));
       setV('ob-ptt-hotkey', cfg.push_to_talk_hotkey || 'windows+alt');
       setV('ob-paste-mode', cfg.paste_insertion_mode || 'auto');
       setC('ob-voice-commands', cfg.enable_voice_commands !== false);
@@ -8387,7 +8405,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         nextCfg.mic_noise_floor = obSelectedNoise;
         nextCfg.auto_mute_media_on_dictate = document.getElementById('ob-auto-mute-media')?.checked !== false;
         nextCfg.enable_sound = document.getElementById('ob-sound')?.checked !== false;
-        nextCfg.dictation_mode = document.getElementById('ob-dictation-mode')?.value || 'both';
+        const rawObMode = document.getElementById('ob-dictation-mode')?.value || 'both';
+        nextCfg.dictation_mode = (rawObMode === 'ptt' || rawObMode === 'hold') ? 'push_to_talk' : rawObMode;
         nextCfg.push_to_talk_hotkey = document.getElementById('ob-ptt-hotkey')?.value || currentConfig.push_to_talk_hotkey || 'windows+alt';
         nextCfg.paste_insertion_mode = document.getElementById('ob-paste-mode')?.value || 'auto';
         nextCfg.enable_voice_commands = document.getElementById('ob-voice-commands')?.checked !== false;

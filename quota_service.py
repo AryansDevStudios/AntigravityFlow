@@ -209,7 +209,11 @@ def get_quota_summary() -> dict:
     try:
         ok_q, _gs_q, q_parsed = llm_refiner._post_grpc_json(port, csrf_token, "RetrieveUserQuotaSummary", {}, timeout=3.0)
         if ok_q and isinstance(q_parsed, dict):
-            quota_raw = q_parsed.get("response", {})
+            resp_obj = q_parsed.get("response")
+            if isinstance(resp_obj, dict):
+                quota_raw = resp_obj
+            elif isinstance(q_parsed.get("groups"), list):
+                quota_raw = q_parsed
     except Exception as e:
         print(f"[QuotaService] RetrieveUserQuotaSummary error: {e}", file=sys.stderr)
 
@@ -274,7 +278,7 @@ def get_quota_summary() -> dict:
         "five_hour_description": ""
     }
 
-    if quota_raw and quota_raw.get("groups"):
+    if isinstance(quota_raw, dict) and quota_raw.get("groups"):
         for g in (quota_raw.get("groups") or []):
             d_name = g.get("displayName", "")
             buckets = g.get("buckets") or []
