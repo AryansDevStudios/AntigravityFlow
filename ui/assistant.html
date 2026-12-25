@@ -10,8 +10,9 @@
   <script src="node_modules/katex/dist/contrib/auto-render.min.js"></script>
   <!-- Marked for Markdown Parsing -->
   <script src="node_modules/marked/lib/marked.umd.js"></script>
-  <!-- Crisp Lucide-style SVG Vector Icons -->
+  <!-- Crisp Lucide-style SVG Vector Icons & Shared Markdown Helpers -->
   <script src="icons.js"></script>
+  <script src="markdown_helper.js"></script>
   <!-- Pre-compiled static Tailwind CSS (zero runtime JIT compiler overhead) -->
   <link rel="stylesheet" href="tailwind.css">
   <style>
@@ -712,6 +713,11 @@
         <!-- Panel Settings & Policy Button -->
         <button id="btn-toggle-policy" class="w-6 h-6 flex items-center justify-center rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Panel Policy, Capabilities &amp; Voice Options">
           <span data-icon="settings" data-icon-class="w-3.5 h-3.5"></span>
+        </button>
+
+        <!-- Open Main App AI Chat on Current Thread -->
+        <button id="btn-open-app-chat" class="w-6 h-6 flex items-center justify-center rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Open Conversation Inside Full App AI Chat">
+          <span data-icon="message-square" data-icon-class="w-3.5 h-3.5"></span>
         </button>
 
         <!-- Open Main Dashboard -->
@@ -1892,111 +1898,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     // =========================================================================
-    // Markdown, LaTeX & Code Blocks
+    // Markdown, LaTeX & Code Blocks (Shared via markdown_helper.js)
     // =========================================================================
-    function escapeHtml(str) {
-      if (!str) return '';
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
-    }
-
-    function renderMath(container) {
-      if (!window.renderMathInElement) return;
-      try {
-        window.renderMathInElement(container, {
-          delimiters: [
-            { left: "$$", right: "$$", display: true },
-            { left: "$", right: "$", display: false },
-            { left: "\\(", right: "\\)", display: false },
-            { left: "\\[", right: "\\]", display: true }
-          ],
-          throwOnError: false
-        });
-      } catch (_) {}
-    }
-
-    function sanitizeHtmlBasic(html) {
-      if (!html) return '';
-      return String(html)
-        .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-        .replace(/<(iframe|object|embed)\b[\s\S]*?<\/\1>/gi, '')
-        .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-        .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1=$2#$2');
-    }
-
-    function parseMarkdownWithMath(rawText) {
-      if (!rawText) return '';
-      if (!window.marked) return escapeHtml(rawText).replace(/\n/g, '<br>');
-      const codeTokens = [];
-      const mathTokens = [];
-      let protectedText = String(rawText).replace(/(```[\s\S]*?```|`[^`\n]+`)/g, (m) => {
-        const idx = codeTokens.push(m) - 1;
-        return `%%AGCODE${idx}%%`;
-      });
-      protectedText = protectedText.replace(/(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)([^\$\n]+?)(?<!\s)\$)/g, (m) => {
-        const idx = mathTokens.push(m) - 1;
-        return `%%AGMATH${idx}%%`;
-      });
-      protectedText = protectedText.replace(/%%AGCODE(\d+)%%/g, (_, idx) => codeTokens[Number(idx)] || '');
-      let html = window.marked.parse(protectedText);
-      html = sanitizeHtmlBasic(html);
-      html = html.replace(/%%AGMATH(\d+)%%/g, (_, idx) => escapeHtml(mathTokens[Number(idx)] || ''));
-      return html;
-    }
-
-    function enhanceTables(container) {
-      if (!container) return;
-      container.querySelectorAll('table').forEach(table => {
-        if (table.parentElement && table.parentElement.classList.contains('table-scroll-wrapper')) return;
-        const wrapper = document.createElement('div');
-        wrapper.className = 'table-scroll-wrapper custom-scroll';
-        table.parentNode.insertBefore(wrapper, table);
-        wrapper.appendChild(table);
-      });
-    }
-
-    function highlightCode(rawCode, lang) {
-      if (!rawCode) return '';
-      // Safe single-pass regex tokenizer for keywords, strings, booleans, numbers, functions, comments
-      const tokenRegex = /(\/\/.*$|#.*$|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(\b(?:def|class|return|import|from|as|if|elif|else|for|while|try|except|finally|with|raise|yield|lambda|pass|break|continue|async|await|function|const|let|var|new|this|throw|catch|typeof|instanceof|switch|case|default|export|extends|Select-Object|Get-Process|Start-Process|Stop-Process|Where-Object|Set-Item|Get-Item|select|from|where|insert|delete|update)\b)|(\b(?:true|false|True|False|None|null|nil|undefined)\b)|(\b\d+(?:\.\d+)?\b)|(\b[a-zA-Z_]\w*(?=\s*\())/gm;
-
-      let result = '';
-      let lastIndex = 0;
-      let match;
-
-      while ((match = tokenRegex.exec(rawCode)) !== null) {
-        result += escapeHtml(rawCode.slice(lastIndex, match.index));
-
-        if (match[1]) {
-          // Comment -> muted slate (#71717a)
-          result += `<span style="color: #71717a; font-style: italic;">${escapeHtml(match[1])}</span>`;
-        } else if (match[2]) {
-          // String -> sage green (#86efac)
-          result += `<span style="color: #86efac;">${escapeHtml(match[2])}</span>`;
-        } else if (match[3]) {
-          // Keyword -> warm amber (#fbbf24)
-          result += `<span style="color: #fbbf24; font-weight: 600;">${escapeHtml(match[3])}</span>`;
-        } else if (match[4]) {
-          // Boolean / null -> lavender (#c4b5fd)
-          result += `<span style="color: #c4b5fd; font-weight: 500;">${escapeHtml(match[4])}</span>`;
-        } else if (match[5]) {
-          // Number -> soft peach (#fbcfe8)
-          result += `<span style="color: #fbcfe8;">${escapeHtml(match[5])}</span>`;
-        } else if (match[6]) {
-          // Function call -> sky blue (#7dd3fc)
-          result += `<span style="color: #7dd3fc;">${escapeHtml(match[6])}</span>`;
-        }
-
-        lastIndex = tokenRegex.lastIndex;
-      }
-
-      result += escapeHtml(rawCode.slice(lastIndex));
-      return result;
-    }
+    const {
+      escapeHtml,
+      renderMath,
+      sanitizeHtmlBasic,
+      parseMarkdownWithMath,
+      enhanceTables,
+      highlightCode
+    } = window.AGMarkdown;
 
     function enhanceCodeBlocks(container) {
       container.querySelectorAll('pre').forEach(pre => {
@@ -4529,9 +4440,20 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       queueSaveCustomization(PILL_STYLE_DEFAULTS, true);
     });
 
+    document.getElementById('btn-open-app-chat')?.addEventListener('click', () => {
+      window.api?.openDashboard?.({ view: 'ai-chat', conversationId: assistantConversationId || '' });
+    });
     document.getElementById('btn-open-dashboard')?.addEventListener('click', () => {
       window.api?.openDashboard?.({ view: 'dictations' });
     });
+    if (window.api && window.api.onOpenAssistantConversation) {
+      window.api.onOpenAssistantConversation(async (convId) => {
+        if (convId && convId !== assistantConversationId) {
+          await loadConversationThread(convId);
+        }
+        inputField?.focus();
+      });
+    }
     document.getElementById('btn-open-full-settings')?.addEventListener('click', () => {
       window.api?.openDashboard?.({ view: 'general' });
     });

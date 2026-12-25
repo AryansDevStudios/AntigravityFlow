@@ -2803,8 +2803,21 @@ ipcMain.handle('get-available-models', async (event, opts) => {
 // ===========================================================================
 // Desktop Gemini Assistant & System Controls Handlers
 // ===========================================================================
-ipcMain.handle('open-assistant', () => {
+ipcMain.handle('open-assistant', (event, opts) => {
+  const wasReady = Boolean(assistantWindow && !assistantWindow.isDestroyed() && !assistantWindow.webContents.isLoading());
   showAssistantWindow();
+  const convId = opts && opts.conversationId ? String(opts.conversationId) : '';
+  if (convId && assistantWindow && !assistantWindow.isDestroyed()) {
+    const dispatch = () => {
+      try {
+        if (assistantWindow && !assistantWindow.isDestroyed()) {
+          assistantWindow.webContents.send('assistant-open-conversation', convId);
+        }
+      } catch (_) {}
+    };
+    if (wasReady) dispatch();
+    else assistantWindow.webContents.once('did-finish-load', dispatch);
+  }
   return { success: true };
 });
 
@@ -2842,11 +2855,12 @@ ipcMain.handle('open-dashboard', (event, opts) => {
   const wasReady = Boolean(mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading());
   showMainWindow();
   const targetView = opts && opts.view ? String(opts.view) : 'dictations';
+  const convId = opts && opts.conversationId ? String(opts.conversationId) : '';
   if (mainWindow && !mainWindow.isDestroyed()) {
     const dispatch = () => {
       try {
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('open-dashboard-view', targetView);
+          mainWindow.webContents.send('open-dashboard-view', convId ? { view: targetView, conversationId: convId } : targetView);
         }
       } catch (_) {}
     };

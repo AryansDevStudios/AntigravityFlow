@@ -7,14 +7,15 @@ with open(INDEX_PATH, "r", encoding="utf-8") as f:
     html = f.read()
 
 # Check key view sections
-for sec_id in ["view-dictations", "view-insights", "view-vocab", "view-ai", "view-general"]:
+for sec_id in ["view-dictations", "view-insights", "view-ai-chat", "view-vocab", "view-ai", "view-general"]:
     assert f'id="{sec_id}"' in html, f"Missing section #{sec_id}"
     print(f"[OK] Found section #{sec_id}")
 
 # Check key buttons
 for btn_id in [
-    "nav-dictations", "nav-insights", "nav-vocab", "nav-ai", "nav-general",
+    "nav-dictations", "nav-insights", "nav-ai-chat", "nav-vocab", "nav-ai", "nav-general",
     "btn-launch-assistant", "btn-quick-assistant",
+    "dash-chat-conv-list", "dash-chat-input", "btn-dash-chat-send", "btn-dash-new-chat", "btn-dash-open-floating",
     "btn-save-vocab", "btn-save-ai", "btn-save-settings",
     "cfg-enable-system-commands", "cfg-enable-screen-vision",
     "cfg-auto-mute-media", "cfg-keep-dashboard-memory",

@@ -6,8 +6,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AntigravityFlow</title>
   <link rel="icon" type="image/png" href="icon.png">
+  <link rel="stylesheet" href="node_modules/katex/dist/katex.min.css">
+  <script src="node_modules/katex/dist/katex.min.js"></script>
+  <script src="node_modules/katex/dist/contrib/auto-render.min.js"></script>
+  <script src="node_modules/marked/lib/marked.umd.js"></script>
   <link rel="stylesheet" href="tailwind.css">
   <script src="icons.js"></script>
+  <script src="markdown_helper.js"></script>
   <style>
     * {
       box-sizing: border-box;
@@ -269,6 +274,41 @@
       font-family: "Georgia", "Times New Roman", serif;
       font-style: italic;
     }
+    .dash-prose p { margin-bottom: 0.45rem; }
+    .dash-prose p:last-child { margin-bottom: 0; }
+    .dash-prose ul { list-style: disc; padding-left: 1.25rem; margin-bottom: 0.45rem; }
+    .dash-prose ol { list-style: decimal; padding-left: 1.25rem; margin-bottom: 0.45rem; }
+    .dash-prose code:not(pre code) {
+      background: rgba(245, 158, 11, 0.14);
+      color: #fbbf24;
+      padding: 0.1rem 0.35rem;
+      border-radius: 0.3rem;
+      font-size: 0.85em;
+    }
+    html.light .dash-prose code:not(pre code) {
+      background: rgba(180, 83, 9, 0.12);
+      color: #92400e;
+    }
+    .dash-prose pre {
+      margin: 0;
+      padding: 0.65rem 0.85rem;
+      overflow-x: auto;
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+    .dash-prose .table-scroll-wrapper {
+      overflow-x: auto;
+      margin: 0.5rem 0;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 0.5rem;
+    }
+    .dash-prose table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    .dash-prose th, .dash-prose td { padding: 0.4rem 0.6rem; border-bottom: 1px solid rgba(255,255,255,0.07); text-align: left; }
+    .dash-prose th { font-weight: 600; background: rgba(255,255,255,0.03); }
+    html.light #view-ai-chat #dash-chat-sidebar { background-color: #f3f1eb !important; border-color: rgba(15,23,42,0.12) !important; }
+    html.light #view-ai-chat .dash-chat-main { background-color: #faf9f5 !important; }
+    html.light #view-ai-chat .dash-chat-bar,
+    html.light #view-ai-chat .dash-chat-composer { background-color: #f4f2ec !important; border-color: rgba(15,23,42,0.12) !important; }
   </style>
 </head>
 <body class="h-screen w-screen flex flex-col overflow-hidden bg-[#0d0e12] text-slate-200">
@@ -374,6 +414,12 @@
         <button id="nav-insights" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white hover:bg-[#161820] border border-transparent transition cursor-pointer" title="Insights &amp; Quota Summary">
           <span class="inline-flex items-center justify-center" data-icon="bar-chart-2" data-icon-class="w-4 h-4"></span>
           <span class="text-[9px] font-medium tracking-tight leading-none">Insights</span>
+        </button>
+
+        <!-- 3. AI Chat & Conversations Workspace -->
+        <button id="nav-ai-chat" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-amber-300 hover:bg-[#161820] border border-transparent transition cursor-pointer" title="AI Chat &amp; Shared Conversations">
+          <span class="inline-flex items-center justify-center" data-icon="message-square" data-icon-class="w-4 h-4"></span>
+          <span class="text-[9px] font-medium tracking-tight leading-none">AI Chat</span>
         </button>
 
         <!-- 3. Custom Vocabulary & Acronyms -->
@@ -961,6 +1007,149 @@
 
         </div>
 
+      </section>
+
+      <!-- ============================================================= -->
+      <!-- VIEW 2B: INTEGRATED AI CHAT & CONVERSATIONS WORKSPACE         -->
+      <!-- ============================================================= -->
+      <section id="view-ai-chat" class="absolute inset-0 hidden overflow-hidden">
+        <!-- Left Conversations List Sidebar -->
+        <div id="dash-chat-sidebar" class="w-60 lg:w-72 shrink-0 border-r border-[#1f222d] bg-[#101116] flex flex-col min-h-0">
+          <div class="p-3.5 border-b border-[#1f222d] flex items-center justify-between gap-2 shrink-0">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-amber-400 inline-flex items-center" data-icon="message-square" data-icon-class="w-4 h-4"></span>
+              <span class="text-xs font-bold text-white truncate">AI Conversations</span>
+            </div>
+            <button id="btn-dash-new-chat" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition shrink-0">
+              <span data-icon="plus" data-icon-class="w-3 h-3"></span>
+              <span>New</span>
+            </button>
+          </div>
+
+          <div class="px-3 py-2 border-b border-[#1a1c24] shrink-0">
+            <div class="relative">
+              <span class="absolute left-2.5 top-2 text-slate-500 pointer-events-none" data-icon="search" data-icon-class="w-3.5 h-3.5"></span>
+              <input id="dash-chat-search" type="text" placeholder="Search conversations..." class="w-full bg-[#151720] border border-[#242836] rounded-lg pl-8 pr-2.5 py-1.5 text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500/60">
+            </div>
+          </div>
+
+          <div id="dash-chat-conv-list" class="flex-1 overflow-y-auto custom-scroll p-2 space-y-1"></div>
+
+          <div class="p-2.5 border-t border-[#1a1c24] flex items-center justify-between gap-2 text-[10px] shrink-0">
+            <span id="dash-chat-conv-count" class="text-slate-500 font-mono">0 threads</span>
+            <button id="btn-dash-clear-chats" type="button" class="text-slate-400 hover:text-rose-400 transition cursor-pointer font-medium">Clear All</button>
+          </div>
+        </div>
+
+        <!-- Right Main Interactive AI Chat Area -->
+        <div class="dash-chat-main flex-1 flex flex-col min-w-0 min-h-0 bg-[#0d0e12]">
+          <!-- Top Toolbar -->
+          <div class="dash-chat-bar px-4 py-2.5 border-b border-[#1f222d] bg-[#121319] flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="w-7 h-7 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+                <span data-icon="sparkles" data-icon-class="w-3.5 h-3.5"></span>
+              </div>
+              <div class="min-w-0">
+                <div id="dash-chat-thread-title" class="text-xs font-bold text-white truncate max-w-[240px]">New AI Chat</div>
+                <div class="text-[10px] text-slate-500">Synced with Floating AI Panel</div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <select id="dash-chat-mode" class="bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-[11px] text-slate-200 focus:outline-none cursor-pointer" title="Assistant persona mode">
+                <option value="general">General</option>
+                <option value="coding">Coding</option>
+                <option value="email">Writing</option>
+                <option value="custom">Custom</option>
+              </select>
+
+              <select id="dash-chat-model" class="bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-[11px] font-mono text-slate-200 focus:outline-none cursor-pointer max-w-[210px] truncate" title="Select live Antigravity model">
+                <option value="" disabled selected>Loading models...</option>
+              </select>
+
+              <select id="dash-chat-thinking" class="hidden bg-[#181a22] border border-[#2b2e3b] rounded-lg px-2 py-1 text-[11px] font-mono text-amber-300 focus:outline-none cursor-pointer" title="Thinking effort">
+                <option value="xhigh">XHigh</option>
+                <option value="high">High</option>
+                <option value="medium">Med</option>
+                <option value="low">Low</option>
+              </select>
+
+              <button id="btn-dash-chat-web" type="button" class="px-2 py-1 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-300 hover:text-white text-[11px] inline-flex items-center gap-1 cursor-pointer transition" title="Toggle Web Search grounding">
+                <span data-icon="globe" data-icon-class="w-3.5 h-3.5"></span>
+                <span>Web</span>
+              </button>
+
+              <button id="btn-dash-chat-vision" type="button" class="px-2 py-1 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-300 hover:text-white text-[11px] inline-flex items-center gap-1 cursor-pointer transition" title="Toggle Screen Vision auto-attach on screen questions">
+                <span data-icon="monitor" data-icon-class="w-3.5 h-3.5"></span>
+                <span>Vision</span>
+              </button>
+
+              <button id="btn-dash-chat-policy" type="button" class="px-2 py-1 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-400 hover:text-white text-[11px] inline-flex items-center gap-1 cursor-pointer transition" title="Configure AI Policy &amp; Command Approvals">
+                <span data-icon="shield-check" data-icon-class="w-3.5 h-3.5 text-emerald-400"></span>
+                <span>Policy</span>
+              </button>
+
+              <button id="btn-dash-open-floating" type="button" class="px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/35 text-purple-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition" title="Continue this conversation in Floating AI Panel">
+                <span data-icon="external-link" data-icon-class="w-3 h-3"></span>
+                <span>Float Panel</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Scrollable Chat Messages Area -->
+          <div id="dash-chat-feed" class="flex-1 overflow-y-auto custom-scroll p-4 sm:p-6 space-y-4">
+            <div id="dash-chat-empty" class="h-full min-h-[260px] flex flex-col items-center justify-center text-center px-4 py-8 space-y-3">
+              <div class="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-lg">
+                <span data-icon="bot" data-icon-class="w-6 h-6"></span>
+              </div>
+              <div class="space-y-1 max-w-md">
+                <h2 class="text-sm font-bold text-white">AntigravityFlow AI Workspace</h2>
+                <p class="text-xs text-slate-400 leading-relaxed">
+                  Chat directly inside the app with live Antigravity models, code execution, screen vision, web search, and shared history with your floating <span class="font-mono text-purple-300">Win+Ctrl</span> AI panel.
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center justify-center gap-2 pt-1 max-w-lg">
+                <button type="button" data-dash-starter="Summarize what is visible on my screen right now." class="dash-starter-chip px-3 py-1.5 rounded-xl bg-[#14151c] hover:bg-[#1c1e28] border border-[#242836] text-[11px] text-slate-300 cursor-pointer transition">Analyze my screen</button>
+                <button type="button" data-dash-starter="Write a clean Python script to batch-rename files by modified date." class="dash-starter-chip px-3 py-1.5 rounded-xl bg-[#14151c] hover:bg-[#1c1e28] border border-[#242836] text-[11px] text-slate-300 cursor-pointer transition">Write &amp; run code</button>
+                <button type="button" data-dash-starter="Check my system resource usage and top running processes." class="dash-starter-chip px-3 py-1.5 rounded-xl bg-[#14151c] hover:bg-[#1c1e28] border border-[#242836] text-[11px] text-slate-300 cursor-pointer transition">Check system diagnostics</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Composer Area -->
+          <div class="dash-chat-composer p-3 sm:px-5 sm:pb-4 border-t border-[#1f222d] bg-[#101116] space-y-2 shrink-0">
+            <div id="dash-chat-pinned-bar" class="hidden flex items-center gap-1.5 overflow-x-auto custom-scroll pb-0.5"></div>
+
+            <div id="dash-chat-att-tray" class="hidden items-center justify-between gap-2 p-2 rounded-xl bg-[#161822] border border-amber-500/35 text-xs">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <img id="dash-chat-att-thumb" src="" class="h-10 w-16 rounded-lg object-cover border border-white/10 shrink-0" alt="Attachment">
+                <div class="min-w-0">
+                  <div id="dash-chat-att-label" class="text-[11px] font-semibold text-amber-300 truncate">Image Attached</div>
+                  <div id="dash-chat-att-res" class="text-[10px] font-mono text-slate-400"></div>
+                </div>
+              </div>
+              <button id="btn-dash-att-remove" type="button" class="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg cursor-pointer" title="Remove attachment">
+                <span data-icon="x" data-icon-class="w-3.5 h-3.5"></span>
+              </button>
+            </div>
+
+            <div class="flex items-end gap-2 bg-[#161822] border border-[#262a3a] focus-within:border-amber-500/60 rounded-2xl p-2 transition">
+              <div class="flex items-center gap-1 pb-0.5 shrink-0">
+                <button id="btn-dash-att-img" type="button" class="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-[#222636] transition cursor-pointer" title="Attach Image">
+                  <span data-icon="image" data-icon-class="w-4 h-4"></span>
+                </button>
+                <button id="btn-dash-att-snap" type="button" class="p-2 rounded-xl text-slate-400 hover:text-amber-300 hover:bg-[#222636] transition cursor-pointer" title="Capture Screen Snapshot">
+                  <span data-icon="camera" data-icon-class="w-4 h-4"></span>
+                </button>
+              </div>
+              <textarea id="dash-chat-input" rows="2" placeholder="Ask AntigravityFlow AI anything, paste an image or code... (Enter to send, Shift+Enter newline)" class="flex-1 bg-transparent text-xs sm:text-[13px] text-slate-100 placeholder-slate-500 focus:outline-none resize-none max-h-40 custom-scroll py-1.5"></textarea>
+              <button id="btn-dash-chat-send" type="button" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shadow-sm shrink-0">
+                <span data-icon="send" data-icon-class="w-3.5 h-3.5"></span>
+                <span>Send</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- ============================================================= -->
@@ -2967,6 +3156,11 @@
         el: document.getElementById('view-insights'),
         onLoad: () => { renderInsightsMetrics(); loadQuotaSummary(); }
       },
+      aiChat: {
+        nav: document.getElementById('nav-ai-chat'),
+        el: document.getElementById('view-ai-chat'),
+        onLoad: () => { if (typeof dashChatOnViewOpen === 'function') dashChatOnViewOpen(); }
+      },
       vocab: {
         nav: document.getElementById('nav-vocab'),
         el: document.getElementById('view-vocab'),
@@ -3023,6 +3217,7 @@
 
     if (views.dictations.nav) views.dictations.nav.addEventListener('click', () => switchView('dictations'));
     if (views.insights.nav) views.insights.nav.addEventListener('click', () => switchView('insights'));
+    if (views.aiChat && views.aiChat.nav) views.aiChat.nav.addEventListener('click', () => switchView('aiChat'));
     if (views.vocab.nav) views.vocab.nav.addEventListener('click', () => switchView('vocab'));
     if (views.macros && views.macros.nav) views.macros.nav.addEventListener('click', () => switchView('macros'));
     if (views.ai.nav) views.ai.nav.addEventListener('click', () => switchView('ai'));
@@ -3936,6 +4131,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             asstThinkingSelect.value = cfg.ai_assistant_thinking_level;
           }
           updateAsstThinkingVisibility();
+        }
+
+        const dashChatModelSel = document.getElementById('dash-chat-model');
+        const dashChatThinkingSel = document.getElementById('dash-chat-thinking');
+        if (dashChatModelSel) {
+          buildDynamicModelOptions(dashChatModelSel, allModels, (cfg && cfg.ai_assistant_model) || '', defaultAsst, false);
+          if (cfg && cfg.ai_assistant_thinking_level && dashChatThinkingSel) {
+            dashChatThinkingSel.value = cfg.ai_assistant_thinking_level;
+          }
+          if (typeof updateDashChatThinkingVisibility === 'function') updateDashChatThinkingVisibility();
         }
       } catch (e) {
         console.error('Error loading models in UI:', e);
@@ -6727,8 +6932,17 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     }
     if (window.api && window.api.onOpenDashboardView) {
-      window.api.onOpenDashboardView((targetView) => {
-        switchView(targetView || 'dictations');
+      window.api.onOpenDashboardView((payload) => {
+        if (payload && typeof payload === 'object') {
+          const v = payload.view === 'ai-chat' ? 'aiChat' : (payload.view || 'dictations');
+          switchView(v);
+          if (payload.conversationId && typeof dashLoadConversation === 'function') {
+            dashLoadConversation(payload.conversationId);
+          }
+          return;
+        }
+        const vStr = payload === 'ai-chat' ? 'aiChat' : (payload || 'dictations');
+        switchView(vStr);
       });
     }
 
@@ -7102,6 +7316,611 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     document.getElementById('btn-ob-skip')?.addEventListener('click', () => completeOnboardingModal(false));
     document.getElementById('btn-open-onboarding')?.addEventListener('click', () => openOnboardingModal(1));
     document.getElementById('btn-open-onboarding-maint')?.addEventListener('click', () => openOnboardingModal(1));
+
+    // =========================================================================
+    // Integrated AI Chat & Shared Conversations Workspace (In-App Panel)
+    // =========================================================================
+    let dashChatConvId = null;
+    let dashChatHistory = [];
+    let dashChatBusy = false;
+    let dashChatGen = 0;
+    let dashChatAttachment = null;
+    let dashChatWebSearch = false;
+    let dashChatScreenVision = true;
+    let dashChatConversationsCache = [];
+
+    function dashChatRenderPinnedBar() {
+      const bar = document.getElementById('dash-chat-pinned-bar');
+      if (!bar) return;
+      const list = Array.isArray(currentConfig.pinned_prompts) ? currentConfig.pinned_prompts : [];
+      if (!list.length) {
+        bar.classList.add('hidden');
+        bar.innerHTML = '';
+        return;
+      }
+      bar.classList.remove('hidden');
+      bar.innerHTML = list.map((p, idx) => `
+        <button type="button" data-dash-pin-idx="${idx}" class="px-2.5 py-1 rounded-lg bg-[#161822] hover:bg-[#1e2230] border border-[#262a3a] text-[10.5px] text-amber-300 whitespace-nowrap cursor-pointer transition shrink-0" title="${escapeHtml(p.prompt || '')}">${escapeHtml(p.title || p.prompt || 'Snippet')}</button>
+      `).join('');
+      bar.querySelectorAll('[data-dash-pin-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = list[Number(btn.dataset.dashPinIdx)];
+          const inp = document.getElementById('dash-chat-input');
+          if (item && inp) {
+            inp.value = item.prompt || '';
+            inp.focus();
+          }
+        });
+      });
+    }
+
+    function updateDashChatThinkingVisibility() {
+      const mSel = document.getElementById('dash-chat-model');
+      const tSel = document.getElementById('dash-chat-thinking');
+      if (!mSel || !tSel) return;
+      const opt = mSel.options[mSel.selectedIndex];
+      const hasSub = Boolean(opt && opt.dataset && opt.dataset.hasThinkingLevels === '1');
+      tSel.classList.toggle('hidden', !hasSub);
+    }
+
+    function dashSyncToggleVisuals() {
+      const webBtn = document.getElementById('btn-dash-chat-web');
+      const visBtn = document.getElementById('btn-dash-chat-vision');
+      if (webBtn) {
+        webBtn.className = dashChatWebSearch
+          ? 'px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 text-[11px] inline-flex items-center gap-1 cursor-pointer transition'
+          : 'px-2 py-1 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-300 hover:text-white text-[11px] inline-flex items-center gap-1 cursor-pointer transition';
+      }
+      if (visBtn) {
+        visBtn.className = dashChatScreenVision
+          ? 'px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] inline-flex items-center gap-1 cursor-pointer transition'
+          : 'px-2 py-1 rounded-lg bg-[#181a22] border border-[#2b2e3b] text-slate-400 hover:text-white text-[11px] inline-flex items-center gap-1 cursor-pointer transition';
+      }
+    }
+
+    function dashSetAttachment(imgObj) {
+      dashChatAttachment = (imgObj && imgObj.data_url) ? imgObj : null;
+      const tray = document.getElementById('dash-chat-att-tray');
+      const thumb = document.getElementById('dash-chat-att-thumb');
+      const lbl = document.getElementById('dash-chat-att-label');
+      const res = document.getElementById('dash-chat-att-res');
+      if (!tray) return;
+      if (!dashChatAttachment) {
+        tray.classList.add('hidden');
+        tray.classList.remove('flex');
+        if (thumb) thumb.src = '';
+        return;
+      }
+      if (thumb) thumb.src = dashChatAttachment.data_url;
+      if (lbl) lbl.textContent = dashChatAttachment.label || 'Attached Image';
+      if (res) res.textContent = (dashChatAttachment.width && dashChatAttachment.height) ? `${dashChatAttachment.width}×${dashChatAttachment.height}` : '';
+      tray.classList.remove('hidden');
+      tray.classList.add('flex');
+    }
+
+    function dashRenderMarkdownBody(containerEl, rawText, citations = []) {
+      const { parseMarkdownWithMath, renderMath, enhanceTables, highlightCode } = window.AGMarkdown || {};
+      const parsedHtml = parseMarkdownWithMath ? parseMarkdownWithMath(rawText || '') : escapeHtml(rawText || '').replace(/\n/g, '<br>');
+      let citHtml = '';
+      if (Array.isArray(citations) && citations.length > 0) {
+        citHtml = `<div class="pt-2 mt-2 border-t border-[#242836] flex items-center gap-1.5 flex-wrap">` +
+          citations.map((c, i) => {
+            const u = String((c && c.url) || '');
+            const safeUrl = (u.startsWith('https://') || u.startsWith('http://')) ? u : '#';
+            const title = escapeHtml((c && (c.title || c.url)) || 'Source');
+            return `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-md bg-[#181a24] border border-[#282c3a] text-amber-300 font-mono text-[10px] hover:underline">[${i + 1}] ${title}</a>`;
+          }).join('') +
+          `</div>`;
+      }
+      containerEl.innerHTML = parsedHtml + citHtml;
+      if (renderMath) renderMath(containerEl);
+      if (enhanceTables) enhanceTables(containerEl);
+
+      containerEl.querySelectorAll('pre').forEach((pre) => {
+        if (pre.dataset.dashEnhanced) return;
+        pre.dataset.dashEnhanced = '1';
+        const codeEl = pre.querySelector('code');
+        const rawCode = (codeEl ? codeEl.textContent : pre.textContent).trim();
+        let lang = 'code';
+        if (codeEl && codeEl.className) {
+          const m = codeEl.className.match(/language-([a-zA-Z0-9_-]+)/);
+          if (m) lang = m[1].toLowerCase();
+        }
+        if (highlightCode) {
+          const hl = highlightCode(rawCode, lang);
+          if (codeEl) codeEl.innerHTML = hl;
+          else pre.innerHTML = `<code>${hl}</code>`;
+        }
+        const isShell = ['powershell', 'ps1', 'pwsh', 'bash', 'sh', 'cmd', 'bat', 'shell', 'terminal'].includes(lang);
+        const isPy = ['python', 'py'].includes(lang);
+        const wrap = document.createElement('div');
+        wrap.className = 'my-2 rounded-xl overflow-hidden border border-[#272b3b] bg-[#0b0c10] shadow-sm';
+        const hdr = document.createElement('div');
+        hdr.className = 'px-3 py-1.5 bg-[#151720] border-b border-[#222634] flex items-center justify-between gap-2 text-[10px] font-mono';
+        hdr.innerHTML = `
+          <span class="text-amber-300 font-semibold uppercase">${escapeHtml(lang)}</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" class="btn-dcode-copy px-2 py-0.5 rounded border border-[#2d3245] text-slate-300 hover:text-white cursor-pointer">${uiIcon('copy', 'w-2.5 h-2.5')} Copy</button>
+            ${(isShell || isPy) ? `<button type="button" class="btn-dcode-run px-2 py-0.5 rounded border border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/15 cursor-pointer">${uiIcon('play', 'w-2.5 h-2.5')} Run</button>` : ''}
+          </div>
+        `;
+        pre.parentNode.insertBefore(wrap, pre);
+        wrap.appendChild(hdr);
+        wrap.appendChild(pre);
+        hdr.querySelector('.btn-dcode-copy')?.addEventListener('click', (ev) => {
+          navigator.clipboard.writeText(rawCode);
+          ev.currentTarget.textContent = 'Copied';
+          setTimeout(() => { ev.currentTarget.innerHTML = `${uiIcon('copy', 'w-2.5 h-2.5')} Copy`; }, 1200);
+        });
+        hdr.querySelector('.btn-dcode-run')?.addEventListener('click', async (ev) => {
+          const b = ev.currentTarget;
+          if (!window.api?.executeSystemCommand || b.disabled) return;
+          b.disabled = true;
+          b.textContent = 'Running...';
+          let drawer = wrap.querySelector('.dcode-out');
+          if (!drawer) {
+            drawer = document.createElement('div');
+            drawer.className = 'dcode-out border-t border-[#222634] bg-black/50 p-2.5 text-[11px] font-mono text-slate-200 whitespace-pre-wrap break-words max-h-48 overflow-y-auto custom-scroll';
+            wrap.appendChild(drawer);
+          }
+          drawer.textContent = 'Running command silently...';
+          const shellType = isPy ? 'python' : ((lang === 'cmd' || lang === 'bat') ? 'cmd' : 'powershell');
+          const res = await window.api.executeSystemCommand({ command: rawCode.replace(/^[$>]\s+/, ''), shell: shellType }).catch(e => ({ success: false, stderr: e.message }));
+          const outText = [res?.stdout, res?.stderr].filter(Boolean).join('\n') || '(Completed with no output)';
+          drawer.textContent = outText;
+          b.disabled = false;
+          b.innerHTML = `${uiIcon('rotate-ccw', 'w-2.5 h-2.5')} Re-run`;
+        });
+      });
+    }
+
+    function dashHideEmptyState() {
+      const emp = document.getElementById('dash-chat-empty');
+      if (emp) emp.classList.add('hidden');
+    }
+
+    function dashScrollToBottom() {
+      const feed = document.getElementById('dash-chat-feed');
+      if (feed) feed.scrollTop = feed.scrollHeight;
+    }
+
+    function dashAppendUserBubble(text, attachments = null) {
+      dashHideEmptyState();
+      const feed = document.getElementById('dash-chat-feed');
+      if (!feed) return;
+      const media = Array.isArray(attachments)
+        ? attachments.filter(x => x && x.data_url)
+        : (attachments && attachments.data_url ? [attachments] : []);
+      const imgHtml = media.map(m => `<img src="${m.data_url}" class="mb-2 rounded-xl max-h-44 object-cover border border-amber-500/30" alt="Attachment">`).join('');
+      const el = document.createElement('div');
+      el.className = 'flex flex-col items-end space-y-1';
+      el.innerHTML = `
+        <div class="max-w-[82%] rounded-2xl rounded-tr-sm px-4 py-2.5 bg-[#1e1d29] border border-amber-500/30 text-xs sm:text-[13px] text-slate-100 whitespace-pre-wrap break-words select-text">
+          ${imgHtml}${escapeHtml(text || '')}
+        </div>
+      `;
+      feed.appendChild(el);
+      dashScrollToBottom();
+    }
+
+    function dashCreateAssistantBubble() {
+      dashHideEmptyState();
+      const feed = document.getElementById('dash-chat-feed');
+      const wrap = document.createElement('div');
+      wrap.className = 'flex flex-col items-start space-y-1.5 w-full max-w-[92%]';
+      wrap.innerHTML = `
+        <div class="flex items-center justify-between w-full gap-2 text-[11px] text-slate-400 px-1">
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-amber-400">AntigravityFlow AI</span>
+            <span class="dash-b-badge font-mono text-[10px] text-amber-300/80 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span><span>THINKING</span></span>
+          </div>
+          <div class="dash-b-actions flex items-center gap-2">
+            <button type="button" class="btn-d-listen text-slate-400 hover:text-amber-300 inline-flex items-center gap-1 cursor-pointer">${uiIcon('volume-2', 'w-3 h-3')}<span>Listen</span></button>
+            <button type="button" class="btn-d-copy text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-pointer">${uiIcon('copy', 'w-3 h-3')}<span>Copy</span></button>
+            <button type="button" class="btn-d-paste text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 cursor-pointer">${uiIcon('zap', 'w-3 h-3')}<span>Paste</span></button>
+          </div>
+        </div>
+        <div class="w-full rounded-2xl rounded-tl-sm bg-[#14151c] border border-[#232635] px-4 py-3 text-xs sm:text-[13px] text-slate-100 space-y-2 shadow-sm">
+          <div class="dash-b-thinking"></div>
+          <div class="dash-b-steps"></div>
+          <div class="dash-b-approval"></div>
+          <div class="dash-b-body dash-prose min-h-[20px]">
+            <div class="flex items-center gap-2 text-amber-400 text-xs">
+              <div class="w-3.5 h-3.5 border-2 border-amber-400 border-t-transparent rounded-full animate-spin"></div>
+              <span class="dash-b-loader-txt">Thinking...</span>
+            </div>
+          </div>
+        </div>
+      `;
+      feed.appendChild(wrap);
+      dashScrollToBottom();
+
+      const badgeEl = wrap.querySelector('.dash-b-badge');
+      const thinkEl = wrap.querySelector('.dash-b-thinking');
+      const stepsEl = wrap.querySelector('.dash-b-steps');
+      const apprEl = wrap.querySelector('.dash-b-approval');
+      const bodyEl = wrap.querySelector('.dash-b-body');
+      let latestRaw = '';
+
+      wrap.querySelector('.btn-d-copy')?.addEventListener('click', (ev) => {
+        if (!latestRaw) return;
+        navigator.clipboard.writeText(latestRaw);
+        const btn = ev.currentTarget;
+        btn.innerHTML = `${uiIcon('check', 'w-3 h-3 text-emerald-400')}<span>Copied</span>`;
+        setTimeout(() => { btn.innerHTML = `${uiIcon('copy', 'w-3 h-3')}<span>Copy</span>`; }, 1200);
+      });
+      wrap.querySelector('.btn-d-paste')?.addEventListener('click', async (ev) => {
+        if (!latestRaw || !window.api?.pasteToActiveWindow) return;
+        await window.api.pasteToActiveWindow(latestRaw);
+        const btn = ev.currentTarget;
+        btn.innerHTML = `${uiIcon('check', 'w-3 h-3')}<span>Pasted</span>`;
+        setTimeout(() => { btn.innerHTML = `${uiIcon('zap', 'w-3 h-3')}<span>Paste</span>`; }, 1200);
+      });
+      wrap.querySelector('.btn-d-listen')?.addEventListener('click', async (ev) => {
+        if (!latestRaw || !window.api?.synthesizeSpeech) return;
+        const btn = ev.currentTarget;
+        btn.innerHTML = `${uiIcon('loader', 'w-3 h-3 animate-spin')}<span>Speaking...</span>`;
+        try {
+          const res = await window.api.synthesizeSpeech({
+            text: latestRaw.slice(0, 1200),
+            voice: currentConfig.tts_voice || 'en-IN-NeerjaNeural',
+            rate: currentConfig.tts_rate || '+0%',
+            service: currentConfig.tts_service || 'edge-tts',
+          });
+          if (res?.success && res.data_url) {
+            audioPlayer.src = res.data_url;
+            audioPlayer.play().catch(() => {});
+          }
+        } catch (_) {}
+        btn.innerHTML = `${uiIcon('volume-2', 'w-3 h-3')}<span>Listen</span>`;
+      });
+
+      const api = {
+        setStatus: (label, stage = '') => {
+          if (badgeEl && label) badgeEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span><span>${escapeHtml((stage || 'thinking').toUpperCase())}</span>`;
+          const lt = wrap.querySelector('.dash-b-loader-txt');
+          if (lt && label) lt.textContent = label;
+        },
+        setThinking: (txt) => {
+          if (!txt || !txt.trim()) return;
+          thinkEl.innerHTML = `
+            <details class="rounded-xl bg-[#0d0e13] border border-amber-500/25 p-2 text-[11px]">
+              <summary class="cursor-pointer font-semibold text-amber-300 select-none">Thinking Process</summary>
+              <div class="mt-2 pt-2 border-t border-white/10 font-mono text-[10.5px] text-slate-300 whitespace-pre-wrap break-words max-h-48 overflow-y-auto custom-scroll">${escapeHtml(txt.trim())}</div>
+            </details>
+          `;
+        },
+        setIntel: (screenIntel, steps = []) => {
+          if (!Array.isArray(steps) || !steps.length) {
+            if (screenIntel && (screenIntel.app_name || screenIntel.window_title)) {
+              stepsEl.innerHTML = `<div class="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[10.5px] font-mono text-amber-300">Screen: ${escapeHtml(screenIntel.app_name || 'Desktop')} ${screenIntel.window_title ? '— ' + escapeHtml(screenIntel.window_title) : ''}</div>`;
+            }
+            return;
+          }
+          stepsEl.innerHTML = `
+            <details class="rounded-xl bg-[#0d0e13] border border-[#242836] p-2 text-[11px]">
+              <summary class="cursor-pointer font-semibold text-slate-200 select-none">${steps.length} Tool Action${steps.length > 1 ? 's' : ''} Executed</summary>
+              <div class="mt-2 space-y-1.5 font-mono text-[10px]">
+                ${steps.map((s, idx) => `<div class="p-2 rounded-lg bg-[#14161e] border border-[#232736] text-slate-300 truncate" title="${escapeHtml(s.command || s.target || '')}">Step ${idx + 1} [${escapeHtml(s.type || 'tool')}]: ${escapeHtml(s.command || s.target || '')}</div>`).join('')}
+              </div>
+            </details>
+          `;
+        },
+        showApproval: (pending, onDecision) => {
+          if (badgeEl) badgeEl.innerHTML = `<span class="text-amber-300">AWAITING APPROVAL</span>`;
+          const previewCmd = pending?.command || pending?.target || '';
+          apprEl.innerHTML = `
+            <div class="p-3 rounded-xl bg-amber-950/30 border border-amber-500/40 space-y-2 text-xs">
+              <div class="font-semibold text-amber-300">${escapeHtml(pending?.title || 'Confirm Action')}</div>
+              <pre class="p-2 rounded-lg bg-black/50 border border-white/10 font-mono text-[11px] text-amber-200 whitespace-pre-wrap break-all">${escapeHtml(previewCmd)}</pre>
+              <div class="flex items-center gap-2">
+                <button type="button" class="btn-da-allow px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer">Allow Run</button>
+                <button type="button" class="btn-da-deny px-3 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white text-[11px] font-semibold cursor-pointer">Deny</button>
+              </div>
+            </div>
+          `;
+          apprEl.querySelector('.btn-da-allow')?.addEventListener('click', () => { apprEl.innerHTML = ''; onDecision('allow', null); });
+          apprEl.querySelector('.btn-da-deny')?.addEventListener('click', () => { apprEl.innerHTML = ''; onDecision('deny', null); });
+          dashScrollToBottom();
+        },
+        renderResponse: (rawText, citations = []) => {
+          latestRaw = rawText || '';
+          if (badgeEl) badgeEl.innerHTML = `<span class="text-slate-400">AI_RESPONSE</span>`;
+          dashRenderMarkdownBody(bodyEl, latestRaw, citations);
+          dashScrollToBottom();
+        },
+        error: (errMsg) => {
+          if (badgeEl) badgeEl.innerHTML = `<span class="text-rose-400">ERROR</span>`;
+          bodyEl.innerHTML = `<div class="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs">${escapeHtml(errMsg || 'Request failed.')}</div>`;
+          dashScrollToBottom();
+        }
+      };
+      return api;
+    }
+
+    async function dashRefreshConversations() {
+      if (!window.api?.getAssistantConversations) return;
+      try {
+        const search = document.getElementById('dash-chat-search')?.value || '';
+        const res = await window.api.getAssistantConversations({ limit: 100, search });
+        if (!res?.success || !Array.isArray(res.conversations)) return;
+        dashChatConversationsCache = res.conversations;
+        const listEl = document.getElementById('dash-chat-conv-list');
+        const cntEl = document.getElementById('dash-chat-conv-count');
+        if (cntEl) cntEl.textContent = `${res.conversations.length} thread${res.conversations.length === 1 ? '' : 's'}`;
+        if (!listEl) return;
+        if (res.conversations.length === 0) {
+          listEl.innerHTML = `<div class="text-center py-8 text-[11px] text-slate-500">No conversations yet. Start a new chat or talk via Win+Ctrl.</div>`;
+          return;
+        }
+        listEl.innerHTML = res.conversations.map(c => {
+          const active = c.id === dashChatConvId;
+          return `
+            <div data-dconv-id="${escapeHtml(c.id)}" class="group p-2.5 rounded-xl border cursor-pointer transition flex items-start justify-between gap-2 ${active ? 'bg-amber-500/10 border-amber-500/40 text-white' : 'bg-[#14161e] hover:bg-[#191c26] border-[#212533] text-slate-300'}">
+              <div class="min-w-0 flex-1">
+                <div class="text-[11.5px] font-semibold truncate">${c.pinned ? '<span class="text-amber-400 mr-1">★</span>' : ''}${escapeHtml(c.title || 'New Chat')}</div>
+                <div class="text-[10px] text-slate-500 font-mono truncate mt-0.5">${c.message_count || 0} msgs</div>
+              </div>
+              <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition shrink-0">
+                <button type="button" class="btn-dconv-pin p-1 text-slate-400 hover:text-amber-300 cursor-pointer" data-dconv-id="${escapeHtml(c.id)}" data-pinned="${c.pinned ? '1' : '0'}" title="Pin/Unpin">${uiIcon('pin', 'w-3 h-3')}</button>
+                <button type="button" class="btn-dconv-del p-1 text-slate-400 hover:text-rose-400 cursor-pointer" data-dconv-id="${escapeHtml(c.id)}" title="Delete">${uiIcon('trash', 'w-3 h-3')}</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+        listEl.querySelectorAll('[data-dconv-id]').forEach((row) => {
+          if (row.tagName !== 'DIV') return;
+          row.addEventListener('click', () => dashLoadConversation(row.dataset.dconvId));
+        });
+        listEl.querySelectorAll('.btn-dconv-pin').forEach((btn) => {
+          btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            await window.api?.pinAssistantConversation?.({ conversation_id: btn.dataset.dconvId, pinned: btn.dataset.pinned !== '1' });
+            dashRefreshConversations();
+          });
+        });
+        listEl.querySelectorAll('.btn-dconv-del').forEach((btn) => {
+          btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const cid = btn.dataset.dconvId;
+            await window.api?.deleteAssistantConversation?.({ conversation_id: cid });
+            if (cid === dashChatConvId) dashStartNewChat();
+            dashRefreshConversations();
+          });
+        });
+      } catch (e) {
+        console.error('dashRefreshConversations error:', e);
+      }
+    }
+
+    function dashStartNewChat() {
+      dashChatGen++;
+      dashChatBusy = false;
+      dashChatConvId = null;
+      dashChatHistory = [];
+      dashSetAttachment(null);
+      const t = document.getElementById('dash-chat-thread-title');
+      if (t) t.textContent = 'New AI Chat';
+      const feed = document.getElementById('dash-chat-feed');
+      const emp = document.getElementById('dash-chat-empty');
+      if (feed && emp) {
+        Array.from(feed.children).forEach(ch => { if (ch !== emp) ch.remove(); });
+        emp.classList.remove('hidden');
+      }
+      dashRefreshConversations();
+    }
+
+    async function dashLoadConversation(convId) {
+      if (!convId || !window.api?.getAssistantConversation) return;
+      const res = await window.api.getAssistantConversation({ conversation_id: convId });
+      if (!res?.success || !res.conversation) return;
+      const conv = res.conversation;
+      dashChatGen++;
+      dashChatBusy = false;
+      dashChatConvId = conv.id;
+      dashChatHistory = [];
+      dashSetAttachment(null);
+      const t = document.getElementById('dash-chat-thread-title');
+      if (t) t.textContent = conv.title || 'Conversation';
+      const feed = document.getElementById('dash-chat-feed');
+      const emp = document.getElementById('dash-chat-empty');
+      if (feed && emp) {
+        Array.from(feed.children).forEach(ch => { if (ch !== emp) ch.remove(); });
+        emp.classList.add('hidden');
+      }
+      const msgs = Array.isArray(conv.messages) ? conv.messages : [];
+      for (const m of msgs) {
+        if (m.role === 'user') {
+          dashChatHistory.push({ role: 'user', content: m.content || '' });
+          dashAppendUserBubble(m.content || '', m.attachments || []);
+        } else if (m.role === 'tool') {
+          dashChatHistory.push({ role: 'tool', content: m.content || '', tool_call_id: m.tool_call_id || '', tool_result_is_error: Boolean(m.tool_result_is_error) });
+        } else if (m.role === 'assistant') {
+          dashChatHistory.push({ role: 'assistant', content: m.content || '', thinking: m.thinking || '', thinking_signature: m.thinking_signature || '', tool_calls: m.tool_calls || [] });
+          if ((m.content && m.content.trim()) || (m.steps && m.steps.length) || (m.thinking && m.thinking.trim())) {
+            const b = dashCreateAssistantBubble();
+            if (m.thinking) b.setThinking(m.thinking);
+            if (m.screen_intel || (m.steps && m.steps.length)) b.setIntel(m.screen_intel || null, m.steps || []);
+            b.renderResponse(m.content || '', m.citations || []);
+          }
+        }
+      }
+      const modeSel = document.getElementById('dash-chat-mode');
+      if (conv.mode && modeSel) modeSel.value = conv.mode;
+      const mSel = document.getElementById('dash-chat-model');
+      if (conv.model_id && mSel && Array.from(mSel.options).some(o => o.value === conv.model_id)) {
+        mSel.value = conv.model_id;
+        updateDashChatThinkingVisibility();
+      }
+      dashRefreshConversations();
+    }
+
+    async function dashHandleAssistantResponse(res, userRaw, bubbleApi, myGen) {
+      if (myGen !== dashChatGen) return;
+      if (!res || !res.success) {
+        bubbleApi.error(res?.error || 'Failed to get response.');
+        return;
+      }
+      if (res.conversation_id) dashChatConvId = res.conversation_id;
+      if (res.thinking) bubbleApi.setThinking(res.thinking);
+      if (res.screen_intel || (res.steps && res.steps.length)) {
+        bubbleApi.setIntel(res.screen_intel || null, res.steps || []);
+      }
+      if (res.status === 'awaiting_approval' && res.pending_action && res.approval_id) {
+        dashChatBusy = false;
+        bubbleApi.showApproval(res.pending_action, async (decision) => {
+          if (myGen !== dashChatGen) return;
+          dashChatBusy = true;
+          const sid = `dash_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const map = window.__agDashStreamHandlers || (window.__agDashStreamHandlers = new Map());
+          map.set(sid, { api: bubbleApi, gen: myGen });
+          try {
+            const nxt = await window.api.resolveAssistantApproval({ approval_id: res.approval_id, decision, streamId: sid });
+            await dashHandleAssistantResponse(nxt, userRaw, bubbleApi, myGen);
+          } catch (e) {
+            bubbleApi.error(e.message || String(e));
+          } finally {
+            map.delete(sid);
+            dashChatBusy = false;
+          }
+        });
+        return;
+      }
+      if (res.response) {
+        dashChatHistory.push({ role: 'user', content: userRaw });
+        if (Array.isArray(res.turn_messages) && res.turn_messages.length) {
+          dashChatHistory.push(...res.turn_messages);
+        } else {
+          dashChatHistory.push({ role: 'assistant', content: res.response, thinking: res.thinking || '', thinking_signature: res.thinking_signature || '' });
+        }
+        const t = document.getElementById('dash-chat-thread-title');
+        if (t && (!t.textContent || t.textContent === 'New AI Chat')) {
+          t.textContent = userRaw.slice(0, 42) + (userRaw.length > 42 ? '...' : '');
+        }
+        bubbleApi.renderResponse(res.response, res.citations || []);
+        dashRefreshConversations();
+      } else {
+        bubbleApi.error(res.error || 'No response returned.');
+      }
+    }
+
+    async function dashSubmitQuery(presetText = null) {
+      if (dashChatBusy) return;
+      const inp = document.getElementById('dash-chat-input');
+      const rawText = String(presetText !== null ? presetText : (inp ? inp.value : '')).trim();
+      if (!rawText && !dashChatAttachment) return;
+      const promptToSend = rawText || 'Please describe this image.';
+      if (presetText === null && inp) inp.value = '';
+      const activeAtt = dashChatAttachment;
+      dashSetAttachment(null);
+      const priorHist = dashChatHistory.slice(-14);
+      dashAppendUserBubble(promptToSend, activeAtt);
+      dashChatBusy = true;
+      const myGen = dashChatGen;
+      const bubbleApi = dashCreateAssistantBubble();
+      const sid = `dash_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const map = window.__agDashStreamHandlers || (window.__agDashStreamHandlers = new Map());
+      map.set(sid, { api: bubbleApi, gen: myGen });
+      if (!window.__agDashStreamWired && window.api?.onAssistantStreamEvent) {
+        window.__agDashStreamWired = true;
+        window.api.onAssistantStreamEvent((evt) => {
+          if (!evt || !evt.streamId) return;
+          const entry = map.get(evt.streamId);
+          if (!entry || entry.gen !== dashChatGen) return;
+          if (evt.type === 'status' && evt.label) entry.api.setStatus(evt.label, evt.stage || '');
+          else if (evt.type === 'thinking' && evt.thinking) entry.api.setThinking(evt.thinking);
+          else if (evt.type === 'intel') entry.api.setIntel(evt.screen_intel || null, evt.steps || []);
+        });
+      }
+      try {
+        let finalAttachment = activeAtt;
+        if (!finalAttachment && dashChatScreenVision && window.api?.captureScreenshot &&
+            /\b(on my screen|on the screen|this screen|my screen|analyze my screen|look at.*screen|check.*screen|read.*screen|visible on.*screen)\b/i.test(promptToSend)) {
+          try {
+            const autoSnap = await window.api.captureScreenshot();
+            if (autoSnap && autoSnap.success) finalAttachment = autoSnap;
+          } catch (_) {}
+        }
+        const mSel = document.getElementById('dash-chat-model');
+        const tSel = document.getElementById('dash-chat-thinking');
+        const opt = mSel?.options[mSel.selectedIndex];
+        const tLevel = (opt && opt.dataset?.hasThinkingLevels === '1') ? (tSel?.value || 'high') : undefined;
+        const modeVal = document.getElementById('dash-chat-mode')?.value || 'general';
+        const sysInst = (currentConfig.ai_assistant_presets && currentConfig.ai_assistant_presets[modeVal]) ||
+          (typeof ASST_PRESETS !== 'undefined' && ASST_PRESETS[modeVal]) || undefined;
+        const res = await window.api.queryAssistant({
+          prompt: promptToSend,
+          history: priorHist,
+          model: mSel?.value || currentConfig.ai_assistant_model || 'MODEL_PLACEHOLDER_M198',
+          thinking_level: tLevel,
+          conversation_id: dashChatConvId,
+          mode: modeVal,
+          screenshot_info: finalAttachment,
+          system_instruction: sysInst,
+          enable_web_search: dashChatWebSearch,
+          enable_screen_vision: dashChatScreenVision,
+          streamId: sid,
+        });
+        await dashHandleAssistantResponse(res, promptToSend, bubbleApi, myGen);
+      } catch (e) {
+        if (myGen === dashChatGen) bubbleApi.error(e.message || String(e));
+      } finally {
+        map.delete(sid);
+        dashChatBusy = false;
+        inp?.focus();
+      }
+    }
+
+    function dashChatOnViewOpen() {
+      dashSyncToggleVisuals();
+      dashChatRenderPinnedBar();
+      dashRefreshConversations();
+      if (!liveModelsCatalogLoaded) {
+        loadAssistantModelsToUI(currentConfig, false);
+      }
+    }
+
+    document.getElementById('btn-dash-new-chat')?.addEventListener('click', dashStartNewChat);
+    document.getElementById('dash-chat-search')?.addEventListener('input', () => dashRefreshConversations());
+    document.getElementById('btn-dash-clear-chats')?.addEventListener('click', async () => {
+      await window.api?.clearAssistantConversations?.();
+      dashStartNewChat();
+    });
+    document.getElementById('dash-chat-model')?.addEventListener('change', updateDashChatThinkingVisibility);
+    document.getElementById('btn-dash-chat-web')?.addEventListener('click', () => { dashChatWebSearch = !dashChatWebSearch; dashSyncToggleVisuals(); });
+    document.getElementById('btn-dash-chat-vision')?.addEventListener('click', () => { dashChatScreenVision = !dashChatScreenVision; dashSyncToggleVisuals(); });
+    document.getElementById('btn-dash-chat-policy')?.addEventListener('click', () => switchView('ai'));
+    document.getElementById('btn-dash-open-floating')?.addEventListener('click', () => {
+      window.api?.openAssistant?.(dashChatConvId ? { conversationId: dashChatConvId } : undefined);
+    });
+    document.getElementById('btn-dash-att-remove')?.addEventListener('click', () => dashSetAttachment(null));
+    document.getElementById('btn-dash-att-img')?.addEventListener('click', async () => {
+      const r = await window.api?.pickAssistantImage?.();
+      if (r?.success && r.data_url) dashSetAttachment({ ...r, label: r.filename || 'Attached Image' });
+    });
+    document.getElementById('btn-dash-att-snap')?.addEventListener('click', async () => {
+      const r = await window.api?.captureScreenshot?.();
+      if (r?.success && r.data_url) dashSetAttachment({ ...r, label: 'Screen Snapshot' });
+    });
+    document.getElementById('btn-dash-chat-send')?.addEventListener('click', () => dashSubmitQuery());
+    document.getElementById('dash-chat-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        dashSubmitQuery();
+      }
+    });
+    document.getElementById('dash-chat-input')?.addEventListener('paste', async () => {
+      try {
+        const img = await window.api?.readClipboardImage?.();
+        if (img?.success && img.data_url) dashSetAttachment({ ...img, label: 'Pasted Image' });
+      } catch (_) {}
+    });
+    document.querySelectorAll('.dash-starter-chip').forEach((btn) => {
+      btn.addEventListener('click', () => dashSubmitQuery(btn.dataset.dashStarter || ''));
+    });
+    window.addEventListener('focus', () => {
+      if (activeViewName === 'aiChat') dashRefreshConversations();
+    });
 
     // Initialize
     if (typeof hydrateIcons === 'function') hydrateIcons(document);

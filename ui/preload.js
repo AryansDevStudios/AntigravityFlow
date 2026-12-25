@@ -40,7 +40,7 @@ contextBridge.exposeInMainWorld('api', {
   expandMacro: (text) => ipcRenderer.invoke('expand-macro', text),
 
   // Desktop Gemini Assistant & System Controls
-  openAssistant: () => ipcRenderer.invoke('open-assistant'),
+  openAssistant: (opts) => ipcRenderer.invoke('open-assistant', opts),
   closeAssistant: () => ipcRenderer.invoke('close-assistant'),
   toggleAssistant: () => ipcRenderer.invoke('toggle-assistant'),
   openDashboard: (opts) => ipcRenderer.invoke('open-dashboard', opts),
@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('assistant-voice-level', fn);
   },
   onAssistantFocusPrompt: (callback) => ipcRenderer.on('assistant-focus-prompt', (_, data) => callback(data)),
+  onOpenAssistantConversation: (callback) => ipcRenderer.on('assistant-open-conversation', (_, id) => callback(id)),
   onAssistantStreamEvent: (callback) => {
     const fn = (_, evt) => callback(evt);
     ipcRenderer.on('assistant-stream-event', fn);
