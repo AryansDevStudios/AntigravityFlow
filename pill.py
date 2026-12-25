@@ -495,14 +495,14 @@ class FloatingPill:
             h = max(28, int(round(max(34, txt_px + 20) * eff_scale)))
             return w, h
 
-        # Vertical layout (or vertical with integrated label pill extension)
-        base_h = 108 if (mode == "toggle" and self.state != "idle") else 64
+        # Vertical layout: keep capsule sleek even if expanded for label
+        base_h = 104 if (mode == "toggle" and self.state != "idle") else 64
         h = max(48, int(round(base_h * eff_scale)))
         base_w = max(28, int(round(32 * eff_scale)))
         if show_lbl and lbl_str:
-            w = max(base_w + est_text_w + int(round(6 * eff_scale)), int(round(120 * eff_scale)))
+            w = max(base_w + est_text_w + int(round(12 * eff_scale)), int(round(124 * eff_scale)))
             w = min(320, w)
-            h = max(h, int(round((txt_px + 22) * eff_scale)))
+            h = max(int(round(88 * eff_scale)) if (mode == "toggle" and self.state != "idle") else h, int(round((txt_px + 26) * eff_scale)))
         else:
             w = base_w
         return w, h
@@ -1133,20 +1133,31 @@ class FloatingPill:
                     cap_x = self.x + self.width + gap
                 elif (self.x - gap - cw) >= wl:
                     cap_x = self.x - gap - cw
+                elif (self.x + self.width + gap + cw) <= wr:
+                    cap_x = self.x + self.width + gap
                 else:
                     cap_x = self.x + self.width + gap
                 cap_y = cy_pill - (ch // 2)
+                cap_x, cap_y = self._clamp_to_rect(cap_x, cap_y, cw, ch, work_rect)
+                # Ensure caption never covers the pill itself when near horizontal screen limits
+                if not (cap_x >= self.x + self.width or cap_x + cw <= self.x):
+                    if (self.y - gap - ch) >= wt:
+                        cap_y = self.y - gap - ch
+                    elif (self.y + self.height + gap + ch) <= wb:
+                        cap_y = self.y + self.height + gap
+                    cap_x, cap_y = self._clamp_to_rect(cap_x, cap_y, cw, ch, work_rect)
             else:
                 on_top_half = (self.position_edge == "top") or (cy_pill < (wt + wb) // 2)
                 if on_top_half and (self.y + self.height + gap + ch <= wb):
                     cap_y = self.y + self.height + gap
                 elif (self.y - gap - ch) >= wt:
                     cap_y = self.y - gap - ch
+                elif (self.y + self.height + gap + ch) <= wb:
+                    cap_y = self.y + self.height + gap
                 else:
                     cap_y = self.y + self.height + gap
                 cap_x = cx_pill - (cw // 2)
-
-            cap_x, cap_y = self._clamp_to_rect(cap_x, cap_y, cw, ch, work_rect)
+                cap_x, cap_y = self._clamp_to_rect(cap_x, cap_y, cw, ch, work_rect)
             self._caption_win.geometry(f"{cw}x{ch}+{cap_x}+{cap_y}")
         except Exception:
             pass
@@ -1226,24 +1237,18 @@ class FloatingPill:
         pal_key = "violet" if (is_ai and self.accent_name == "gold") else self.accent_name
         pal = _ACCENT_PALETTES.get(pal_key, _ACCENT_PALETTES["gold"])
 
-        pad = max(2, int(round(2.0 * S)))
+        pad = max(2, int(round(1.5 * S)))
         pill_rect = (pad, pad, W - pad, H - pad)
-        radius = max(6, min(W, H) // 2 - pad)
+        is_horiz = (self.layout_mode == "horizontal")
+        is_expanded_vertical = (not is_horiz and W > int(H * 0.65))
+        if is_expanded_vertical:
+            # Wide vertical+label panel uses clean rounded corners so top/bottom controls never collide with arc
+            radius = max(6, min(int(round(14 * S)), min(W, H) // 2 - pad))
+        else:
+            radius = max(6, min(W, H) // 2 - pad)
 
         blur_pct = max(0.0, min(1.0, self.blur_amount / 100.0))
-        bg_alpha = int(round(252 - (blur_pct * 48)))
-
-        # Outer glass glow / blur halo when blur_amount > 0
-        if blur_pct > 0.05:
-            glow_rgb = pal["glow"]
-            for layer_idx, (inset, ga) in enumerate(((0, int(35 * blur_pct)), (int(S), int(55 * blur_pct)))):
-                g_rect = (inset, inset, W - inset, H - inset)
-                g_rad = max(6, min(W - inset * 2, H - inset * 2) // 2)
-                draw.rounded_rectangle(
-                    g_rect,
-                    radius=g_rad,
-                    fill=(glow_rgb[0], glow_rgb[1], glow_rgb[2], ga),
-                )
+        bg_alpha = int(round(252 - (blur_pct * 40)))
 
         draw.rounded_rectangle(
             pill_rect,
@@ -1253,20 +1258,20 @@ class FloatingPill:
             width=max(2, int(round(1.5 * S))),
         )
 
-        # Subtle top glass highlight controlled by blur_amount
+        # Clean inner hairline border (avoids ugly half-height dark/grey horizontal step across content)
         if blur_pct > 0.08:
-            sheen_alpha = int(round(14 + 34 * blur_pct))
+            sheen_alpha = int(round(18 + 26 * blur_pct))
             sheen_pad = pad + max(1, int(round(1.5 * S)))
             draw.rounded_rectangle(
-                (sheen_pad, sheen_pad, W - sheen_pad, H // 2),
+                (sheen_pad, sheen_pad, W - sheen_pad, H - sheen_pad),
                 radius=max(4, radius - int(round(1.5 * S))),
-                fill=(255, 255, 255, sheen_alpha),
+                outline=(255, 255, 255, sheen_alpha),
+                width=max(1, int(round(0.9 * S))),
             )
 
         self._sample_smoothed_bands()
         show_lbl = self._should_render_label()
         lbl_str = self._status_label_text() if show_lbl else ""
-        is_horiz = (self.layout_mode == "horizontal")
         is_toggle_active = (self.mode == "toggle" and self.state in ("recording", "processing"))
 
         if is_horiz:
@@ -1305,12 +1310,12 @@ class FloatingPill:
                 if fnt is not None:
                     draw.text((tx, cy), lbl_str, font=fnt, fill=(244, 244, 248, 245), anchor="lm")
         else:
-            pill_core_w = int(round(32 * S)) if (show_lbl and lbl_str) else W
-            cx = pill_core_w // 2
+            pill_core_w = int(round(36 * S)) if (show_lbl and lbl_str) else W
+            cx = (pad + int(round(18 * S))) if (show_lbl and lbl_str) else (W // 2)
             mid_y = H // 2
 
             if is_toggle_active:
-                cy_x = int(round(14 * S))
+                cy_x = pad + int(round(12 * S))
                 csz = 3.2 * S
                 x_col = (239, 68, 68, 255) if self.hover_cancel else pal["muted"]
                 draw.line((cx - csz, cy_x - csz, cx + csz, cy_x + csz), fill=x_col, width=max(1, int(round(1.2 * S))))
@@ -1319,7 +1324,7 @@ class FloatingPill:
             self._draw_vert_center_indicator(draw, cx, mid_y, pill_core_w, S, pal)
 
             if is_toggle_active:
-                btn_y = H - int(round(14 * S))
+                btn_y = H - pad - int(round(12 * S))
                 btn_r = 7.0 * S
                 btn_bg = pal["btn_hover"] if self.hover_confirm else pal["btn"]
                 draw.ellipse((cx - btn_r, btn_y - btn_r, cx + btn_r, btn_y + btn_r), fill=btn_bg)
