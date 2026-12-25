@@ -602,6 +602,9 @@
               <button id="btn-export-transcripts-md" type="button" class="px-2.5 py-1.5 rounded-xl bg-[#15161d] hover:bg-[#1e212b] border border-[#232632] text-amber-300 text-[11px] font-medium transition cursor-pointer inline-flex items-center gap-1" title="Export dictation history to Markdown">
                 <span data-icon="file-text" data-icon-class="w-3 h-3"></span><span>Markdown</span>
               </button>
+              <button id="btn-dictations-retention" type="button" class="px-2.5 py-1.5 rounded-xl bg-[#15161d] hover:bg-[#1e212b] border border-[#232632] text-slate-300 hover:text-emerald-300 text-[11px] font-medium transition cursor-pointer inline-flex items-center gap-1" title="Configure auto-delete rules &amp; view encrypted vault storage">
+                <span data-icon="clock" data-icon-class="w-3 h-3"></span><span>Retention</span>
+              </button>
             </div>
           </div>
 
@@ -1055,7 +1058,12 @@
 
           <div class="p-2.5 border-t border-[#1a1c24] flex items-center justify-between gap-2 text-[10px] shrink-0">
             <span id="dash-chat-conv-count" class="text-slate-500 font-mono">0 threads</span>
-            <button id="btn-dash-clear-chats" type="button" class="text-slate-400 hover:text-rose-400 transition cursor-pointer font-medium">Clear All</button>
+            <div class="flex items-center gap-2.5">
+              <button id="btn-dash-chat-retention" type="button" class="text-slate-400 hover:text-amber-300 transition cursor-pointer font-medium inline-flex items-center gap-1" title="Configure conversation retention &amp; device storage">
+                <span data-icon="clock" data-icon-class="w-3 h-3"></span><span>Retention</span>
+              </button>
+              <button id="btn-dash-clear-chats" type="button" class="text-slate-400 hover:text-rose-400 transition cursor-pointer font-medium">Clear All</button>
+            </div>
           </div>
         </div>
 
@@ -2319,6 +2327,7 @@
           <button type="button" data-stab="all" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1.5">All Sections</button>
           <button type="button" data-stab="ai" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>AI &amp; Permissions</span></button>
           <button type="button" data-stab="privacy" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="lock" data-icon-class="w-3.5 h-3.5"></span><span>Privacy &amp; Vault</span></button>
+          <button type="button" id="btn-stab-history" data-stab="history" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="clock" data-icon-class="w-3.5 h-3.5"></span><span>History &amp; Storage</span></button>
           <button type="button" data-stab="updates" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Software Updates</span></button>
           <button type="button" data-stab="system" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>System &amp; Backup</span></button>
           <button type="button" id="btn-jump-dictation-tab" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 cursor-pointer transition inline-flex items-center gap-1.5 ml-auto"><span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Dictation &amp; Voice →</span></button>
@@ -2598,18 +2607,177 @@
                 <div class="text-[11px] text-slate-500 mt-0.5">Encrypts new dictations and AI chat transcripts at rest (<span class="font-mono text-slate-300">AFV2T:</span> AES-256-GCM + Windows DPAPI) inside SQLite.</div>
               </div>
             </label>
+          </div>
+        </div>
 
-            <div class="md:col-span-2 p-3 rounded-xl bg-[#181a22] border border-[#242733] flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <label for="cfg-audio-retention-days" class="text-slate-200 font-medium">DPAPI Encrypted Audio Vault Retention</label>
-                <div class="text-[11px] text-slate-500 mt-0.5">Auto-prune encrypted .enc voice files older than N days while preserving text history.</div>
+        <!-- 4C. HISTORY RETENTION & ENCRYPTED DEVICE STORAGE CARD -->
+        <div data-settings-section="history" id="card-history-storage" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-cyan-500/20 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#1f222d]">
+            <div>
+              <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2">
+                <span class="text-cyan-400 inline-flex items-center" data-icon="clock" data-icon-class="w-4 h-4"></span> History Retention &amp; Encrypted Device Storage
               </div>
-              <select id="cfg-audio-retention-days" class="bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-1.5 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
-                <option value="0">Keep Forever (Manual Cleanup)</option>
-                <option value="7">7 Days</option>
-                <option value="30">30 Days</option>
-                <option value="90">90 Days</option>
-              </select>
+              <p class="text-[11px] text-slate-400 mt-0.5">
+                Dictation history loads unlimited records (no 500 cap). Configure optional auto-deletion for dictations, AI conversations, and encrypted audio recordings.
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="stat-total-size" class="text-[11px] font-mono text-cyan-300 bg-cyan-500/10 border border-cyan-500/25 px-2.5 py-1 rounded-lg">Calculating...</span>
+              <button id="btn-refresh-storage" type="button" class="px-2.5 py-1 rounded-lg bg-[#181a22] hover:bg-[#1f222c] border border-[#2b2e3b] text-slate-300 text-[11px] cursor-pointer transition inline-flex items-center gap-1" title="Refresh disk usage">
+                <span data-icon="refresh" data-icon-class="w-3 h-3"></span><span>Refresh</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- On-Device Encrypted Vault Space Usage -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col justify-between gap-2.5">
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-300 font-medium flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Encrypted Recordings</span></span>
+                  <span id="stat-rec-size" class="font-mono text-emerald-300 font-semibold">0 MB</span>
+                </div>
+                <div id="stat-rec-count" class="text-[11px] text-slate-500 mt-1">0 encrypted .enc voice files on device</div>
+              </div>
+              <button id="btn-delete-recordings" type="button" class="w-full py-1.5 px-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-[11px] font-medium transition cursor-pointer inline-flex items-center justify-center gap-1.5">
+                <span data-icon="trash" data-icon-class="w-3 h-3"></span><span>Delete Encrypted Recordings</span>
+              </button>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col justify-between gap-2.5">
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-300 font-medium flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="image" data-icon-class="w-3.5 h-3.5"></span><span>AI Chat Media</span></span>
+                  <span id="stat-media-size" class="font-mono text-amber-300 font-semibold">0 MB</span>
+                </div>
+                <div id="stat-media-count" class="text-[11px] text-slate-500 mt-1">0 screenshots &amp; pasted image blobs</div>
+              </div>
+              <button id="btn-delete-chat-media" type="button" class="w-full py-1.5 px-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-[11px] font-medium transition cursor-pointer inline-flex items-center justify-center gap-1.5">
+                <span data-icon="trash" data-icon-class="w-3 h-3"></span><span>Delete Chat Media</span>
+              </button>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex flex-col justify-between gap-2.5">
+              <div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-slate-300 font-medium flex items-center gap-1.5"><span class="text-cyan-400 inline-flex items-center" data-icon="layers" data-icon-class="w-3.5 h-3.5"></span><span>SQLite Vault DB</span></span>
+                  <span id="stat-db-size" class="font-mono text-cyan-300 font-semibold">0 MB</span>
+                </div>
+                <div id="stat-records-summary" class="text-[11px] text-slate-500 mt-1">0 dictations · 0 AI threads</div>
+              </div>
+              <button id="btn-apply-retention-now" type="button" class="w-full py-1.5 px-2.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-[11px] font-medium transition cursor-pointer inline-flex items-center justify-center gap-1.5">
+                <span data-icon="sparkles" data-icon-class="w-3 h-3"></span><span>Run Retention Cleanup Now</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="history-retention-status" class="hidden text-[11px] text-emerald-400 px-1"></div>
+
+          <!-- Retention Policies Grid -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+            <!-- Dictation History Auto-Deletion -->
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-white flex items-center gap-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="file-text" data-icon-class="w-3.5 h-3.5"></span><span>Dictation History Auto-Delete</span></span>
+                <span class="text-[10px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">Default: Unlimited</span>
+              </div>
+              <div class="space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <label for="cfg-dictation-retention-days" class="text-slate-300 text-[11px]">Delete dictations older than</label>
+                  <div class="flex items-center gap-1.5">
+                    <select id="cfg-dictation-retention-days" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1 text-white text-xs focus:outline-none focus:border-emerald-500 cursor-pointer">
+                      <option value="0">Unlimited (Keep Forever)</option>
+                      <option value="1">1 Day</option>
+                      <option value="7">1 Week</option>
+                      <option value="30">1 Month</option>
+                      <option value="90">3 Months</option>
+                      <option value="180">6 Months</option>
+                      <option value="365">1 Year</option>
+                      <option value="custom">Custom Days...</option>
+                    </select>
+                    <input id="cfg-dictation-retention-custom-days" type="number" min="1" max="36500" placeholder="Days" class="hidden w-20 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs font-mono focus:outline-none focus:border-emerald-500">
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <label for="cfg-dictation-max-count" class="text-slate-300 text-[11px]">Max dictations to keep</label>
+                  <div class="flex items-center gap-1.5">
+                    <select id="cfg-dictation-max-count" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1 text-white text-xs focus:outline-none focus:border-emerald-500 cursor-pointer">
+                      <option value="0">Unlimited</option>
+                      <option value="10">Last 10</option>
+                      <option value="20">Last 20</option>
+                      <option value="100">Last 100</option>
+                      <option value="500">Last 500</option>
+                      <option value="1000">Last 1,000</option>
+                      <option value="5000">Last 5,000</option>
+                      <option value="custom">Custom...</option>
+                    </select>
+                    <input id="cfg-dictation-max-custom" type="number" min="1" max="1000000" placeholder="Count" class="hidden w-20 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs font-mono focus:outline-none focus:border-emerald-500">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- AI Conversation History Auto-Deletion -->
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-semibold text-white flex items-center gap-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="message-square" data-icon-class="w-3.5 h-3.5"></span><span>AI Conversation Auto-Delete</span></span>
+                <span class="text-[10px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">Pinned Safe</span>
+              </div>
+              <div class="space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <label for="cfg-conversation-retention-days" class="text-slate-300 text-[11px]">Delete conversations older than</label>
+                  <div class="flex items-center gap-1.5">
+                    <select id="cfg-conversation-retention-days" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1 text-white text-xs focus:outline-none focus:border-amber-500 cursor-pointer">
+                      <option value="0">Unlimited (Keep Forever)</option>
+                      <option value="1">1 Day</option>
+                      <option value="7">1 Week</option>
+                      <option value="30">1 Month</option>
+                      <option value="90">3 Months</option>
+                      <option value="180">6 Months (Default)</option>
+                      <option value="365">1 Year</option>
+                      <option value="custom">Custom Days...</option>
+                    </select>
+                    <input id="cfg-conversation-retention-custom-days" type="number" min="1" max="36500" placeholder="Days" class="hidden w-20 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs font-mono focus:outline-none focus:border-amber-500">
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <label for="cfg-conversation-max-count" class="text-slate-300 text-[11px]">Keep last N conversations</label>
+                  <div class="flex items-center gap-1.5">
+                    <select id="cfg-conversation-max-count" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1 text-white text-xs focus:outline-none focus:border-amber-500 cursor-pointer">
+                      <option value="0">Unlimited</option>
+                      <option value="10">Last 10</option>
+                      <option value="20">Last 20</option>
+                      <option value="50">Last 50</option>
+                      <option value="100">Last 100</option>
+                      <option value="500">Last 500</option>
+                      <option value="1000">Last 1,000 (Default)</option>
+                      <option value="custom">Custom...</option>
+                    </select>
+                    <input id="cfg-conversation-max-custom" type="number" min="1" max="100000" placeholder="Count" class="hidden w-20 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2 py-1 text-white text-xs font-mono focus:outline-none focus:border-amber-500">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- DPAPI Audio Vault Retention -->
+            <div class="lg:col-span-2 p-3.5 rounded-xl bg-[#181a22] border border-[#242733] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <label for="cfg-audio-retention-days" class="text-slate-200 font-medium">DPAPI Encrypted Voice Recording Retention</label>
+                <div class="text-[11px] text-slate-500 mt-0.5">Auto-prune encrypted <span class="font-mono text-slate-300">.enc</span> audio blobs older than N days while preserving dictation text transcripts.</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <select id="cfg-audio-retention-days" class="bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-1.5 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                  <option value="0">Keep Forever (Unlimited)</option>
+                  <option value="1">1 Day</option>
+                  <option value="7">7 Days</option>
+                  <option value="30">30 Days</option>
+                  <option value="90">90 Days</option>
+                  <option value="180">6 Months</option>
+                  <option value="365">1 Year</option>
+                  <option value="custom">Custom Days...</option>
+                </select>
+                <input id="cfg-audio-retention-custom-days" type="number" min="1" max="36500" placeholder="Days" class="hidden w-20 bg-[#14151b] border border-[#2b2e3b] rounded-xl px-2.5 py-1.5 text-white text-xs font-mono focus:outline-none focus:border-emerald-500">
+              </div>
             </div>
           </div>
         </div>
@@ -3206,6 +3374,7 @@
         el: document.getElementById('view-general'),
         onLoad: () => {
           try { populateConfigUI(currentConfig); } catch (e) { console.error('General onLoad error:', e); }
+          try { loadStorageStats(); } catch (_) {}
         }
       }
     };
@@ -3970,7 +4139,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       // Microphone Input & Software Update Controls
       loadAudioDevicesToUI(cfg.mic_device || '');
       setVal('cfg-stop-trailing-ms', String(cfg.stop_trailing_ms !== undefined ? cfg.stop_trailing_ms : 250));
-      setVal('cfg-audio-retention-days', String(cfg.audio_retention_days !== undefined ? cfg.audio_retention_days : 0));
+      syncAllRetentionControlsFromConfig(cfg);
       setVal('cfg-update-channel', cfg.update_channel === 'beta' ? 'beta' : 'stable');
       setVal('cfg-update-interval', String(cfg.update_check_interval_hours !== undefined ? cfg.update_check_interval_hours : 24));
       setCheck('cfg-auto-check-updates', cfg.auto_check_updates !== false);
@@ -4400,8 +4569,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const stopTrailingEl = document.getElementById('cfg-stop-trailing-ms');
       const stopTrailingVal = stopTrailingEl ? parseInt(stopTrailingEl.value, 10) : (currentConfig.stop_trailing_ms !== undefined ? currentConfig.stop_trailing_ms : 250);
 
-      const audioRetEl = document.getElementById('cfg-audio-retention-days');
-      const audioRetVal = audioRetEl ? parseInt(audioRetEl.value, 10) : (currentConfig.audio_retention_days !== undefined ? currentConfig.audio_retention_days : 0);
+      const retCfgVals = collectRetentionConfigValues();
 
       const updChanEl = document.getElementById('cfg-update-channel');
       const updChanVal = updChanEl ? updChanEl.value : (currentConfig.update_channel || 'stable');
@@ -4465,7 +4633,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         auto_paste: autoPasteVal,
         mic_device: micDeviceVal,
         stop_trailing_ms: Number.isFinite(stopTrailingVal) ? stopTrailingVal : 250,
-        audio_retention_days: Number.isFinite(audioRetVal) ? audioRetVal : 0,
+        audio_retention_days: retCfgVals.audio_retention_days,
+        dictation_retention_days: retCfgVals.dictation_retention_days,
+        dictation_max_count: retCfgVals.dictation_max_count,
+        conversation_retention_days: retCfgVals.conversation_retention_days,
+        conversation_max_count: retCfgVals.conversation_max_count,
         update_channel: updChanVal,
         update_check_interval_hours: Number.isFinite(updIntervalVal) ? updIntervalVal : 24,
         auto_check_updates: autoCheckUpdVal,
@@ -4680,7 +4852,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     // Instant real-time auto-save listeners on all settings toggles
-    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-smart-cursor-formatting', 'cfg-offline-fallback', 'cfg-app-profiles-enabled', 'cfg-paste-insertion-mode', 'cfg-voice-commands', 'cfg-secret-redaction', 'cfg-encrypt-text-history', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-audio-retention-days', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-service', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
+    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-smart-cursor-formatting', 'cfg-offline-fallback', 'cfg-app-profiles-enabled', 'cfg-paste-insertion-mode', 'cfg-voice-commands', 'cfg-secret-redaction', 'cfg-encrypt-text-history', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-service', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
         el.addEventListener('change', async () => {
@@ -4846,11 +5018,199 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const show = activeSettingsTab === 'all' || sec === activeSettingsTab;
         card.classList.toggle('hidden', !show);
       });
+      if (activeSettingsTab === 'all' || activeSettingsTab === 'history') {
+        try { loadStorageStats(); } catch (_) {}
+      }
     }
     document.querySelectorAll('.btn-settings-tab').forEach((btn) => {
       btn.addEventListener('click', () => setActiveSettingsTab(btn.dataset.stab));
     });
+    function jumpToHistoryStorageSettings() {
+      switchView('general');
+      setActiveSettingsTab('history');
+      setTimeout(() => {
+        document.getElementById('card-history-storage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    }
+    document.getElementById('btn-dictations-retention')?.addEventListener('click', jumpToHistoryStorageSettings);
+    document.getElementById('btn-dash-chat-retention')?.addEventListener('click', jumpToHistoryStorageSettings);
     document.getElementById('btn-jump-ai-policy')?.addEventListener('click', () => switchView('ai'));
+
+    // Data-driven retention select + custom number input management
+    const RETENTION_FIELDS = [
+      { key: 'audio_retention_days', selectId: 'cfg-audio-retention-days', customId: 'cfg-audio-retention-custom-days', fallback: 0 },
+      { key: 'dictation_retention_days', selectId: 'cfg-dictation-retention-days', customId: 'cfg-dictation-retention-custom-days', fallback: 0 },
+      { key: 'dictation_max_count', selectId: 'cfg-dictation-max-count', customId: 'cfg-dictation-max-custom', fallback: 0 },
+      { key: 'conversation_retention_days', selectId: 'cfg-conversation-retention-days', customId: 'cfg-conversation-retention-custom-days', fallback: 180 },
+      { key: 'conversation_max_count', selectId: 'cfg-conversation-max-count', customId: 'cfg-conversation-max-custom', fallback: 1000 },
+    ];
+
+    function syncRetentionControl(spec, rawVal) {
+      const sel = document.getElementById(spec.selectId);
+      const customInp = document.getElementById(spec.customId);
+      if (!sel) return;
+      const numVal = Math.max(0, Number.isFinite(Number(rawVal)) ? parseInt(rawVal, 10) : spec.fallback);
+      const strVal = String(numVal);
+      const hasPreset = Array.from(sel.options).some(o => o.value === strVal && o.value !== 'custom');
+      if (hasPreset) {
+        sel.value = strVal;
+        if (customInp) {
+          customInp.classList.add('hidden');
+          customInp.value = numVal > 0 ? strVal : '';
+        }
+      } else {
+        sel.value = 'custom';
+        if (customInp) {
+          customInp.classList.remove('hidden');
+          customInp.value = numVal > 0 ? strVal : '';
+        }
+      }
+    }
+
+    function syncAllRetentionControlsFromConfig(cfg) {
+      RETENTION_FIELDS.forEach(spec => {
+        const val = (cfg && cfg[spec.key] !== undefined) ? cfg[spec.key] : spec.fallback;
+        syncRetentionControl(spec, val);
+      });
+    }
+
+    function readRetentionControlValue(spec) {
+      const sel = document.getElementById(spec.selectId);
+      const customInp = document.getElementById(spec.customId);
+      if (!sel) {
+        const prev = currentConfig && currentConfig[spec.key] !== undefined ? parseInt(currentConfig[spec.key], 10) : spec.fallback;
+        return Number.isFinite(prev) ? Math.max(0, prev) : spec.fallback;
+      }
+      if (sel.value === 'custom') {
+        const cVal = parseInt(customInp?.value || '', 10);
+        return (Number.isFinite(cVal) && cVal > 0) ? cVal : spec.fallback;
+      }
+      const pVal = parseInt(sel.value, 10);
+      return Number.isFinite(pVal) ? Math.max(0, pVal) : spec.fallback;
+    }
+
+    function collectRetentionConfigValues() {
+      const out = {};
+      RETENTION_FIELDS.forEach(spec => {
+        out[spec.key] = readRetentionControlValue(spec);
+      });
+      return out;
+    }
+
+    RETENTION_FIELDS.forEach(spec => {
+      const sel = document.getElementById(spec.selectId);
+      const customInp = document.getElementById(spec.customId);
+      if (sel) {
+        sel.addEventListener('change', async () => {
+          if (sel.value === 'custom') {
+            if (customInp) {
+              customInp.classList.remove('hidden');
+              if (!customInp.value) {
+                const cur = currentConfig?.[spec.key];
+                customInp.value = (Number(cur) > 0) ? String(cur) : '14';
+              }
+              customInp.focus();
+            }
+          } else {
+            if (customInp) customInp.classList.add('hidden');
+          }
+          await saveAllConfig();
+        });
+      }
+      if (customInp) {
+        customInp.addEventListener('change', async () => {
+          await saveAllConfig();
+        });
+      }
+    });
+
+    function formatStorageBytes(bytes) {
+      const b = Math.max(0, Number(bytes || 0));
+      if (b < 1024) return `${b} B`;
+      if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+      if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+      return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    }
+
+    function setHistoryRetentionNotice(msg, isError = false) {
+      const el = document.getElementById('history-retention-status');
+      if (!el) return;
+      if (!msg) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+      }
+      el.classList.remove('hidden');
+      el.textContent = msg;
+      el.className = isError ? 'text-[11px] text-rose-400 px-1' : 'text-[11px] text-emerald-400 px-1';
+    }
+
+    async function loadStorageStats() {
+      if (!window.api?.getStorageStats) return;
+      try {
+        const res = await window.api.getStorageStats();
+        if (!res || !res.success) return;
+        const setTxt = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
+        setTxt('stat-rec-size', formatStorageBytes(res.recordings_bytes));
+        setTxt('stat-rec-count', `${res.recordings_count || 0} encrypted voice recording(s) on device`);
+        setTxt('stat-media-size', formatStorageBytes(res.assistant_media_bytes));
+        setTxt('stat-media-count', `${res.assistant_media_count || 0} screenshot / image blob(s) on device`);
+        setTxt('stat-db-size', formatStorageBytes(res.database_bytes));
+        setTxt('stat-total-size', `Total: ${formatStorageBytes(res.total_bytes)}`);
+        setTxt('stat-records-summary', `${(res.dictations_count || 0).toLocaleString()} dictations · ${(res.conversations_count || 0).toLocaleString()} AI chats (${(res.messages_count || 0).toLocaleString()} msgs)`);
+      } catch (_) {}
+    }
+
+    document.getElementById('btn-refresh-storage')?.addEventListener('click', () => {
+      setHistoryRetentionNotice('Refreshing disk space statistics...');
+      loadStorageStats().then(() => setHistoryRetentionNotice(''));
+    });
+
+    document.getElementById('btn-delete-recordings')?.addEventListener('click', async () => {
+      if (!confirm('Delete all DPAPI encrypted .enc voice recording files from disk? Your searchable text dictation transcripts will remain intact.')) {
+        return;
+      }
+      setHistoryRetentionNotice('Deleting encrypted voice recordings and compacting database...');
+      const res = await window.api?.deleteAllRecordings?.({ vacuum: true });
+      if (res && res.success) {
+        setHistoryRetentionNotice(`Deleted ${res.deleted_files || 0} encrypted voice recording(s) (${formatStorageBytes(res.freed_bytes)} freed).`);
+        loadStorageStats();
+        loadData();
+      } else {
+        setHistoryRetentionNotice(`Failed to delete recordings: ${res?.error || 'Unknown error'}`, true);
+      }
+    });
+
+    document.getElementById('btn-delete-chat-media')?.addEventListener('click', async () => {
+      if (!confirm('Delete all saved AI chat screenshots & pasted image attachments from disk? Conversation text remains intact.')) {
+        return;
+      }
+      setHistoryRetentionNotice('Removing stored AI chat media files...');
+      const res = await window.api?.deleteAllAssistantMedia?.();
+      if (res && res.success) {
+        setHistoryRetentionNotice(`Removed ${res.deleted_files || 0} AI media file(s) (${formatStorageBytes(res.freed_bytes)} freed).`);
+        loadStorageStats();
+      } else {
+        setHistoryRetentionNotice(`Failed to delete chat media: ${res?.error || 'Unknown error'}`, true);
+      }
+    });
+
+    document.getElementById('btn-apply-retention-now')?.addEventListener('click', async () => {
+      await saveAllConfig();
+      const retCfg = collectRetentionConfigValues();
+      setHistoryRetentionNotice('Applying dictation, conversation & audio retention policies...');
+      const res = await window.api?.applyHistoryRetention?.({ ...retCfg, vacuum: true });
+      if (res && res.success) {
+        setHistoryRetentionNotice(
+          `Cleanup complete: ${res.deleted_dictations || 0} old dictation(s), ${res.deleted_conversations || 0} old conversation(s), ${res.expired_files || 0} expired audio file(s) removed (${formatStorageBytes(res.freed_bytes)} audio freed).`
+        );
+        loadStorageStats();
+        loadData();
+        if (typeof dashRefreshConversations === 'function') dashRefreshConversations();
+      } else {
+        setHistoryRetentionNotice(`Cleanup error: ${res?.error || 'Unknown error'}`, true);
+      }
+    });
 
     [
       ['ai-mirror-system-commands', 'cfg-enable-system-commands'],
@@ -5359,7 +5719,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     }
 
-    function renderFilteredDictations() {
+    let dictationRenderLimit = 150;
+    function renderFilteredDictations(resetPage = true) {
+      if (resetPage) dictationRenderLimit = 150;
       renderDictations(getFilteredHistory());
     }
 
@@ -5911,7 +6273,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         return;
       }
 
-      container.innerHTML = items.map(item => {
+      const visibleItems = items.slice(0, dictationRenderLimit);
+      const hasMoreItems = items.length > visibleItems.length;
+      const rowsHtml = visibleItems.map(item => {
         const timeDisplay = item.time_str || (item.timestamp ? item.timestamp.split(' ')[1] : '');
         const isPlaying = currentPlayingId === item.id;
         const appLabel = (item.app_name || '').replace('.exe', '');
@@ -5985,6 +6349,18 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           </div>
         `;
       }).join('');
+      const moreHtml = hasMoreItems
+        ? `<div class="pt-2 flex justify-center">
+             <button id="btn-load-more-dictations" type="button" class="px-4 py-2 rounded-xl bg-[#15161d] hover:bg-[#1d202b] border border-[#262a38] text-xs font-medium text-emerald-300 transition cursor-pointer">
+               Show Older Dictations (${(items.length - visibleItems.length).toLocaleString()} remaining)
+             </button>
+           </div>`
+        : '';
+      container.innerHTML = rowsHtml + moreHtml;
+      document.getElementById('btn-load-more-dictations')?.addEventListener('click', () => {
+        dictationRenderLimit += 200;
+        renderFilteredDictations(false);
+      });
     }
 
     // Play Decrypted Audio in-memory
@@ -7152,17 +7528,20 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     document.getElementById('btn-open-data-folder')?.addEventListener('click', () => window.api?.openDataFolder());
     document.getElementById('btn-open-logs')?.addEventListener('click', () => window.api?.openLogsFolder());
     document.getElementById('btn-cleanup-vault')?.addEventListener('click', async () => {
-      const daysVal = parseInt(document.getElementById('cfg-audio-retention-days')?.value || '0', 10);
-      showMaintenanceMessage('Running audio vault cleanup & SQLite WAL compaction...');
-      const res = await window.api?.cleanupAudioVault?.({
-        max_age_days: Number.isFinite(daysVal) ? daysVal : 0,
+      const daysVal = readRetentionControlValue(RETENTION_FIELDS[0]);
+      showMaintenanceMessage('Running retention & audio vault cleanup + SQLite WAL compaction...');
+      const retCfg = collectRetentionConfigValues();
+      const res = await window.api?.applyHistoryRetention?.({
+        ...retCfg,
+        audio_retention_days: Number.isFinite(daysVal) ? daysVal : 0,
         vacuum: true,
       });
       if (res && res.success) {
         const freedMb = ((Number(res.freed_bytes || 0)) / (1024 * 1024)).toFixed(2);
         showMaintenanceMessage(
-          `Vault compacted: ${res.deleted_orphans || 0} orphan(s) & ${res.expired_files || 0} expired audio file(s) removed (${freedMb} MB freed).`
+          `Vault compacted: ${res.deleted_dictations || 0} dictation(s), ${res.deleted_conversations || 0} conversation(s), ${res.deleted_orphans || 0} orphan(s) & ${res.expired_files || 0} expired audio file(s) removed (${freedMb} MB freed).`
         );
+        loadStorageStats();
       } else {
         showMaintenanceMessage(`Vault cleanup notice: ${res?.error || 'Completed with warnings'}`, true);
       }
@@ -7762,7 +8141,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (!window.api?.getAssistantConversations) return;
       try {
         const search = document.getElementById('dash-chat-search')?.value || '';
-        const res = await window.api.getAssistantConversations({ limit: 100, search });
+        const res = await window.api.getAssistantConversations({ limit: 0, search });
         if (!res?.success || !Array.isArray(res.conversations)) return;
         dashChatConversationsCache = res.conversations;
         const listEl = document.getElementById('dash-chat-conv-list');

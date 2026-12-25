@@ -3294,7 +3294,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     async function refreshHistoryList(searchText = '') {
       if (!window.api || !window.api.getAssistantConversations) return;
       try {
-        const res = await window.api.getAssistantConversations({ limit: 100, search: searchText });
+        const res = await window.api.getAssistantConversations({ limit: 0, search: searchText });
         if (res && res.success && Array.isArray(res.conversations)) {
           historyConversationsCache = res.conversations;
           renderHistoryList();

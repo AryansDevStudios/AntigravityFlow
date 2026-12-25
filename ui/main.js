@@ -723,6 +723,10 @@ const DEFAULT_APP_CONFIG = {
   auto_mute_media_on_dictate: true,
   stop_trailing_ms: 250,
   audio_retention_days: 0,
+  dictation_retention_days: 0,
+  dictation_max_count: 0,
+  conversation_retention_days: 180,
+  conversation_max_count: 1000,
   update_channel: 'stable',
   auto_check_updates: true,
   update_check_interval_hours: 24,
@@ -3418,6 +3422,29 @@ ipcMain.handle('cleanup-audio-vault', async (event, opts) => {
     });
   });
 });
+
+async function runVaultCommand(endpoint, cliCmd, opts, timeoutMs = 15000) {
+  const payload = (opts && typeof opts === 'object') ? opts : {};
+  try {
+    const daemonRes = await callDaemonControl(endpoint, payload, timeoutMs);
+    if (daemonRes && typeof daemonRes === 'object' && ('success' in daemonRes)) return daemonRes;
+  } catch (_) {}
+  return new Promise((resolve) => {
+    runBackendCommand(cliCmd, [JSON.stringify(payload)], { timeout: timeoutMs }, (error, stdout, stderr) => {
+      if (error) return resolve({ success: false, error: stderr || error.message });
+      try {
+        resolve(parseBackendJson(stdout));
+      } catch (_) {
+        resolve({ success: false, error: `Invalid ${cliCmd} response` });
+      }
+    });
+  });
+}
+
+ipcMain.handle('get-storage-stats', async () => runVaultCommand('/assistant/storage/stats', 'storage-stats', {}, 10000));
+ipcMain.handle('delete-all-recordings', async (event, opts) => runVaultCommand('/assistant/storage/delete-recordings', 'storage-delete-recordings', opts, 20000));
+ipcMain.handle('delete-all-assistant-media', async () => runVaultCommand('/assistant/storage/delete-media', 'storage-delete-media', {}, 15000));
+ipcMain.handle('apply-history-retention', async (event, opts) => runVaultCommand('/assistant/retention/apply', 'retention-apply', opts, 20000));
 
 ipcMain.handle('open-data-folder', async () => {
   try {

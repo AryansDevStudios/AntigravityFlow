@@ -1018,6 +1018,124 @@ def test_instant_rendering_and_hybrid_tts():
     print("[PASS] Instant Native Rendering + Pipelined Edge TTS & Windows OneCore SAPI Fallback")
 
 
+def test_unlimited_history_and_retention():
+    """Verify unlimited dictation/conversation queries, auto-deletion retention rules, and vault storage metrics."""
+    import shutil
+    import tempfile
+    import time
+    import db
+
+    tmp_dir = tempfile.mkdtemp(prefix="af_ret_test_")
+    orig = (
+        db.DATA_DIR, db.DB_PATH, db.RECORDINGS_DIR,
+        db.HISTORY_PATH, db.CONFIG_PATH, db.VOCAB_PATH,
+        db.USER_CACHE_PATH, db._DB_INITIALIZED,
+    )
+    try:
+        db.DATA_DIR = tmp_dir
+        db.DB_PATH = os.path.join(tmp_dir, "flow.db")
+        db.RECORDINGS_DIR = os.path.join(tmp_dir, "recordings")
+        db.HISTORY_PATH = os.path.join(tmp_dir, "history.json")
+        db.CONFIG_PATH = os.path.join(tmp_dir, "config.json")
+        db.VOCAB_PATH = os.path.join(tmp_dir, "vocabulary.json")
+        db.USER_CACHE_PATH = os.path.join(tmp_dir, "user_cache.json")
+        db._DB_INITIALIZED = False
+        db.init_db(force=True)
+
+        assert db.DEFAULT_CONFIG.get("dictation_retention_days") == 0
+        assert db.DEFAULT_CONFIG.get("dictation_max_count") == 0
+        assert db.DEFAULT_CONFIG.get("conversation_retention_days") == 180
+        assert db.DEFAULT_CONFIG.get("conversation_max_count") == 1000
+
+        with open(os.path.join(ROOT_DIR, "ui", "main.js"), "r", encoding="utf-8") as f:
+            main_js = f.read()
+        for k in (
+            "dictation_retention_days: 0",
+            "dictation_max_count: 0",
+            "conversation_retention_days: 180",
+            "conversation_max_count: 1000",
+        ):
+            assert k in main_js, f"Missing {k} in ui/main.js DEFAULT_APP_CONFIG"
+
+        # Insert 560 dictations directly to prove >500 unlimited query & search
+        conn = db.get_db()
+        try:
+            with conn:
+                conn.executemany(
+                    "INSERT INTO dictations (id, timestamp, date_str, text, duration_seconds, word_count, wpm, session_type) VALUES (?, ?, ?, ?, ?, ?, ?, 'dictate')",
+                    [(i, "2026-06-01 10:00:00" if i <= 10 else "2026-12-25 10:00:00", "2026-06-01", f"entry {i} alpha", 1.0, 3, 120) for i in range(1, 561)],
+                )
+        finally:
+            conn.close()
+
+        assert len(db.get_history()) == 560, "Expected unlimited get_history (>500)"
+        assert len(db.search_history("alpha")) == 560, "Expected unlimited search_history (>200/500)"
+
+        # Create dummy encrypted recording + media file + conversations
+        os.makedirs(db.RECORDINGS_DIR, exist_ok=True)
+        rec_file = os.path.join(db.RECORDINGS_DIR, "560.enc")
+        with open(rec_file, "wb") as f:
+            f.write(b"X" * 2048)
+        conn = db.get_db()
+        try:
+            with conn:
+                conn.execute("UPDATE dictations SET audio_file = 'recordings/560.enc' WHERE id = 560")
+        finally:
+            conn.close()
+
+        stats = db.get_storage_stats()
+        assert stats["success"] is True
+        assert stats["recordings_count"] == 1 and stats["recordings_bytes"] == 2048
+        assert stats["dictations_count"] == 560
+
+        # Create 5 conversations (1 pinned old, 1 unpinned old >200 days, 3 recent)
+        old_ms = int((time.time() - (220 * 86400)) * 1000)
+        c_pin = db.save_assistant_turn(None, "keep pinned old", "ok", model_id="m")["conversation_id"]
+        db.toggle_pin_assistant_conversation(c_pin, True)
+        c_old = db.save_assistant_turn(None, "expire old unpinned", "ok", model_id="m")["conversation_id"]
+        for k in range(3):
+            db.save_assistant_turn(None, f"recent thread {k}", "ok", model_id="m")
+        conn = db.get_db()
+        try:
+            with conn:
+                conn.execute("UPDATE assistant_conversations SET updated_at = ?, created_at = ? WHERE id IN (?, ?)", (old_ms, old_ms, c_pin, c_old))
+        finally:
+            conn.close()
+
+        # Apply retention: max 100 dictations + 180d / keep last 3 conversations
+        ret = db.enforce_history_retention({
+            "dictation_retention_days": 0,
+            "dictation_max_count": 100,
+            "conversation_retention_days": 180,
+            "conversation_max_count": 3,
+            "audio_retention_days": 0,
+        })
+        assert ret["success"] is True
+        assert ret["deleted_dictations"] == 460
+        assert len(db.get_history()) == 100
+        remaining_convs = db.list_assistant_conversations(limit=0)
+        remaining_ids = {c["id"] for c in remaining_convs}
+        assert c_pin in remaining_ids, "Pinned conversation must be preserved"
+        assert c_old not in remaining_ids, "Expired unpinned conversation must be pruned"
+        assert len(remaining_convs) == 3
+
+        # Delete all recordings on disk cleanly while keeping text rows
+        del_rec = db.delete_all_recordings(vacuum=False)
+        assert del_rec["deleted_files"] == 1 and del_rec["freed_bytes"] == 2048
+        assert db.get_storage_stats()["recordings_count"] == 0
+        assert db.get_storage_stats()["dictations_count"] == 100
+
+        print("[PASS] Unlimited Dictation/Conversation History + Retention Rules + Device Storage Metrics")
+    finally:
+        db.checkpoint_and_close_db()
+        (
+            db.DATA_DIR, db.DB_PATH, db.RECORDINGS_DIR,
+            db.HISTORY_PATH, db.CONFIG_PATH, db.VOCAB_PATH,
+            db.USER_CACHE_PATH, db._DB_INITIALIZED,
+        ) = orig
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -1032,6 +1150,7 @@ def main():
     test_flash_lite_default_selection()
     test_screen_capture_resolution_presets()
     test_instant_rendering_and_hybrid_tts()
+    test_unlimited_history_and_retention()
     print("\nAll automated security & architecture checks PASSED!")
 
 

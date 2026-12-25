@@ -36,7 +36,11 @@ for btn_id in [
     "btn-ob-open-mic-privacy", "ob-btn-test-mic", "ob-ptt-hotkey", "ob-paste-mode",
     "macros-mirror-voice-commands", "gen-mirror-app-profiles", "ai-mirror-secret-redaction",
     "ai-pinned-prompts-list", "ai-new-pinned-input", "btn-ai-add-pinned", "about-ag-credit",
-    "cfg-tts-service", "badge-tts-engine"
+    "cfg-tts-service", "badge-tts-engine",
+    "btn-stab-history", "card-history-storage",
+    "cfg-dictation-retention-days", "cfg-dictation-max-count",
+    "cfg-conversation-retention-days", "cfg-conversation-max-count",
+    "cfg-audio-retention-days", "btn-delete-recordings", "btn-delete-chat-media", "btn-apply-retention-now"
 ]:
     assert f'id="{btn_id}"' in html, f"Missing element #{btn_id}"
     print(f"[OK] Found element #{btn_id}")

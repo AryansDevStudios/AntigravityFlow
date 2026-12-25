@@ -155,7 +155,9 @@ elif hasattr(sys.stdout, 'reconfigure'):
         pass
 
 _CLI_SUBCOMMANDS = {
-    "quota", "retranscribe", "decrypt-audio", "vault-cleanup", "vocab-load", "vocab-get",
+    "quota", "retranscribe", "decrypt-audio", "vault-cleanup",
+    "storage-stats", "storage-delete-recordings", "storage-delete-media", "retention-apply",
+    "vocab-load", "vocab-get",
     "history-get", "history-delete", "history-clear",
     "macro-get", "macros-get", "macro-save", "macros-save",
     "macro-delete", "macros-delete", "macro-expand", "macros-expand",
@@ -1360,8 +1362,13 @@ def start_daemon_control_server(daemon_instance, port=48198):
             elif req_path == "/assistant/history":
                 qs = parse_qs(parsed_url.query or "")
                 q = (qs.get("q") or [""])[0]
-                items = db.search_history(q, limit=500) if q else db.get_history(limit=500)
+                raw_lim = (qs.get("limit") or [""])[0]
+                lim = int(raw_lim) if str(raw_lim).strip().isdigit() else None
+                items = db.search_history(q, limit=lim) if q else db.get_history(limit=lim)
                 self._send_json(200, {"success": True, "data": items})
+                return
+            elif req_path == "/assistant/storage/stats":
+                self._send_json(200, db.get_storage_stats())
                 return
             elif req_path == "/assistant/models":
                 import assistant_service
@@ -1532,6 +1539,25 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     )
                     self._send_json(200, res)
                     return
+                elif req_path == "/assistant/storage/stats":
+                    self._send_json(200, db.get_storage_stats())
+                    return
+                elif req_path == "/assistant/storage/delete-recordings":
+                    self._send_json(200, db.delete_all_recordings(vacuum=bool(data.get("vacuum", True))))
+                    return
+                elif req_path == "/assistant/storage/delete-media":
+                    self._send_json(200, db.delete_all_assistant_media())
+                    return
+                elif req_path == "/assistant/retention/apply":
+                    cfg_arg = data if isinstance(data, dict) and any(
+                        k in data for k in (
+                            "dictation_retention_days", "dictation_max_count",
+                            "conversation_retention_days", "conversation_max_count", "audio_retention_days"
+                        )
+                    ) else None
+                    res = db.enforce_history_retention(cfg=cfg_arg, vacuum=bool(data.get("vacuum", True)))
+                    self._send_json(200, res)
+                    return
                 elif req_path == "/shutdown":
                     initiated_by_electron = (data.get("source") == "electron")
                     self._send_json(200, {"status": "shutting_down"})
@@ -1543,7 +1569,8 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     return
                 elif req_path == "/assistant/history":
                     q = (data.get("query") or data.get("q") or "").strip()
-                    items = db.search_history(q, limit=500) if q else db.get_history(limit=500)
+                    lim = data.get("limit")
+                    items = db.search_history(q, limit=lim) if q else db.get_history(limit=lim)
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/json')
                     self.end_headers()
@@ -1666,7 +1693,7 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     return
                 elif req_path == "/assistant/conversations/list":
                     items = db.list_assistant_conversations(
-                        limit=int(data.get("limit", 100)),
+                        limit=int(data.get("limit", 0) or 0),
                         search=data.get("search", ""),
                     )
                     self.send_response(200)
@@ -4088,7 +4115,7 @@ class DictationDaemon:
 
     def _run_startup_vault_maintenance(self):
         try:
-            db.cleanup_audio_vault()
+            db.enforce_history_retention()
         except Exception:
             pass
 
@@ -4475,6 +4502,26 @@ if __name__ == "__main__":
                     vacuum=bool(raw_args.get("vacuum", False)),
                 )
                 safe_write_json(res)
+                sys.exit(0)
+            elif cmd == "storage-stats":
+                safe_write_json(db.get_storage_stats())
+                sys.exit(0)
+            elif cmd == "storage-delete-recordings":
+                raw_args = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+                safe_write_json(db.delete_all_recordings(vacuum=bool(raw_args.get("vacuum", True))))
+                sys.exit(0)
+            elif cmd == "storage-delete-media":
+                safe_write_json(db.delete_all_assistant_media())
+                sys.exit(0)
+            elif cmd == "retention-apply":
+                raw_args = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+                cfg_arg = raw_args if isinstance(raw_args, dict) and any(
+                    k in raw_args for k in (
+                        "dictation_retention_days", "dictation_max_count",
+                        "conversation_retention_days", "conversation_max_count", "audio_retention_days"
+                    )
+                ) else None
+                safe_write_json(db.enforce_history_retention(cfg=cfg_arg, vacuum=bool(raw_args.get("vacuum", True))))
                 sys.exit(0)
             elif cmd in ("history-get", "history-load"):
                 safe_write_json({"success": True, "data": db.get_history()})

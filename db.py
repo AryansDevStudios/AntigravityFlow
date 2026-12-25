@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 _DB_LOCK = threading.RLock()
 _DB_INITIALIZED = False
@@ -126,6 +126,10 @@ DEFAULT_CONFIG = {
     "mic_device": "",
     "stop_trailing_ms": 250,
     "audio_retention_days": 0,
+    "dictation_retention_days": 0,
+    "dictation_max_count": 0,
+    "conversation_retention_days": 180,
+    "conversation_max_count": 1000,
     "assistant_font_size": 13,
     "assistant_bg_opacity": 92,
     "assistant_window_opacity": 100,
@@ -550,16 +554,30 @@ def _protect_if_enabled(value: str, encrypt_on: bool) -> str:
         return s
 
 
-def _query_history_rows(limit=500) -> list:
+def _normalize_optional_limit(limit) -> int | None:
+    if limit is None:
+        return None
+    try:
+        val = int(limit)
+        return val if val > 0 else None
+    except Exception:
+        return None
+
+
+def _query_history_rows(limit=None) -> list:
+    norm_limit = _normalize_optional_limit(limit)
     conn = get_db()
     try:
         cursor = conn.cursor()
-        cursor.execute(f"""
+        sql = f"""
         SELECT {_DICTATION_COLUMNS}
         FROM dictations
         ORDER BY id DESC
-        LIMIT ?
-        """, (limit,))
+        """
+        if norm_limit is not None:
+            cursor.execute(sql + "\nLIMIT ?", (norm_limit,))
+        else:
+            cursor.execute(sql)
         rows = cursor.fetchall()
         return [_unprotect_row_fields(dict(r), ("text",)) for r in rows]
     finally:
@@ -581,10 +599,10 @@ def get_dictation_by_id(item_id: int) -> dict | None:
             conn.close()
 
 def sync_history_json():
-    """Syncs the latest SQLite dictations to history.json for fast external readers."""
+    """Syncs SQLite dictations to history.json for fast external readers."""
     with _DB_LOCK:
         try:
-            items = _query_history_rows(limit=500)
+            items = _query_history_rows(limit=None)
             tmp_path = HISTORY_PATH + ".tmp"
             with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(items, f, separators=(",", ":"), ensure_ascii=False)
@@ -618,11 +636,12 @@ def _build_fts5_match_expr(query: str) -> str:
     return " AND ".join(f'"{t}"*' for t in tokens[:8])
 
 
-def search_history(query: str = "", limit: int = 200) -> list:
+def search_history(query: str = "", limit=None) -> list:
     """Searches dictations across both plaintext FTS5 rows and DPAPI-encrypted rows."""
     q = (query or "").strip()
+    norm_limit = _normalize_optional_limit(limit)
     if not q:
-        return get_history(limit=limit)
+        return get_history(limit=norm_limit)
     q_low = q.lower()
     with _DB_LOCK:
         init_db()
@@ -632,8 +651,7 @@ def search_history(query: str = "", limit: int = 200) -> list:
             match_expr = _build_fts5_match_expr(q)
             if match_expr:
                 try:
-                    rows = conn.execute(
-                        """
+                    fts_sql = """
                         SELECT d.id, d.timestamp, d.time_str, d.date_str, d.text, d.duration_seconds,
                                d.word_count, d.wpm, d.app_name, d.window_title, d.category,
                                d.session_type, d.audio_file, d.words_corrected, d.dictionary_fixes
@@ -641,40 +659,43 @@ def search_history(query: str = "", limit: int = 200) -> list:
                         JOIN dictations_fts f ON d.id = f.rowid
                         WHERE dictations_fts MATCH ?
                         ORDER BY d.id DESC
-                        LIMIT ?
-                        """,
-                        (match_expr, int(limit)),
-                    ).fetchall()
+                    """
+                    if norm_limit is not None:
+                        rows = conn.execute(fts_sql + "\nLIMIT ?", (match_expr, norm_limit)).fetchall()
+                    else:
+                        rows = conn.execute(fts_sql, (match_expr,)).fetchall()
                     for r in rows:
                         item = _unprotect_row_fields(dict(r), ("text",))
                         results_by_id[item["id"]] = item
                 except Exception:
                     pass
 
-            # Also match encrypted rows and substring queries across decrypted records
-            scan_rows = _query_history_rows(limit=max(1000, int(limit) * 5))
+            # Also match encrypted rows and substring queries across all records
+            scan_rows = _query_history_rows(limit=None)
             for item in scan_rows:
                 hay = f"{item.get('text', '')}\n{item.get('app_name', '')}\n{item.get('window_title', '')}".lower()
                 if q_low in hay:
                     results_by_id[item["id"]] = item
 
             ordered = sorted(results_by_id.values(), key=lambda x: x.get("id", 0), reverse=True)
-            return ordered[: int(limit)]
+            return ordered[:norm_limit] if norm_limit is not None else ordered
         finally:
             conn.close()
 
-def get_history(limit=500) -> list:
+def get_history(limit=None) -> list:
+    norm_limit = _normalize_optional_limit(limit)
     with _DB_LOCK:
         init_db()
         try:
-            return _query_history_rows(limit=limit)
+            return _query_history_rows(limit=norm_limit)
         except Exception as e:
             print(f"[DB] get_history error: {e}")
             # Fallback to history.json if SQLite query fails
             if os.path.exists(HISTORY_PATH):
                 try:
                     with open(HISTORY_PATH, "r", encoding="utf-8") as f:
-                        return json.load(f)[:limit]
+                        loaded = json.load(f)
+                        return loaded[:norm_limit] if norm_limit is not None else loaded
                 except Exception:
                     pass
             return []
@@ -1029,100 +1050,6 @@ def delete_dictation(item_id: int) -> bool:
         return True
 
 
-def cleanup_audio_vault(max_age_days: int = None, min_orphan_age_sec: int = 300, vacuum: bool = False) -> dict:
-    """Removes orphaned .enc audio blobs, optionally enforces retention age, and checkpoints WAL."""
-    deleted_orphans = 0
-    expired_files = 0
-    freed_bytes = 0
-    cleared_ids = []
-
-    if max_age_days is None:
-        try:
-            max_age_days = int(load_config().get("audio_retention_days") or 0)
-        except Exception:
-            max_age_days = 0
-    else:
-        max_age_days = max(0, int(max_age_days))
-
-    now_ts = time.time()
-    cutoff_retention = (now_ts - (max_age_days * 86400.0)) if max_age_days > 0 else None
-    cutoff_orphan = now_ts - max(0, int(min_orphan_age_sec))
-
-    with _DB_LOCK:
-        init_db()
-        conn = get_db()
-        try:
-            rows = conn.execute("SELECT id, audio_file FROM dictations").fetchall()
-            referenced_paths = {}
-            all_ids = set()
-            for r in rows:
-                did = int(r["id"])
-                all_ids.add(did)
-                rel = (r["audio_file"] or "").strip()
-                if rel:
-                    full_p = os.path.normcase(os.path.abspath(os.path.join(DATA_DIR, rel)))
-                    referenced_paths[full_p] = did
-
-            if os.path.exists(RECORDINGS_DIR):
-                for fname in os.listdir(RECORDINGS_DIR):
-                    fpath = os.path.join(RECORDINGS_DIR, fname)
-                    if not os.path.isfile(fpath) or not fname.lower().endswith(".enc"):
-                        continue
-                    norm_p = os.path.normcase(os.path.abspath(fpath))
-                    stem = os.path.splitext(fname)[0]
-                    is_live_ref = norm_p in referenced_paths
-                    if not is_live_ref and stem.isdigit() and int(stem) in all_ids:
-                        referenced_paths[norm_p] = int(stem)
-                        is_live_ref = True
-
-                    try:
-                        st = os.stat(fpath)
-                    except OSError:
-                        continue
-
-                    if not is_live_ref:
-                        if st.st_mtime < cutoff_orphan:
-                            try:
-                                os.remove(fpath)
-                                deleted_orphans += 1
-                                freed_bytes += int(st.st_size)
-                            except OSError:
-                                pass
-                    elif cutoff_retention is not None and st.st_mtime < cutoff_retention:
-                        try:
-                            os.remove(fpath)
-                            expired_files += 1
-                            freed_bytes += int(st.st_size)
-                            cleared_ids.append(referenced_paths[norm_p])
-                        except OSError:
-                            pass
-
-            if cleared_ids:
-                with conn:
-                    conn.executemany(
-                        "UPDATE dictations SET audio_file = '' WHERE id = ?",
-                        [(cid,) for cid in cleared_ids],
-                    )
-
-            try:
-                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-                if vacuum:
-                    conn.execute("VACUUM;")
-            except Exception:
-                pass
-        finally:
-            conn.close()
-
-        if cleared_ids:
-            sync_history_json()
-
-    return {
-        "success": True,
-        "deleted_orphans": deleted_orphans,
-        "expired_files": expired_files,
-        "freed_bytes": freed_bytes,
-    }
-
 def clear_all_history() -> bool:
     with _DB_LOCK:
         init_db()
@@ -1144,6 +1071,293 @@ def clear_all_history() -> bool:
 
         sync_history_json()
         return True
+
+
+def _dir_size_and_count(dir_path: str) -> tuple[int, int]:
+    total_bytes = 0
+    file_count = 0
+    if not dir_path or not os.path.isdir(dir_path):
+        return 0, 0
+    try:
+        with os.scandir(dir_path) as it:
+            for entry in it:
+                try:
+                    if entry.is_file(follow_symlinks=False):
+                        total_bytes += int(entry.stat(follow_symlinks=False).st_size)
+                        file_count += 1
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return file_count, total_bytes
+
+
+def get_storage_stats() -> dict:
+    """Returns exact on-device byte usage and item counts for encrypted recordings, chat media, and SQLite vault."""
+    with _DB_LOCK:
+        init_db()
+        rec_count, rec_bytes = _dir_size_and_count(RECORDINGS_DIR)
+        media_dir = get_assistant_media_dir()
+        media_count, media_bytes = _dir_size_and_count(media_dir)
+
+        db_bytes = 0
+        for suffix in ("", "-wal", "-shm"):
+            p = DB_PATH + suffix
+            if os.path.isfile(p):
+                try:
+                    db_bytes += int(os.path.getsize(p))
+                except OSError:
+                    pass
+
+        dictations_count = 0
+        conversations_count = 0
+        messages_count = 0
+        conn = get_db()
+        try:
+            dictations_count = int(conn.execute("SELECT COUNT(*) FROM dictations").fetchone()[0] or 0)
+            conversations_count = int(conn.execute("SELECT COUNT(*) FROM assistant_conversations").fetchone()[0] or 0)
+            messages_count = int(conn.execute("SELECT COUNT(*) FROM assistant_messages").fetchone()[0] or 0)
+        except Exception:
+            pass
+        finally:
+            conn.close()
+
+        return {
+            "success": True,
+            "recordings_count": rec_count,
+            "recordings_bytes": rec_bytes,
+            "assistant_media_count": media_count,
+            "assistant_media_bytes": media_bytes,
+            "database_bytes": db_bytes,
+            "total_bytes": rec_bytes + media_bytes + db_bytes,
+            "dictations_count": dictations_count,
+            "conversations_count": conversations_count,
+            "messages_count": messages_count,
+            "data_dir": DATA_DIR,
+        }
+
+
+def delete_all_recordings(vacuum: bool = True) -> dict:
+    """Deletes all encrypted dictation voice recordings on disk while preserving text transcripts."""
+    deleted_files = 0
+    freed_bytes = 0
+    with _DB_LOCK:
+        init_db()
+        if os.path.isdir(RECORDINGS_DIR):
+            for fname in os.listdir(RECORDINGS_DIR):
+                fpath = os.path.join(RECORDINGS_DIR, fname)
+                if not os.path.isfile(fpath):
+                    continue
+                try:
+                    sz = int(os.path.getsize(fpath))
+                except OSError:
+                    sz = 0
+                try:
+                    os.remove(fpath)
+                    deleted_files += 1
+                    freed_bytes += sz
+                except OSError:
+                    pass
+
+        conn = get_db()
+        try:
+            with conn:
+                conn.execute("UPDATE dictations SET audio_file = '' WHERE audio_file != ''")
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                if vacuum:
+                    conn.execute("VACUUM;")
+            except Exception:
+                pass
+        finally:
+            conn.close()
+        sync_history_json()
+    return {"success": True, "deleted_files": deleted_files, "freed_bytes": freed_bytes}
+
+
+def delete_all_assistant_media() -> dict:
+    """Deletes all stored image/media attachments for AI conversations on disk."""
+    deleted_files = 0
+    freed_bytes = 0
+    with _DB_LOCK:
+        init_db()
+        media_dir = get_assistant_media_dir()
+        if os.path.isdir(media_dir):
+            for fname in os.listdir(media_dir):
+                fpath = os.path.join(media_dir, fname)
+                if not os.path.isfile(fpath):
+                    continue
+                try:
+                    sz = int(os.path.getsize(fpath))
+                except OSError:
+                    sz = 0
+                try:
+                    os.remove(fpath)
+                    deleted_files += 1
+                    freed_bytes += sz
+                except OSError:
+                    pass
+        conn = get_db()
+        try:
+            with conn:
+                conn.execute("UPDATE assistant_messages SET attachments_json = '[]' WHERE attachments_json != '[]'")
+        finally:
+            conn.close()
+    return {"success": True, "deleted_files": deleted_files, "freed_bytes": freed_bytes}
+
+
+def _parse_dictation_timestamp_sec(timestamp: str, date_str: str, created_at: str) -> float | None:
+    for raw, fmts in (
+        (timestamp, ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S")),
+        (created_at, ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S")),
+        (date_str, ("%Y-%m-%d",)),
+    ):
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        for fmt in fmts:
+            try:
+                return datetime.strptime(s[:19], fmt).timestamp()
+            except Exception:
+                pass
+    return None
+
+
+def _remove_dictation_audio_file(did: int, rel_path: str):
+    candidates = []
+    if rel_path:
+        candidates.append(os.path.join(DATA_DIR, rel_path))
+    candidates.append(os.path.join(RECORDINGS_DIR, f"{int(did)}.enc"))
+    for p in candidates:
+        try:
+            if os.path.isfile(p):
+                os.remove(p)
+        except OSError:
+            pass
+
+
+def enforce_history_retention(cfg: dict = None, vacuum: bool = False) -> dict:
+    """Enforces age/count auto-deletion rules for dictations, AI conversations, and encrypted audio files."""
+    active_cfg = cfg if isinstance(cfg, dict) else load_config()
+    try:
+        dict_days = max(0, int(active_cfg.get("dictation_retention_days") or 0))
+    except Exception:
+        dict_days = 0
+    try:
+        dict_max = max(0, int(active_cfg.get("dictation_max_count") or 0))
+    except Exception:
+        dict_max = 0
+    try:
+        conv_days = max(0, int(active_cfg.get("conversation_retention_days") if active_cfg.get("conversation_retention_days") is not None else 180))
+    except Exception:
+        conv_days = 180
+    try:
+        conv_max = max(0, int(active_cfg.get("conversation_max_count") if active_cfg.get("conversation_max_count") is not None else 1000))
+    except Exception:
+        conv_max = 1000
+    try:
+        audio_days = max(0, int(active_cfg.get("audio_retention_days") or 0))
+    except Exception:
+        audio_days = 0
+
+    now_sec = time.time()
+    deleted_dictations = 0
+    deleted_conversations = 0
+
+    with _DB_LOCK:
+        init_db()
+        conn = get_db()
+        try:
+            # 1. Dictation retention (by age, then by max count keeping newest)
+            to_delete_dict: dict[int, str] = {}
+            rows = conn.execute(
+                "SELECT id, timestamp, date_str, created_at, audio_file FROM dictations ORDER BY id DESC"
+            ).fetchall()
+
+            if dict_days > 0:
+                cutoff_sec = now_sec - (dict_days * 86400.0)
+                for r in rows:
+                    ts_sec = _parse_dictation_timestamp_sec(r["timestamp"], r["date_str"], r["created_at"])
+                    if ts_sec is not None and ts_sec < cutoff_sec:
+                        to_delete_dict[int(r["id"])] = (r["audio_file"] or "").strip()
+
+            surviving = [r for r in rows if int(r["id"]) not in to_delete_dict]
+            if dict_max > 0 and len(surviving) > dict_max:
+                for r in surviving[dict_max:]:
+                    to_delete_dict[int(r["id"])] = (r["audio_file"] or "").strip()
+
+            if to_delete_dict:
+                for did, rel in to_delete_dict.items():
+                    _remove_dictation_audio_file(did, rel)
+                with conn:
+                    conn.executemany(
+                        "DELETE FROM dictations WHERE id = ?",
+                        [(did,) for did in to_delete_dict.keys()],
+                    )
+                deleted_dictations = len(to_delete_dict)
+
+            # 2. AI Conversation retention (preserves pinned conversations)
+            to_delete_convs: list[str] = []
+            conv_rows = conn.execute(
+                "SELECT id, pinned, updated_at, created_at FROM assistant_conversations ORDER BY updated_at DESC"
+            ).fetchall()
+
+            if conv_days > 0:
+                cutoff_ms = int((now_sec - (conv_days * 86400.0)) * 1000.0)
+                for r in conv_rows:
+                    if r["pinned"]:
+                        continue
+                    ts_ms = int(r["updated_at"] or r["created_at"] or 0)
+                    if ts_ms > 0 and ts_ms < cutoff_ms:
+                        to_delete_convs.append(str(r["id"]))
+
+            del_conv_set = set(to_delete_convs)
+            remaining_convs = [r for r in conv_rows if str(r["id"]) not in del_conv_set]
+            if conv_max > 0 and len(remaining_convs) > conv_max:
+                pinned_count = sum(1 for r in remaining_convs if r["pinned"])
+                allowed_unpinned = max(0, conv_max - pinned_count)
+                unpinned = [r for r in remaining_convs if not r["pinned"]]
+                if len(unpinned) > allowed_unpinned:
+                    for r in unpinned[allowed_unpinned:]:
+                        to_delete_convs.append(str(r["id"]))
+
+            if to_delete_convs:
+                for cid in to_delete_convs:
+                    m_rows = conn.execute(
+                        "SELECT attachments_json FROM assistant_messages WHERE conversation_id = ?",
+                        (cid,),
+                    ).fetchall()
+                    for mr in m_rows:
+                        _unlink_owned_media(_json_loads_safe(mr["attachments_json"], []))
+                with conn:
+                    conn.executemany(
+                        "DELETE FROM assistant_messages WHERE conversation_id = ?",
+                        [(cid,) for cid in to_delete_convs],
+                    )
+                    conn.executemany(
+                        "DELETE FROM pending_approvals WHERE conversation_id = ?",
+                        [(cid,) for cid in to_delete_convs],
+                    )
+                    conn.executemany(
+                        "DELETE FROM assistant_conversations WHERE id = ?",
+                        [(cid,) for cid in to_delete_convs],
+                    )
+                deleted_conversations = len(to_delete_convs)
+        finally:
+            conn.close()
+
+        if deleted_dictations > 0:
+            sync_history_json()
+
+        vault_res = cleanup_audio_vault(max_age_days=audio_days, vacuum=vacuum)
+        return {
+            "success": True,
+            "deleted_dictations": deleted_dictations,
+            "deleted_conversations": deleted_conversations,
+            "deleted_orphans": vault_res.get("deleted_orphans", 0),
+            "expired_files": vault_res.get("expired_files", 0),
+            "freed_bytes": vault_res.get("freed_bytes", 0),
+        }
 
 
 def cleanup_audio_vault(max_age_days: int = None, min_orphan_age_sec: int = 300, vacuum: bool = False) -> dict:
@@ -1647,8 +1861,9 @@ def save_assistant_turn(
             conn.close()
 
 
-def list_assistant_conversations(limit: int = 100, search: str = "") -> list:
-    """Lists saved AntigravityFlow AI conversations ordered by pinned then most recent."""
+def list_assistant_conversations(limit: int = 0, search: str = "") -> list:
+    """Lists saved AntigravityFlow AI conversations ordered by pinned then most recent (limit<=0 = unlimited)."""
+    norm_limit = _normalize_optional_limit(limit)
     with _DB_LOCK:
         init_db()
         conn = get_db()
@@ -1660,8 +1875,7 @@ def list_assistant_conversations(limit: int = 100, search: str = "") -> list:
                 match_expr = _build_fts5_match_expr(q)
                 if match_expr:
                     try:
-                        cur.execute(
-                            """
+                        sql = """
                             SELECT id, title, model_id, mode, execution_mode, account_email,
                                    pinned, message_count, last_preview, created_at, updated_at
                             FROM assistant_conversations
@@ -1669,38 +1883,39 @@ def list_assistant_conversations(limit: int = 100, search: str = "") -> list:
                                OR last_preview LIKE ?
                                OR id IN (SELECT DISTINCT conversation_id FROM assistant_fts WHERE assistant_fts MATCH ?)
                             ORDER BY pinned DESC, updated_at DESC
-                            LIMIT ?
-                            """,
-                            (like, like, match_expr, int(limit)),
-                        )
-                        rows = [dict(r) for r in cur.fetchall()]
+                        """
+                        if norm_limit is not None:
+                            cur.execute(sql + "\nLIMIT ?", (like, like, match_expr, norm_limit))
+                        else:
+                            cur.execute(sql, (like, like, match_expr))
+                        rows = [_unprotect_row_fields(dict(r), ("last_preview",)) for r in cur.fetchall()]
                         for r in rows:
                             r["pinned"] = bool(r.get("pinned"))
                         return rows
                     except Exception:
                         pass
-                cur.execute(
-                    """
+                sql2 = """
                     SELECT id, title, model_id, mode, execution_mode, account_email,
                            pinned, message_count, last_preview, created_at, updated_at
                     FROM assistant_conversations
                     WHERE title LIKE ? OR last_preview LIKE ?
                     ORDER BY pinned DESC, updated_at DESC
-                    LIMIT ?
-                    """,
-                    (like, like, int(limit)),
-                )
+                """
+                if norm_limit is not None:
+                    cur.execute(sql2 + "\nLIMIT ?", (like, like, norm_limit))
+                else:
+                    cur.execute(sql2, (like, like))
             else:
-                cur.execute(
-                    """
+                sql3 = """
                     SELECT id, title, model_id, mode, execution_mode, account_email,
                            pinned, message_count, last_preview, created_at, updated_at
                     FROM assistant_conversations
                     ORDER BY pinned DESC, updated_at DESC
-                    LIMIT ?
-                    """,
-                    (int(limit),),
-                )
+                """
+                if norm_limit is not None:
+                    cur.execute(sql3 + "\nLIMIT ?", (norm_limit,))
+                else:
+                    cur.execute(sql3)
             rows = [_unprotect_row_fields(dict(r), ("last_preview",)) for r in cur.fetchall()]
             for r in rows:
                 r["pinned"] = bool(r.get("pinned"))
@@ -1714,9 +1929,7 @@ def list_assistant_conversations(limit: int = 100, search: str = "") -> list:
                            pinned, message_count, last_preview, created_at, updated_at
                     FROM assistant_conversations
                     ORDER BY pinned DESC, updated_at DESC
-                    LIMIT ?
-                    """,
-                    (max(200, int(limit)),),
+                    """
                 )
                 all_rows = [_unprotect_row_fields(dict(r), ("last_preview",)) for r in cur.fetchall()]
                 for r in all_rows:
@@ -1737,7 +1950,8 @@ def list_assistant_conversations(limit: int = 100, search: str = "") -> list:
                             rows.append(r)
                             existing_ids.add(r["id"])
                             break
-                rows = rows[: int(limit)]
+                if norm_limit is not None:
+                    rows = rows[:norm_limit]
             return rows
         except Exception as e:
             print(f"[DB] list_assistant_conversations error: {e}")

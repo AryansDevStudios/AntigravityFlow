@@ -3388,7 +3388,7 @@ def main():
             elif cmd == "conversations-list":
                 raw_input = _read_cli_payload(sys.argv, "{}")
                 params = json.loads(raw_input) if raw_input else {}
-                items = db.list_assistant_conversations(limit=int(params.get("limit", 100)), search=params.get("search", ""))
+                items = db.list_assistant_conversations(limit=int(params.get("limit", 0) or 0), search=params.get("search", ""))
                 _safe_print_json({"success": True, "conversations": items})
 
             elif cmd == "conversation-get":
