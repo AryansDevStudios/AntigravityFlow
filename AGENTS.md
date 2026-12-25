@@ -6,7 +6,7 @@
 
 ## 1. Current Baseline & Quick Orientation
 
-- **Current Version**: `2.1.0` (`v2.1.0`)
+- **Current Version**: `2.2.0` (`v2.2.0`)
 - **Primary OS / Runtime**: Windows 10 / 11 (`x64`, `arm64`, `ia32`)
 - **Architecture**: Hybrid Python background daemon + Electron desktop UI + Google Antigravity local Language Server (`language_server.exe`) over `127.0.0.1`.
 - **Deep Technical Reference**: [`docs/ARCHITECTURE_AND_DATAFLOW.md`](docs/ARCHITECTURE_AND_DATAFLOW.md) (full startup -> IPC -> audio DSP -> gRPC-Web -> tool execution -> DPAPI vault -> auto-updater dataflow).
@@ -39,7 +39,7 @@
 | [`ui/updater.js`](ui/updater.js) | Zero-API CDN manifest (`update-manifest.json` / `releases.atom`) + ETag (`304`) GitHub API fallback + SHA-256 check (`SHA256SUMS.txt`) + staged install. |
 | [`ui/preload.js`](ui/preload.js) | Sandboxed `window.api` `contextBridge` (uses ONLY `require('electron')`—do NOT add Node built-ins like `fs`/`path` here because `sandbox: true` is enforced). |
 | [`ui/icons.js`](ui/icons.js) | Centralized SVG icon registry (`hydrateIcons`, `uiIcon`); never replace icons with raw emojis. |
-| [`ui/index.html`](ui/index.html) | Main Dashboard (Dictations, Insights, Vocabulary, Speech Macros, AI Policy, General Settings, Privacy & Vault, Software Updates, and 6-step First-Launch Quick Setup Wizard `#onboarding-modal`). Compiled CSS lives in [`ui/tailwind.css`](ui/tailwind.css). |
+| [`ui/index.html`](ui/index.html) | Main Dashboard (Dictations, AI Chat, Insights, Vocabulary, Speech Macros, AI Policy, Dictation & Voice Studio, General Settings, Privacy & Vault, Software Updates, and 8-step First-Launch Quick Setup Wizard `#onboarding-modal`). Compiled CSS lives in [`ui/tailwind.css`](ui/tailwind.css). |
 | [`ui/assistant.html`](ui/assistant.html) | Floating AI overlay: Continue-Chat SQLite history drawer, Pinned Prompt Snippets + popover, Policy & Appearance/Indicator drawers, KaTeX/Marked code blocks + ▶ Run, Action Audit & inline approval buttons. |
 | [`tools/verify_index_html.py`](tools/verify_index_html.py) | Structural verifier checking required DOM IDs, CSP `<meta>` tags, zero fake wave animations, and balanced tags in HTML files. |
 | [`tests/run_all_checks.py`](tests/run_all_checks.py) | Automated regression suite covering DPAPI vault/reinstall persistence, DB lookup/cleanup, bridge auth & log rotation, `SendInput`/Unicode batching, linear equalizer/VK hotkeys, fast discovery/UIA timeout, DSP/overlap/cursor/profiles/offline fallback/live pill, vault text encryption, secret redaction, voice directives, noise floor, and config completeness. |
@@ -74,6 +74,7 @@ node --check ui/main.js
 node --check ui/preload.js
 node --check ui/icons.js
 node --check ui/updater.js
+node --check ui/markdown_helper.js
 node -e "const fs=require('fs'), vm=require('vm'); for (const f of ['ui/index.html','ui/assistant.html']) { const html=fs.readFileSync(f,'utf8'); let idx=0; const re=/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/gi; let m; while((m=re.exec(html))){ idx++; new vm.Script(m[1], {filename: f+'#'+idx}); } console.log('[OK]', f, 'inline scripts parsed:', idx); }"
 ```
 

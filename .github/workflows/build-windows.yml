@@ -179,6 +179,7 @@ jobs:
           node --check preload.js
           node --check updater.js
           node --check icons.js
+          node --check markdown_helper.js
           npm run build:css
 
       - name: Package Standalone Installer (${{ matrix.target.label }})

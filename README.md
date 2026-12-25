@@ -4,12 +4,12 @@
 
 **Real-Time Voice Dictation, Encrypted Local Audio Vault & Multimodal AI Copilot for Google Antigravity on Windows**
 
-[![Version](https://img.shields.io/badge/version-v2.1.1-amber?style=for-the-badge)](https://github.com/AryansDevStudios/AntigravityFlow/releases/tag/v2.1.1)
+[![Version](https://img.shields.io/badge/version-v2.2.0-amber?style=for-the-badge)](https://github.com/AryansDevStudios/AntigravityFlow/releases/tag/v2.2.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20ARM64%20%7C%20x86-0078D6?style=for-the-badge&logo=windows)](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/AryansDevStudios/AntigravityFlow/build-windows.yml?branch=master&style=for-the-badge&label=Windows%20Build)](https://github.com/AryansDevStudios/AntigravityFlow/actions/workflows/build-windows.yml)
 [![License](https://img.shields.io/badge/license-MIT-emerald?style=for-the-badge)](LICENSE)
 
-[Download Latest Release](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest) · [Release Notes (v2.1.1)](RELEASE_NOTES.md) · [Technical Architecture & Dataflow](docs/ARCHITECTURE_AND_DATAFLOW.md) · [Changelog](CHANGELOG.md) · [API Catalog](docs/API_CATALOG.md)
+[Download Latest Release](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest) · [Release Notes (v2.2.0)](RELEASE_NOTES.md) · [Technical Architecture & Dataflow](docs/ARCHITECTURE_AND_DATAFLOW.md) · [Changelog](CHANGELOG.md) · [API Catalog](docs/API_CATALOG.md)
 
 </div>
 
@@ -23,20 +23,22 @@
 
 - **🎙️ Dual-Lane Global Voice Engine**
   - **Dictation Lane**: Hold (`Win+Alt`) or toggle (`Win+Alt+H`) to dictate anywhere on Windows with context-aware cleanup, custom vocabulary replacement, spoken formatting directives (`"new line"`, `"new paragraph"`, `"bullet point"`, `"scratch that"`), speech macros, and per-app auto-profiles (**Code & Terminal**, **Docs & Email**, **Chat & Messaging**).
+  - **Hindi Output Modes (`Hinglish` Default / `Devanagari` / `English`)**: Listens to spoken Hindi in Devanagari and writes natural **Hinglish** by default, or keeps full **Devanagari** (`देवनागरी`) or translates directly into **English** — backed by an offline Devanagari-to-Hinglish transliterator fallback (`formatter.py`).
   - **Clipboard-Safe Insertion**: Direct Unicode keystroke typing keeps copied screenshots, files, and rich formatting intact, with smart clipboard snapshot/restore fallback.
   - **AntigravityFlow AI Lane**: Hold (`Win+Ctrl`) to speak directly to the floating AI assistant, or quick-tap (`< 320ms`) to summon and focus the prompt input box.
   - **Quick-Paste & Undo Recovery**: Tap `Alt+V` anytime to re-paste your latest dictation, or `Alt+Z` to undo the last paste cleanly.
-  - **Floating Linear Equalizer Indicator ([`pill.py`](pill.py))**: Real-time voice-reactive equalizer pill (flat when silent, customizable size/opacity/blur/accent/docking) showing listening, transcribing, and processing states.
+  - **Draggable Floating Pill & Live Transcription ([`pill.py`](pill.py))**: Real-time linear voice-reactive equalizer pill (flat when silent, drags freely across screen edges with horizontal/vertical auto-orientation, optional faint real-time live caption overlay, and full size/opacity/blur/accent customization).
   - **Offline Resilience ([`offline_fallback.py`](offline_fallback.py))**: Automatic fallback to local Whisper or Windows Speech Recognition / Speech Synthesis whenever cloud services are unreachable.
 
-- **🚀 Guided 6-Step Quick Setup & Organized Settings ([`ui/index.html`](ui/index.html))**
-  - **First-Launch Setup Wizard**: Takes new users under 5 minutes to pick their microphone, run a 3-second live mic test with room noise-gate presets, check Google Antigravity status, confirm hotkeys, pick AI cleanup style, choose command safety policy, and set theme & vault encryption—while keeping advanced options tuned to production defaults.
-  - **Desktop Dashboard**: Activity timeline (filterable by **All**, **Dictations**, **AI Queries**) with one-click **CSV / Markdown** exports, 16-week Insights heatmap & WPM gauge, live quota cards, Custom Vocabulary, Speech Macros, AI Policy, **Privacy & Vault**, **Software Updates** (built-in Zero-API CDN auto-updater), and **Export Redacted Diagnostics (.zip)**.
+- **🚀 Guided 8-Step Quick Setup, Unlimited History & Accessibility ([`ui/index.html`](ui/index.html))**
+  - **First-Launch Setup Wizard**: Guides new users through microphone testing & room noise presets, Hinglish/Devanagari/English output preference, hotkeys, AI cleanup style, character voice preview, screenshot resolution, retention limits, and vault encryption.
+  - **Built-In AI Chat & Dictation Studio**: Full multi-turn **AI Chat** workspace synced with the floating AI panel, plus a dedicated **Dictation & Voice Studio** tab with Microsoft Edge Neural & instant on-device Windows SAPI voice selection and live previews.
+  - **Unlimited Vault History, Retention & Accessibility**: Unlimited dictation storage with chronological date dividers and age/count retention rules, in-app toast notifications & confirmation modals, 3-level Dashboard Text Scale (`Ctrl` + `+`/`-`/`0`), reduced-motion support, keyboard shortcuts (`Ctrl+F`, `Ctrl+1..8`, `Esc`), live quota cards, CSV/Markdown exports, and redacted diagnostics (`.zip`).
 
 - **✦ Floating AntigravityFlow AI Window ([`ui/assistant.html`](ui/assistant.html))**
-  - **Rich Multimodal Responses & Pinned Snippets**: Renders syntax-highlighted code blocks (with **Copy** and **▶ Run**), scrollable tables, and KaTeX equations, plus persistent SQLite chat history (**Continue Chat**) and reusable **Pinned Prompt Snippets** accessible both on new chats and mid-conversation.
-  - **Human-in-the-Loop Command Guardrails**: Runs silent background PowerShell/Python automation with selectable safety modes (**Full Automation**, **Smart Review** requiring **Allow Run** on dangerous actions, or **Manual Approval**).
-  - **Screen Vision, Live Web Search & Voice Replies**: Capture displays invisibly (`WDA_EXCLUDEFROMCAPTURE`), attach/paste clipboard screenshots, toggle live web search, customize glass appearance/text size live, and listen to natural Microsoft Edge Neural TTS responses with instant voice/typing barge-in.
+  - **Decluttered Multimodal Workspace**: Streamlined composer with `Ctrl+V` screenshot/image paste, voice button next to Send, automatic agentic web search, persistent SQLite chat history (**Continue Chat**), reusable **Pinned Prompt Snippets**, dynamic per-model reasoning effort levels, syntax-highlighted code blocks (**Copy** / **▶ Run**), scrollable tables, and KaTeX math.
+  - **Human-in-the-Loop Command Guardrails**: Runs silent hidden PowerShell/Python automation (`0`-second unlimited default timeout) with selectable safety modes (**Full Automation**, **Smart Review** requiring **Allow Run** on dangerous actions, or **Manual Approval**).
+  - **Screen Vision & Hybrid Voice Replies**: Capture displays invisibly (`WDA_EXCLUDEFROMCAPTURE`) with monitor-aware `720p`-default presets, instant unthrottled text rendering, and natural Edge Neural / Windows Native TTS responses.
 
 ---
 
@@ -66,9 +68,9 @@ No Python or Node.js installation is required. Download the installer matching y
 
 | Architecture | Installer Asset |
 |---|---|
-| **Windows x64 (Standard)** | `AntigravityFlow-Installer-2.1.1-x64.exe` / `AntigravityFlow-Setup-2.1.1-x64.exe` |
-| **Windows ARM64 (Snapdragon / Surface)** | `AntigravityFlow-Setup-2.1.1-arm.exe` |
-| **Windows x86 (32-bit)** | `AntigravityFlow-Setup-2.1.1-x32.exe` |
+| **Windows x64 (Standard)** | `AntigravityFlow-Installer-2.2.0-x64.exe` / `AntigravityFlow-Setup-2.2.0-x64.exe` |
+| **Windows ARM64 (Snapdragon / Surface)** | `AntigravityFlow-Setup-2.2.0-arm.exe` |
+| **Windows x86 (32-bit)** | `AntigravityFlow-Setup-2.2.0-x32.exe` |
 
 > Running a newer installer updates existing installations in-place while preserving your local settings, vocabulary, macros, and encrypted recordings vault under `%APPDATA%\AntigravityFlow`.
 
@@ -151,7 +153,7 @@ AntigravityFlow/
     ├── updater.js            # Zero-API CDN manifest updater, ETag cache & SHA-256 verification
     ├── preload.js            # Context-isolated window.api preload script
     ├── icons.js              # SVG icon system across Dashboard & Assistant views
-    ├── index.html            # Main dashboard, 6-step Quick Setup wizard, Settings & Privacy Vault
+    ├── index.html            # Main dashboard, 8-step Quick Setup wizard, Settings & Privacy Vault
     ├── assistant.html        # Floating frosted-glass AI overlay with history drawer & pinned snippets
     └── package.json          # Electron 33, KaTeX, Marked & NSIS builder configuration
 ```

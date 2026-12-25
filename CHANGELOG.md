@@ -2,6 +2,19 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [2.2.0] - 2026-12-25
+
+### Added
+- **Hindi Dictation Output Modes — Hinglish Default, Devanagari & English Translation (`prompts.py`, `formatter.py`, `llm_refiner.py`, `daemon.py`, `retranscribe.py`, `db.py`, `ui/index.html`, `ui/assistant.html`, `ui/main.js`)**: Automatically converts spoken Hindi heard in Devanagari by ASR into natural conversational **Hinglish** by default (`dictation_hindi_mode: "hinglish"`), with selectable **Devanagari** preservation or **Translate to English** modes synced across Dictation Studio, AI Policy, Onboarding Step 4, and the Floating AI Panel, backed by deterministic offline transliteration (`transliterate_devanagari_to_hinglish()`).
+- **In-App Dashboard AI Chat & Dictation Studio (`ui/index.html`, `ui/assistant.html`)**: Added a full **AI Chat & Conversations** workspace inside the main Dashboard synced with the floating overlay, a dedicated **Dictation & Voice Studio** view and floating drawer tab with automatic character voice previews, decluttered floating composer (`Ctrl+V` image paste, mic button next to Send, automated agentic web search), dynamic per-model reasoning effort levels, and Gemini Flash Lite default model selection (`select_preferred_flash_lite_model`).
+- **Draggable Floating Pill & Faint Live Transcription Overlay (`pill.py`, `daemon.py`, `ui/index.html`, `ui/assistant.html`)**: Added edge drag positioning with horizontal/vertical auto-orientation and an optional subtle translucent live transcript strip beside the equalizer bar.
+- **Hybrid Instant TTS & Unthrottled Rendering (`assistant_service.py`, `edge_tts_service.py`, `offline_fallback.py`, `ui/assistant.html`)**: Removed synthetic UI token typewriter delays so AI responses render immediately, pairing Microsoft Edge Neural voices with ~30ms local Windows `System.Speech` SAPI synthesis fallback/override.
+- **Unlimited Dictation History, Retention Rules & Storage Telemetry (`db.py`, `daemon.py`, `ui/index.html`)**: Removed the 500-row query limit (`get_history()` / `search_history()`), added configurable age & max-count retention controls for dictations, conversations, and encrypted audio recordings, displayed on-device encrypted vault sizes, and expanded onboarding to an 8-step guided wizard with room noise preset buttons and clear DPAPI SQLite Text Vault explanations.
+- **In-App UI Polish & Accessibility (`ui/index.html`, `ui/assistant.html`, `db.py`, `ui/main.js`)**: Replaced native browser `alert()`/`confirm()` dialogs with translucent bottom-right toast notifications (`#af-toast-container`) and a themed confirmation modal (`#af-confirm-modal`), added instant `Saved` header pulses, copy checkmark morphing, smooth `150ms` row deletion transitions, chronological date group dividers in Dictations, floating `↓ Latest` jump buttons, 3-level Dashboard Text Scale (`compact`/`standard`/`large` + `Ctrl` + `+`/`-`/`0`), `@media (prefers-reduced-motion: reduce)`, consistent `:focus-visible` outlines, keyboard shortcuts (`Esc`, `Ctrl+F`, `Ctrl+1..8`), ARIA tablist/live-region attributes, monitor-aware `720p`-default screenshot resolution presets, and unlimited (`0`) command execution timeout default.
+
+### Fixed
+- **Daemon-First Instant Startup & Auth Reliability (`ui/main.js`, `daemon.py`)**: Improved fast startup responsiveness, eliminated false Google Antigravity sign-out alerts during transient Language Server glitches, enabled 1-click Antigravity launching from auth notifications, switched dictation deletion to instant non-blocking removal, eliminated floating window/pill corner shadow and caption overlap glitches, removed spaces in `AryansDevStudios` About branding, and fixed `Tcl_AsyncDelete` cyclic Tk teardown during sequential checks in `tests/run_all_checks.py`.
+
 ## [2.1.1] - 2026-12-25
 
 ### Fixed

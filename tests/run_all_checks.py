@@ -22,6 +22,49 @@ def _find_free_port() -> int:
         return int(s.getsockname()[1])
 
 
+def _cleanup_pill_on_tk_thread(p):
+    """Synchronously breaks Tk/ImageTk ref-cycles on the creating thread before later worker threads run."""
+    import ctypes
+    import gc
+    try:
+        hwnd = getattr(p, "target_hwnd", None)
+        orig_proc = getattr(p, "_orig_wndproc", None)
+        if hwnd and orig_proc and os.name == "nt":
+            try:
+                user32 = ctypes.windll.user32
+                set_long = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+                set_long(hwnd, -4, orig_proc)
+            except Exception:
+                pass
+        p._wndproc_ref = None
+        for job_attr in ("anim_job", "_pump_job"):
+            jid = getattr(p, job_attr, None)
+            if jid and getattr(p, "root", None):
+                try:
+                    p.root.after_cancel(jid)
+                except Exception:
+                    pass
+                setattr(p, job_attr, None)
+        p.photo_img = None
+        p._caption_photo = None
+        p.canvas = None
+        p._caption_canvas = None
+        if getattr(p, "_caption_win", None):
+            try:
+                p._caption_win.destroy()
+            except Exception:
+                pass
+            p._caption_win = None
+        if getattr(p, "root", None):
+            try:
+                p.root.destroy()
+            except Exception:
+                pass
+            p.root = None
+    finally:
+        gc.collect()
+
+
 def test_dpapi_vault_and_reinstall_persistence():
     import crypto_audio
     from cryptography.hazmat.primitives import padding
@@ -361,10 +404,8 @@ def test_voice_equalizer_pill_and_hotkey_vk_checks():
         img_h = p._render_pill()
         assert img_h.width > img_h.height
     finally:
-        try:
-            p.root.destroy()
-        except Exception:
-            pass
+        _cleanup_pill_on_tk_thread(p)
+        del p
     print("[PASS] Linear Voice Bands + Hotkey VK Mapping + FloatingPill Render & Config")
 
 
@@ -509,10 +550,8 @@ def test_dsp_accumulator_profiles_and_offline():
         p.root.update()
         assert "..." in p.live_caption and p._status_label_text() == p.live_caption
     finally:
-        try:
-            p.root.destroy()
-        except Exception:
-            pass
+        _cleanup_pill_on_tk_thread(p)
+        del p
     print("[PASS] Stateful DSP + Overlap Merge + Cursor Case + App Profiles + Parallel Batch + Offline TTS/ASR + Live Caption")
 
 
