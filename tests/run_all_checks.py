@@ -1271,6 +1271,93 @@ def test_hindi_script_modes_and_hinglish_default():
     print("[PASS] Hindi Output Modes (Hinglish Default / Devanagari / English Translation + Offline Fallback)")
 
 
+def test_streaming_stability_auth_and_caption_trimming():
+    """Verifies Unified Login Hub auth stability during recording, word-boundary caption trim, and toggle hotkey recovery."""
+    import daemon as daemon_mod
+    import llm_refiner
+    import pill as pill_mod
+
+    # 1. Live authenticated Hub stays intact when legacy state.vscdb holds a different email or during active recording
+    d_fake = daemon_mod.DictationDaemon.__new__(daemon_mod.DictationDaemon)
+    d_fake.port = 4186
+    d_fake.csrf_token = "tok-hub-123"
+    d_fake.headers = {"content-type": "application/grpc-web+json", "x-codeium-csrf-token": "tok-hub-123"}
+    d_fake.base_url = "https://127.0.0.1:4186/exa.language_server_pb.LanguageServerService"
+    d_fake._connected_is_hub = True
+    d_fake._auth_authenticated = True
+    d_fake._auth_logged_out = False
+    d_fake._auth_email = "live.hub@gmail.com"
+    d_fake._auth_name = "Hub User"
+    d_fake._auth_fingerprint = "hub-fp"
+    d_fake._local_vscdb_fp = "old-fp"
+    d_fake._last_alive_check_ts = 100.0
+    d_fake.is_recording = False
+    d_fake.tray_icon = None
+    d_fake._sender_conn_lock = threading.Lock()
+    d_fake._sender_tls_conn = None
+
+    orig_find_hubs = llm_refiner._find_running_hub_servers
+    try:
+        llm_refiner._find_running_hub_servers = lambda: []
+        stale_local = {
+            "vscdb_present": True,
+            "signed_in": True,
+            "email": "stale.legacy@gmail.com",
+            "name": "Old User",
+            "fingerprint": "new-legacy-fp",
+        }
+        assert d_fake.reconcile_auth_state(stale_local) is True
+        assert d_fake.port == 4186 and d_fake.base_url.endswith(".LanguageServerService"), (
+            f"port={d_fake.port!r}, base_url={d_fake.base_url!r}, email={d_fake._auth_email!r}, hub={d_fake._connected_is_hub!r}"
+        )
+        assert d_fake._auth_email == "live.hub@gmail.com"
+
+        # During active recording, even a signed-out state must NOT wipe base_url/port mid-stream
+        d_fake.is_recording = True
+        assert d_fake.reconcile_auth_state({"vscdb_present": True, "signed_in": False, "fingerprint": "signed_out"}) is True
+        assert d_fake.base_url.startswith("https://127.0.0.1:4186/")
+    finally:
+        llm_refiner._find_running_hub_servers = orig_find_hubs
+
+    # 2. Pill live caption trimming preserves complete words (> 260 chars) instead of cutting off early or mid-word
+    p = pill_mod.FloatingPill(is_recording_fn=lambda: True)
+    try:
+        long_msg = " ".join(f"word{i:02d}" for i in range(60))  # ~419 chars
+        p.set_live_text(long_msg)
+        p._run_on_ui(lambda: None)
+        time.sleep(0.05)
+        cap = p.full_live_transcript
+        assert len(cap) > 200 and cap.endswith("word59")
+        first_visible = cap[3:] if cap.startswith("...") else cap
+        first_tok = first_visible.split()[0]
+        assert first_tok.startswith("word") and len(first_tok) == 6, f"Trimmed mid-word: {first_tok!r}"
+    finally:
+        _cleanup_pill_on_tk_thread(p)
+        del p
+
+    # 3. HotkeyManager clears latched toggle_active_press if WM_KEYUP was dropped before next press
+    hm = daemon_mod.HotkeyManager(mode="both", toggle_hotkey="windows+alt+h", ptt_hotkey="windows+alt")
+    hm.is_recording = True
+    hm.current_session_mode = "toggle"
+    hm.toggle_active_press = True
+    orig_down = hm.is_combo_physically_down
+    try:
+        hm.is_combo_physically_down = lambda combo: False
+        # Calling real keydown handler for non-combo key resets latched toggle_active_press via GetAsyncKeyState check
+        class _Evt:
+            def __init__(self, name, et, sc=0):
+                self.name = name
+                self.event_type = et
+                self.scan_code = sc
+                self.extra_info = 0
+        hm.handle_event(_Evt("x", "down"))
+        assert hm.toggle_active_press is False
+    finally:
+        hm.is_combo_physically_down = orig_down
+
+    print("[PASS] Streaming Stability + Live Hub Auth Protection + Word-Boundary Caption + Toggle Recovery")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -1287,6 +1374,7 @@ def main():
     test_instant_rendering_and_hybrid_tts()
     test_unlimited_history_and_retention()
     test_hindi_script_modes_and_hinglish_default()
+    test_streaming_stability_auth_and_caption_trimming()
     print("\nAll automated security & architecture checks PASSED!")
 
 

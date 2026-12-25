@@ -1,728 +1,1528 @@
-# Antigravity Language Server API Catalog
+# Google Antigravity Local & Upstream API Catalog
 
-> **Total Registered Services:** 13  
-> **Total Connect-RPC Endpoints:** 648  
-> **Binary Location:** `%LOCALAPPDATA%\Programs\Antigravity\resources\bin\language_server.exe`  
+> **Auto-extracted cleanly** from installed protobuf `FileDescriptorProto` tables inside `language_server.exe` (228.3 MB) and verified against the local Antigravity runtime (`2026-12-25`).
 
-Every endpoint in this catalog is exposed locally over HTTPS on port `57071` via the Connect-RPC protocol.
-Headers required for calls:
-```http
-Content-Type: application/grpc-web+json
-x-codeium-csrf-token: <csrf_token>
-x-grpc-web: 1
-```
+Unlike raw string/regex dumps (which concatenate adjacent Go `.rodata` string literals), this catalog decodes the compiled protobuf descriptors directly and includes both **local Connect-RPC / WebSocket endpoints** and **upstream Google Cloud / Gemini proxy services**.
 
 ---
 
-## `exa.analytics_pb.AnalyticsService` (7 methods)
+## 1. Localhost Transports (Electron UI & Companion Clients <-> `language_server.exe`)
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `BatchRecordCompletionsfailed` | `https://127.0.0.1:57071/exa.analytics_pb.AnalyticsService/BatchRecordCompletionsfailed` |
-| 2 | `BatchRecordPrompts` | `https://127.0.0.1:57071/exa.analytics_pb.AnalyticsService/BatchRecordPrompts` |
-| 3 | `RecordCommandUsage` | `https://127.0.0.1:57071/exa.analytics_pb.AnalyticsService/RecordCommandUsage` |
-| 4 | `RecordCompletionsinternal` | `https://127.0.0.1:57071/exa.analytics_pb.AnalyticsService/RecordCompletionsinternal` |
-| 5 | `RecordContextToPromptattempted` | `https://127.0.0.1:57071/exa.analytics_pb.AnalyticsService/RecordContextToPromptattempted` |
-| 6 | `RecordCortexTrajectory` | `https://127.0.0.1:57071/exa.analytics_pb.AnalyticsService/RecordCortexTrajectory` |
-| 7 | `RecordCortexTrajectoryStepinternal` | `https://127.0.0.1:57071/exa.analytics_pb.AnalyticsService/RecordCortexTrajectoryStepinternal` |
+| Transport | Endpoint Pattern | Auth / Subprotocol | Purpose & Runtime Status (External Desktop Builds) |
+|---|---|---|---|
+| **Connect-RPC / gRPC-Web JSON** | `POST https://127.0.0.1:<port>/<Service>/<Method>` | `X-Codeium-Csrf-Token`, `X-Grpc-Web: 1`, `Content-Type: application/grpc-web+json` | Core local API for AI chat (`GetModelResponse`, `StreamModelResponse`), Cascades (`StartCascade`, `SendUserCascadeMessage`), STT dictation (`StreamAudioTranscription`, `SendAudioChunk`, `EndAudioSession`), auth (`GetAuthStatus`, `GetUserStatus`, `HasAuthToken`), quotas (`RetrieveUserQuotaSummary`), models (`ListAvailableModels`), and feature flags (`GetMendelFlags`). |
+| **Voice Call Health (HTTP JSON)** | `GET https://127.0.0.1:<port>/voice/health` | Same loopback TLS server | Verified returning `200 OK`: `{"addr":"rap","ready":true,"state":"ready"}`. Confirms Voice Relay (`enable-voice-relay`) readiness. |
+| **Real-Time Live Voice Call (WebSocket)** | `wss://127.0.0.1:<port>/voice/ws?conversation_id=<cid>&plan_model=<int>&sample_rate=16000&voice=<name>` | `Sec-WebSocket-Protocol: jetski-voice-proto`, loopback `Origin: https://127.0.0.1:<port>` | **Live in external builds (`101 Switching Protocols`)**. Full-duplex binary protobuf frames (`VoiceClientMessage` up / `VoiceServerMessage` down). Uploads 16 kHz mono int16 PCM mic audio; streams 24 kHz mono int16 PCM Talker audio (`voice_audio`), captions (`voice_transcript`, `user_speech`), and barge-in cancellation (`clear_audio`). |
+| **Narration / Standalone TTS (Connect-RPC)** | `POST .../LanguageServerService/StartNarration` (+ `SendNarrationTurn`, `EndNarration`) | Same Connect-RPC headers | **Google-internal stub in external builds** (`rpcs_narration_stub.go`). Calling `StartNarration` on Antigravity Desktop returns HTTP `200` with `grpc-status: 12` (`unimplemented: narration is not available in external builds`). |
 
-## `exa.api_server_pb.ApiServerService` (108 methods)
+---
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `ApplyTrajectoryHeuristicsFailed` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/ApplyTrajectoryHeuristicsFailed` |
-| 2 | `BatchRecordChatRequestRecords` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/BatchRecordChatRequestRecords` |
-| 3 | `BatchRecordCompletions` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/BatchRecordCompletions` |
-| 4 | `BatchRecordPrompts` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/BatchRecordPrompts` |
-| 5 | `BatchRecordUserLastUpdateTimes` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/BatchRecordUserLastUpdateTimes` |
-| 6 | `CheckHybridDeploymentStatusCannot` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/CheckHybridDeploymentStatusCannot` |
-| 7 | `ContactForm` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/ContactForm` |
-| 8 | `CreateHybridDeploymentInternal` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/CreateHybridDeploymentInternal` |
-| 9 | `DeleteAllowlist` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/DeleteAllowlist` |
-| 10 | `DeleteOidcProviderunsupported` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/DeleteOidcProviderunsupported` |
-| 11 | `DeleteTeamOrganizationalControls` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/DeleteTeamOrganizationalControls` |
-| 12 | `DeleteTrajectorySharesave` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/DeleteTrajectorySharesave` |
-| 13 | `ExchangeOidcCode` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/ExchangeOidcCode` |
-| 14 | `FetchTrajectoryShareByUserFailed` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/FetchTrajectoryShareByUserFailed` |
-| 15 | `FetchTrajectoryShareFailed` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/FetchTrajectoryShareFailed` |
-| 16 | `GenerateSyntheticRule` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GenerateSyntheticRule` |
-| 17 | `GetAllOidcProvidersDiscoverRulesForPaths` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetAllOidcProvidersDiscoverRulesForPaths` |
-| 18 | `GetAllowlistMigration` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetAllowlistMigration` |
-| 19 | `GetCascadeModelConfigs` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetCascadeModelConfigs` |
-| 20 | `GetCascadeNuxesPlugin` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetCascadeNuxesPlugin` |
-| 21 | `GetCommandModelConfigs` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetCommandModelConfigs` |
-| 22 | `GetCompletionExamples` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetCompletionExamples` |
-| 23 | `GetDefaultWorkflowTemplates` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetDefaultWorkflowTemplates` |
-| 24 | `GetDeploymentConfig` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetDeploymentConfig` |
-| 25 | `GetEmbeddings` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetEmbeddings` |
-| 26 | `GetExtensionStats` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetExtensionStats` |
-| 27 | `GetHybridDeploymentsInternal` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetHybridDeploymentsInternal` |
-| 28 | `GetImageGeneration` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetImageGeneration` |
-| 29 | `GetMQuery` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetMQuery` |
-| 30 | `GetMcpServerTemplates` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetMcpServerTemplates` |
-| 31 | `GetModelInfosset` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetModelInfosset` |
-| 32 | `GetModelStatuses` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetModelStatuses` |
-| 33 | `GetOidcAuthorizationUrlresolveFileIncludes` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetOidcAuthorizationUrlresolveFileIncludes` |
-| 34 | `GetStatusbuiltin` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetStatusbuiltin` |
-| 35 | `GetTeamOidcProviders` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetTeamOidcProviders` |
-| 36 | `GetTeamOrganizationalControls` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetTeamOrganizationalControls` |
-| 37 | `GetTeamOrganizationalControlsForSitePlugin` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetTeamOrganizationalControlsForSitePlugin` |
-| 38 | `GetTranscription` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetTranscription` |
-| 39 | `GetUnleashContextFields` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetUnleashContextFields` |
-| 40 | `GetUserAllowlist` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetUserAllowlist` |
-| 41 | `GetWebDocsOptions` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetWebDocsOptions` |
-| 42 | `GetWebSearchRedirect` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetWebSearchRedirect` |
-| 43 | `GetWebSearchResults` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/GetWebSearchResults` |
-| 44 | `InsertAllowlist` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/InsertAllowlist` |
-| 45 | `IsConversationSharingBlockedcompositeCustomization` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/IsConversationSharingBlockedcompositeCustomization` |
-| 46 | `JoinWaitlist` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/JoinWaitlist` |
-| 47 | `LogChatHybrid` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/LogChatHybrid` |
-| 48 | `LogCompletionsHybrid` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/LogCompletionsHybrid` |
-| 49 | `LogFeedbackHybrid` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/LogFeedbackHybrid` |
-| 50 | `PingFailed` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/PingFailed` |
-| 51 | `ProvideFeedback` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/ProvideFeedback` |
-| 52 | `RecordAsyncTelemetry` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordAsyncTelemetry` |
-| 53 | `RecordCascadeUsage` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCascadeUsage` |
-| 54 | `RecordChatFeedback` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordChatFeedback` |
-| 55 | `RecordChatModelNodeRun` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordChatModelNodeRun` |
-| 56 | `RecordChatPanelSession` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordChatPanelSession` |
-| 57 | `RecordChatfailed` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordChatfailed` |
-| 58 | `RecordCodeTrackerUpdates` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCodeTrackerUpdates` |
-| 59 | `RecordCommandUsage` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCommandUsage` |
-| 60 | `RecordCommitMessageGeneration` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCommitMessageGeneration` |
-| 61 | `RecordCommitMessageSave` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCommitMessageSave` |
-| 62 | `RecordCompletionExample` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCompletionExample` |
-| 63 | `RecordCompletions` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCompletions` |
-| 64 | `RecordContextRefresh` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordContextRefresh` |
-| 65 | `RecordContextToPrompt` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordContextToPrompt` |
-| 66 | `RecordCortexCodingPlan` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCortexCodingPlan` |
-| 67 | `RecordCortexCodingStep` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCortexCodingStep` |
-| 68 | `RecordCortexCodingStepFeedback` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCortexCodingStepFeedback` |
-| 69 | `RecordCortexError` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCortexError` |
-| 70 | `RecordCortexExecutionMetadata` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCortexExecutionMetadata` |
-| 71 | `RecordCortexFeedback` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCortexFeedback` |
-| 72 | `RecordCortexGeneratorMetadata` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCortexGeneratorMetadata` |
-| 73 | `RecordCortexStep` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCortexStep` |
-| 74 | `RecordCortexTrajectory` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCortexTrajectory` |
-| 75 | `RecordCortexTrajectoryStep` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordCortexTrajectoryStep` |
-| 76 | `RecordDebounceunsupported` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordDebounceunsupported` |
-| 77 | `RecordEvent` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordEvent` |
-| 78 | `RecordFullTrajectoryAnalytics` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordFullTrajectoryAnalytics` |
-| 79 | `RecordGitTelemetry` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordGitTelemetry` |
-| 80 | `RecordMQuery` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordMQuery` |
-| 81 | `RecordNewCortexPlan` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordNewCortexPlan` |
-| 82 | `RecordOpportunities` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordOpportunities` |
-| 83 | `RecordPinnedContext` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordPinnedContext` |
-| 84 | `RecordReadUrlContent` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordReadUrlContent` |
-| 85 | `RecordSearch` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordSearch` |
-| 86 | `RecordSearchDocOpen` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordSearchDocOpen` |
-| 87 | `RecordSearchResults` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordSearchResults` |
-| 88 | `RecordSearchResultsView` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordSearchResultsView` |
-| 89 | `RecordStateInitializationData` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordStateInitializationData` |
-| 90 | `RecordTrajectorySegmentAnalytics` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordTrajectorySegmentAnalytics` |
-| 91 | `RecordTrajectorySegmentEventsWorkspace` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RecordTrajectorySegmentEventsWorkspace` |
-| 92 | `RefreshOidcTokenno` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RefreshOidcTokenno` |
-| 93 | `RegisterHybridDeploymentFailed` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RegisterHybridDeploymentFailed` |
-| 94 | `RegisterOidcProvider` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RegisterOidcProvider` |
-| 95 | `RemoveHybridDeploymentInternalMarkdown` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RemoveHybridDeploymentInternalMarkdown` |
-| 96 | `RunCodeAlignment` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/RunCodeAlignment` |
-| 97 | `SendReferralEmail` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/SendReferralEmail` |
-| 98 | `Subscribe` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/Subscribe` |
-| 99 | `SubscribeToBlog` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/SubscribeToBlog` |
-| 100 | `SupportsRemoteIndexing` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/SupportsRemoteIndexing` |
-| 101 | `UnsubscribeFromEmails` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/UnsubscribeFromEmails` |
-| 102 | `UploadErrorTraces` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/UploadErrorTraces` |
-| 103 | `UpsertDeploymentConfigstarting` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/UpsertDeploymentConfigstarting` |
-| 104 | `UpsertTeamOrganizationalControls` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/UpsertTeamOrganizationalControls` |
-| 105 | `UpsertTeamOrganizationalControlsForSite` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/UpsertTeamOrganizationalControlsForSite` |
-| 106 | `ValidateEmail` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/ValidateEmail` |
-| 107 | `ValidateRegistrationCode` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/ValidateRegistrationCode` |
-| 108 | `WhoAmIFailed` | `https://127.0.0.1:57071/exa.api_server_pb.ApiServerService/WhoAmIFailed` |
+## 2. Speech, Audio Dictation, TTS & Live Voice API Architecture
 
-## `exa.cascade_plugins_pb.CascadePluginsService` (3 methods)
+### 2.1 Audio Dictation (Streaming STT — Used by Antigravity & AntigravityFlow)
+- **`exa.language_server_pb.LanguageServerService/StreamAudioTranscription`** -> **`SendAudioChunk`** -> **`EndAudioSession`**
+- Sends `16 kHz` `audio/pcm;rate=16000` frames with pre/post cursor context (`AudioTranscriptionContext`) and explicit language codes (`language_codes`, `language_codes_explicit`).
+- Streams back `AudioStreamReady`, `TranscriptionUpdate` (`text`, `is_final`), `AudioStreamComplete`, or `AudioStreamGoAway`.
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `GetAvailableCascadePluginsfailed` | `https://127.0.0.1:57071/exa.cascade_plugins_pb.CascadePluginsService/GetAvailableCascadePluginsfailed` |
-| 2 | `GetCascadePluginByIdconversationsearch` | `https://127.0.0.1:57071/exa.cascade_plugins_pb.CascadePluginsService/GetCascadePluginByIdconversationsearch` |
-| 3 | `InstallCascadePlugin` | `https://127.0.0.1:57071/exa.cascade_plugins_pb.CascadePluginsService/InstallCascadePlugin` |
+### 2.2 Standalone TTS / Narration (Stubbed Externally) vs. Upstream Generative TTS
+- **`LanguageServerService/StartNarration`**, **`SendNarrationTurn`**, and **`EndNarration`** define a streaming TTS/narration session (`NarrationReady { session_id }`, `NarrationAudioChunk { data, mime_type }`, `NarrationComplete`), backed internally by Gemini TTS/live narration (`gemini-3.1-flash-tts-preview`, `gemini-3.8-flash-tts`, `google.ai.generativelanguage.v1main.GenerativeService/GenerateSpeech`), **but are disabled in external builds** (`grpc-status: 12 UNIMPLEMENTED: narration is not available in external builds`; Mendel flags `enable-audio-generation` and `enable-swarm-narrator` are `disabled: true`).
+- Consequently, **Antigravity Desktop has no standalone one-shot TTS endpoint** exposed on `LanguageServerService` for external apps; standalone UI voice reading in AntigravityFlow continues to rely cleanly on Edge Neural TTS (`edge_tts_service.py`) and local Windows `System.Speech` fallback (`offline_fallback.py`).
 
-## `exa.dev_pb.DevService` (2 methods)
+### 2.3 Real-Time Live Voice Call (`"Gemini Live"`-Style Talker + Thinker Architecture)
+- **Client <-> Local `language_server.exe` (`/voice/ws`, subprotocol `jetski-voice-proto`)**:
+  - Mic audio captured via AudioWorklet at **16,000 Hz mono int16 PCM** and wrapped in binary protobuf `exa.remote_agent_proxy_pb.VoiceClientMessage` (`mic_audio` with `mic_seq`).
+  - Server streams back binary protobuf `exa.remote_agent_proxy_pb.VoiceServerMessage` containing **`voice_audio`** (**24,000 Hz mono int16 PCM**), **`clear_audio`** (instant barge-in ramp stop), **`voice_transcript`**, **`user_speech`**, **`audio_timing`**, **`snapshot`**, **`voice_chat`**, and **`status`** (`STARTING`, `LISTENING`, `RETRYING`, `STOPPING`, `FAILED`).
+  - Available Hub UI voice personas (`Voice` enum & UI list): `Fola` (`VOICE_FOLA`), `Arlo` (`VOICE_ARLO`), `Cleo` (`VOICE_CLEO`), `Finn` (`VOICE_FINN`), `Gero` (`VOICE_GERO`), `Lora` (`VOICE_LORA`), `Neno` (`VOICE_NENO`), `Olin` (`VOICE_OLIN`), `Tari` (`VOICE_TARI`), and `Zephyr` (`VOICE_ZEPHYR`).
+- **Local `language_server.exe` <-> Google Upstream (`JetskiRemoteAgentProxyService/StreamVoice` + `tunnel`)**:
+  - `language_server.exe` (`voice.rapRelay`) relays `VoiceClientMessage`/`VoiceServerMessage` bidirectionally to upstream **`google.gca.aicode.v1main.JetskiRemoteAgentProxyService/StreamVoice`** (alongside live transcription via `StreamAudioTranscription` / `audiotranscribe`).
+  - Upstream **Talker** (real-time conversational Gemini audio model) talks to **Thinker** (Cascade workspace agent) via **reverse RPC tunneling** (`VoiceServerMessage.language_server_call` -> `LanguageServerCall` methods `STREAM_AGENT_STATE_UPDATES`, `SEND_USER_CASCADE_MESSAGE`, `CANCEL_CASCADE_INVOCATION`, `HANDLE_CASCADE_USER_INTERACTION`, `GET_CASCADE_MODEL_CONFIG_DATA` -> local LS executes and replies via `VoiceClientMessage.language_server_reply`).
+  - **Reuse in AntigravityFlow**: Technically **feasible** for a *Live Voice Call* conversation feature by creating/reusing a `conversation_id` (`StartCascade`) and connecting a WebSocket client to `wss://127.0.0.1:<port>/voice/ws` with `Sec-WebSocket-Protocol: jetski-voice-proto` and loopback `Origin`. It is **not** a drop-in replacement for stateless single-utterance TTS (`StartNarration`), because `/voice/ws` runs an interactive conversational Talker agent bound to a Cascade trajectory.
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `Devinvalid` | `https://127.0.0.1:57071/exa.dev_pb.DevService/Devinvalid` |
-| 2 | `Testhelpers` | `https://127.0.0.1:57071/exa.dev_pb.DevService/Testhelpers` |
+### 2.4 Key Decoded Voice, Narration & Audio Message Schemas
 
-## `exa.extension_server_pb.ExtensionServerService` (54 methods)
+#### `exa.language_server_pb.StartAudioTranscriptionRequest`
+```protobuf
+message exa.language_server_pb.StartAudioTranscriptionRequest {
+  optional string mime_type = 1;
+  optional string model = 2;
+  optional string pre_cursor_text = 3;
+  optional string post_cursor_text = 4;
+  optional string cascade_id = 5;
+  optional bool continuous = 6;
+  repeated .exa.language_server_pb.AudioTranscriptionContext context = 7;
+  repeated string language_codes = 8;
+  optional bool language_codes_explicit = 9;
+  optional int32 silence_duration_ms = 11;
+}
+```
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `BroadcastConversationDeletionExecution` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/BroadcastConversationDeletionExecution` |
-| 2 | `CheckTerminalShellSupport` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/CheckTerminalShellSupport` |
-| 3 | `CreateProject` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/CreateProject` |
-| 4 | `EditNotebook` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/EditNotebook` |
-| 5 | `EndAudioRecordingattempted` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/EndAudioRecordingattempted` |
-| 6 | `ExecuteCommand` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/ExecuteCommand` |
-| 7 | `ExecuteNotebookReceived` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/ExecuteNotebookReceived` |
-| 8 | `FindAllReferences` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/FindAllReferences` |
-| 9 | `FocusIDEWindowno` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/FocusIDEWindowno` |
-| 10 | `GetBrowserOnboardingPortTask` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/GetBrowserOnboardingPortTask` |
-| 11 | `GetChromeDevtoolsMcpUrl` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/GetChromeDevtoolsMcpUrl` |
-| 12 | `GetCurrentAudioRecording` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/GetCurrentAudioRecording` |
-| 13 | `GetDefinition` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/GetDefinition` |
-| 14 | `GetLintErrors` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/GetLintErrors` |
-| 15 | `GetSecretValue` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/GetSecretValue` |
-| 16 | `HandleAsyncPostMessage` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/HandleAsyncPostMessage` |
-| 17 | `HandleProposeCodeExtensionVerification` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/HandleProposeCodeExtensionVerification` |
-| 18 | `Heartbeatcannot` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/Heartbeatcannot` |
-| 19 | `InsertCodeAtCursorArtifacts` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/InsertCodeAtCursorArtifacts` |
-| 20 | `IsAgentManagerEnabledBattle` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/IsAgentManagerEnabledBattle` |
-| 21 | `LanguageServerStarted` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/LanguageServerStarted` |
-| 22 | `LaunchBrowsercannot` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/LaunchBrowsercannot` |
-| 23 | `LogEventno` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/LogEventno` |
-| 24 | `OpenAntigravityRulesFile` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/OpenAntigravityRulesFile` |
-| 25 | `OpenConfigurePluginsPage` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/OpenConfigurePluginsPage` |
-| 26 | `OpenConversationWorkspaceQuickPick` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/OpenConversationWorkspaceQuickPick` |
-| 27 | `OpenDiffZones` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/OpenDiffZones` |
-| 28 | `OpenExternalUrl` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/OpenExternalUrl` |
-| 29 | `OpenFilePointer` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/OpenFilePointer` |
-| 30 | `OpenPluginConfigModal` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/OpenPluginConfigModal` |
-| 31 | `OpenPluginPage` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/OpenPluginPage` |
-| 32 | `OpenSetting` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/OpenSetting` |
-| 33 | `OpenTerminal` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/OpenTerminal` |
-| 34 | `OpenVirtualFile` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/OpenVirtualFile` |
-| 35 | `PlaySound` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/PlaySound` |
-| 36 | `PushUnifiedStateSyncUpdate` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/PushUnifiedStateSyncUpdate` |
-| 37 | `ReadNotebookcannot` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/ReadNotebookcannot` |
-| 38 | `ReadTerminal` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/ReadTerminal` |
-| 39 | `RecordErrorno` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/RecordErrorno` |
-| 40 | `RestartUserStatusUpdater` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/RestartUserStatusUpdater` |
-| 41 | `RunExtensionCode` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/RunExtensionCode` |
-| 42 | `SaveDocument` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/SaveDocument` |
-| 43 | `SendTerminalInput` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/SendTerminalInput` |
-| 44 | `ShowConversationPicker` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/ShowConversationPicker` |
-| 45 | `ShowTerminal` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/ShowTerminal` |
-| 46 | `SmartFocusConversationforking` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/SmartFocusConversationforking` |
-| 47 | `StartAudioRecordingcannot` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/StartAudioRecordingcannot` |
-| 48 | `StoreSecretValuefailed` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/StoreSecretValuefailed` |
-| 49 | `SubscribeToUnifiedStateSyncTopicIndex` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/SubscribeToUnifiedStateSyncTopicIndex` |
-| 50 | `TerminalResearchResult` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/TerminalResearchResult` |
-| 51 | `TerminateCommand` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/TerminateCommand` |
-| 52 | `UpdateCascadeTrajectorySummaries` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/UpdateCascadeTrajectorySummaries` |
-| 53 | `UpdateDetailedViewWithCascadeInput` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/UpdateDetailedViewWithCascadeInput` |
-| 54 | `WriteCascadeEdit` | `https://127.0.0.1:57071/exa.extension_server_pb.ExtensionServerService/WriteCascadeEdit` |
+#### `exa.language_server_pb.StreamAudioTranscriptionResponse`
+```protobuf
+message exa.language_server_pb.StreamAudioTranscriptionResponse {
+  optional .exa.language_server_pb.AudioStreamReady ready = 1; // oneof message
+  optional .exa.language_server_pb.TranscriptionUpdate transcription = 2; // oneof message
+  optional .exa.language_server_pb.AudioStreamComplete complete = 3; // oneof message
+  optional .exa.language_server_pb.AudioStreamGoAway go_away = 4; // oneof message
+}
+```
 
-## `exa.host_bridge_pb.HostBridgeService` (3 methods)
+#### `exa.language_server_pb.SendAudioChunkRequest`
+```protobuf
+message exa.language_server_pb.SendAudioChunkRequest {
+  optional string session_id = 1;
+  optional bytes data = 2;
+  optional uint32 sequence_number = 3;
+}
+```
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `ApplyUpdatethird_party` | `https://127.0.0.1:57071/exa.host_bridge_pb.HostBridgeService/ApplyUpdatethird_party` |
-| 2 | `GetOAuthTokenTERMINAL_COMMAND_AUTO_EXECUTION_POLICY_NOT_ENFORCED` | `https://127.0.0.1:57071/exa.host_bridge_pb.HostBridgeService/GetOAuthTokenTERMINAL_COMMAND_AUTO_EXECUTION_POLICY_NOT_ENFORCED` |
-| 3 | `GetUpdateStatusTERMINAL_COMMAND_AUTO_EXECUTION_POLICY_REQUIRE_REVIEW` | `https://127.0.0.1:57071/exa.host_bridge_pb.HostBridgeService/GetUpdateStatusTERMINAL_COMMAND_AUTO_EXECUTION_POLICY_REQUIRE_REVIEW` |
+#### `exa.language_server_pb.EndAudioSessionRequest`
+```protobuf
+message exa.language_server_pb.EndAudioSessionRequest {
+  optional string session_id = 1;
+  optional uint32 last_sequence_number = 2; // oneof _last_sequence_number
+}
+```
 
-## `exa.index_pb.IndexManagementService` (19 methods)
+#### `exa.language_server_pb.StartNarrationRequest`
+```protobuf
+message exa.language_server_pb.StartNarrationRequest {
+  optional string user_text = 1;
+}
+```
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `AddIndex` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/AddIndex` |
-| 2 | `AddRepository` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/AddRepository` |
-| 3 | `CancelIndexing` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/CancelIndexing` |
-| 4 | `DeleteIndexRepository` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/DeleteIndexRepository` |
-| 5 | `DeleteRepository` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/DeleteRepository` |
-| 6 | `DisableIndexing` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/DisableIndexing` |
-| 7 | `EditRepository` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/EditRepository` |
-| 8 | `EnableIndexing` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/EnableIndexing` |
-| 9 | `GetConnectionsDebugInfostorage` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/GetConnectionsDebugInfostorage` |
-| 10 | `GetDatabaseStatsinvalid` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/GetDatabaseStatsinvalid` |
-| 11 | `GetIndexConfigEXPERIMENTAL` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/GetIndexConfigEXPERIMENTAL` |
-| 12 | `GetIndexes` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/GetIndexes` |
-| 13 | `GetIndexremote` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/GetIndexremote` |
-| 14 | `GetNumberConnectionsgrpc` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/GetNumberConnectionsgrpc` |
-| 15 | `GetRemoteIndexStatsduration` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/GetRemoteIndexStatsduration` |
-| 16 | `GetRepositorieswildcards` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/GetRepositorieswildcards` |
-| 17 | `PruneDatabaseCHAT_CLIENT_REQUEST_STREAM_CLIENT_TYPE_UNSPECIFIEDinvalid` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/PruneDatabaseCHAT_CLIENT_REQUEST_STREAM_CLIENT_TYPE_UNSPECIFIEDinvalid` |
-| 18 | `RetryIndexing` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/RetryIndexing` |
-| 19 | `SetIndexConfig` | `https://127.0.0.1:57071/exa.index_pb.IndexManagementService/SetIndexConfig` |
+#### `exa.language_server_pb.StreamNarrationResponse`
+```protobuf
+message exa.language_server_pb.StreamNarrationResponse {
+  optional .exa.language_server_pb.NarrationReady ready = 1; // oneof message
+  optional .exa.language_server_pb.NarrationAudioChunk audio = 2; // oneof message
+  optional .exa.language_server_pb.NarrationComplete complete = 3; // oneof message
+}
+```
 
-## `exa.index_pb.IndexService` (4 methods)
+#### `exa.language_server_pb.NarrationAudioChunk`
+```protobuf
+message exa.language_server_pb.NarrationAudioChunk {
+  optional bytes data = 1;
+  optional string mime_type = 2;
+}
+```
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `GetEmbeddingsForCodeContextItemsstream` | `https://127.0.0.1:57071/exa.index_pb.IndexService/GetEmbeddingsForCodeContextItemsstream` |
-| 2 | `GetIndexedRepositoriesexa` | `https://127.0.0.1:57071/exa.index_pb.IndexService/GetIndexedRepositoriesexa` |
-| 3 | `GetMatchingFilePathsRtlDosPathNameToRelativeNtPathName_U_WithStatusthird_party` | `https://127.0.0.1:57071/exa.index_pb.IndexService/GetMatchingFilePathsRtlDosPathNameToRelativeNtPathName_U_WithStatusthird_party` |
-| 4 | `GetNearestCCIsFromEmbeddinggrpc` | `https://127.0.0.1:57071/exa.index_pb.IndexService/GetNearestCCIsFromEmbeddinggrpc` |
+#### `exa.language_server_pb.SendNarrationTurnRequest`
+```protobuf
+message exa.language_server_pb.SendNarrationTurnRequest {
+  optional string session_id = 1;
+  optional string text = 2;
+  optional string role = 3;
+  optional bool turn_complete = 4;
+}
+```
 
-## `exa.language_server_pb.LanguageServerService` (320 methods)
+#### `exa.language_server_pb.EndNarrationRequest`
+```protobuf
+message exa.language_server_pb.EndNarrationRequest {
+  optional string session_id = 1;
+}
+```
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `AcceptTermsOfService` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/AcceptTermsOfService` |
-| 2 | `AcknowledgeCascadeCodeEdit` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/AcknowledgeCascadeCodeEdit` |
-| 3 | `AcknowledgeCodeActionStep` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/AcknowledgeCodeActionStep` |
-| 4 | `AddEnvironmentToProjectPlugin` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/AddEnvironmentToProjectPlugin` |
-| 5 | `AddToBrowserWhitelist` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/AddToBrowserWhitelist` |
-| 6 | `AddTrackedWorkspace` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/AddTrackedWorkspace` |
-| 7 | `ApplyUpdate` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ApplyUpdate` |
-| 8 | `AuthLogout` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/AuthLogout` |
-| 9 | `BrowserValidateCascadeOrCancelOverlayGenerate` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/BrowserValidateCascadeOrCancelOverlayGenerate` |
-| 10 | `CancelCascadeInvocation` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CancelCascadeInvocation` |
-| 11 | `CancelCascadeSteps` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CancelCascadeSteps` |
-| 12 | `CaptureConsoleLogs` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CaptureConsoleLogs` |
-| 13 | `CaptureScreenshot` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CaptureScreenshot` |
-| 14 | `CheckDevToolsActivePort` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CheckDevToolsActivePort` |
-| 15 | `CheckoutCommit` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CheckoutCommit` |
-| 16 | `CheckoutWorktree` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CheckoutWorktree` |
-| 17 | `CloseTerminal` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CloseTerminal` |
-| 18 | `CogCommit` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CogCommit` |
-| 19 | `CogSquash` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CogSquash` |
-| 20 | `CogSync` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CogSync` |
-| 21 | `CogUpload` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CogUpload` |
-| 22 | `CompleteMcpOAuth` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CompleteMcpOAuth` |
-| 23 | `ConvertTrajectoryToMarkdown` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ConvertTrajectoryToMarkdown` |
-| 24 | `CopyBuiltinWorkflowToWorkspaceMigration` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CopyBuiltinWorkflowToWorkspaceMigration` |
-| 25 | `CreateCitcWorkspace` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CreateCitcWorkspace` |
-| 26 | `CreateCustomizationFile` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CreateCustomizationFile` |
-| 27 | `CreateDebugBundle` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CreateDebugBundle` |
-| 28 | `CreateDirectory` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CreateDirectory` |
-| 29 | `CreateMagicProject` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CreateMagicProject` |
-| 30 | `CreateProject` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CreateProject` |
-| 31 | `CreateScratchProjectFolder` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CreateScratchProjectFolder` |
-| 32 | `CreateTerminal` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CreateTerminal` |
-| 33 | `CreateTrajectoryShare` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CreateTrajectoryShare` |
-| 34 | `CreateWorktree` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/CreateWorktree` |
-| 35 | `DeleteAgentMessage` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DeleteAgentMessage` |
-| 36 | `DeleteCascadeMemory` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DeleteCascadeMemory` |
-| 37 | `DeleteCascadeTrajectory` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DeleteCascadeTrajectory` |
-| 38 | `DeleteFileOrDirectory` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DeleteFileOrDirectory` |
-| 39 | `DeleteMediaArtifact` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DeleteMediaArtifact` |
-| 40 | `DeletePlugin` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DeletePlugin` |
-| 41 | `DeleteProject` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DeleteProject` |
-| 42 | `DeleteQueuedUserInputStep` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DeleteQueuedUserInputStep` |
-| 43 | `DeleteSkill` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DeleteSkill` |
-| 44 | `DeleteWorktree` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DeleteWorktree` |
-| 45 | `DetectBattleModeAutoTrigger` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DetectBattleModeAutoTrigger` |
-| 46 | `DiscardFileChanges` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DiscardFileChanges` |
-| 47 | `DisconnectMcpOAuth` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DisconnectMcpOAuth` |
-| 48 | `DownloadBuildWithGooglePlugin` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DownloadBuildWithGooglePlugin` |
-| 49 | `DumpFlightRecorder` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DumpFlightRecorder` |
-| 50 | `DumpPprof` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/DumpPprof` |
-| 51 | `EliminateBattleModeArm` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/EliminateBattleModeArm` |
-| 52 | `EndAudioSession` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/EndAudioSession` |
-| 53 | `EndBattleMode` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/EndBattleMode` |
-| 54 | `EndNarration` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/EndNarration` |
-| 55 | `Exit` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/Exit` |
-| 56 | `FetchAdminControls` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/FetchAdminControls` |
-| 57 | `FetchUserInfo` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/FetchUserInfo` |
-| 58 | `FigAmend` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/FigAmend` |
-| 59 | `FigCommit` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/FigCommit` |
-| 60 | `FigSync` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/FigSync` |
-| 61 | `FigUpload` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/FigUpload` |
-| 62 | `FocusUserPage` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/FocusUserPage` |
-| 63 | `ForceBackgroundResearchRefresh` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ForceBackgroundResearchRefresh` |
-| 64 | `ForceStopCascadeTree` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ForceStopCascadeTree` |
-| 65 | `ForkConversation` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ForkConversation` |
-| 66 | `GenerateCommitMessage` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GenerateCommitMessage` |
-| 67 | `GenerateEnvironmentName` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GenerateEnvironmentName` |
-| 68 | `GenerateSkillInstallationCL` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GenerateSkillInstallationCL` |
-| 69 | `GetAgentScripts` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAgentScripts` |
-| 70 | `GetAgentTeamMetadata` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAgentTeamMetadata` |
-| 71 | `GetAllBrowserWhitelistedUrls` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAllBrowserWhitelistedUrls` |
-| 72 | `GetAllCascadeTrajectories` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories` |
-| 73 | `GetAllCustomAgentConfigs` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAllCustomAgentConfigs` |
-| 74 | `GetAllPlugins` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAllPlugins` |
-| 75 | `GetAllRules` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAllRules` |
-| 76 | `GetAllSkills` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAllSkills` |
-| 77 | `GetAllWorkflows` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAllWorkflows` |
-| 78 | `GetArtifactSnapshots` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetArtifactSnapshots` |
-| 79 | `GetAuthStatus` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAuthStatus` |
-| 80 | `GetAvailableCascadePlugins` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAvailableCascadePlugins` |
-| 81 | `GetAvailableModels` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetAvailableModels` |
-| 82 | `GetBattleWorktreeDiff` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetBattleWorktreeDiff` |
-| 83 | `GetBrowserOpenConversation` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetBrowserOpenConversation` |
-| 84 | `GetBrowserWhitelistFilePath` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetBrowserWhitelistFilePath` |
-| 85 | `GetBuildWithGooglePlugins` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetBuildWithGooglePlugins` |
-| 86 | `GetCapabilities` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCapabilities` |
-| 87 | `GetCascadeMemories` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCascadeMemories` |
-| 88 | `GetCascadeModelConfigData` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData` |
-| 89 | `GetCascadeModelConfigs` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigs` |
-| 90 | `GetCascadeNuxes` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCascadeNuxes` |
-| 91 | `GetCascadePluginById` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCascadePluginById` |
-| 92 | `GetCascadeTrajectory` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory` |
-| 93 | `GetCascadeTrajectoryExecutorMetadatas` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryExecutorMetadatas` |
-| 94 | `GetCascadeTrajectoryGeneratorMetadata` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata` |
-| 95 | `GetCascadeTrajectorySteps` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCascadeTrajectorySteps` |
-| 96 | `GetChangelistStatus` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetChangelistStatus` |
-| 97 | `GetChangelog` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetChangelog` |
-| 98 | `GetCodeActionDiff` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCodeActionDiff` |
-| 99 | `GetCodeFrequencyForRepo` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCodeFrequencyForRepo` |
-| 100 | `GetCodeValidationStates` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCodeValidationStates` |
-| 101 | `GetCommandModelConfigs` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCommandModelConfigs` |
-| 102 | `GetCommitDetails` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCommitDetails` |
-| 103 | `GetConversationMetadata` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetConversationMetadata` |
-| 104 | `GetCustomizationStates` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetCustomizationStates` |
-| 105 | `GetDebugDiagnostics` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetDebugDiagnostics` |
-| 106 | `GetDefaultProjectDir` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetDefaultProjectDir` |
-| 107 | `GetGrantedScopes` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetGrantedScopes` |
-| 108 | `GetHover` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetHover` |
-| 109 | `GetInputCompletion` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetInputCompletion` |
-| 110 | `GetJJWorktrees` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetJJWorktrees` |
-| 111 | `GetKnowledgeItems` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetKnowledgeItems` |
-| 112 | `GetLoadCodeAssist` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetLoadCodeAssist` |
-| 113 | `GetLocalUserInfo` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetLocalUserInfo` |
-| 114 | `GetMarketplaceBundles` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetMarketplaceBundles` |
-| 115 | `GetMarketplaceCustomization` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetMarketplaceCustomization` |
-| 116 | `GetMatchingContextScopeItems` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetMatchingContextScopeItems` |
-| 117 | `GetMcpPrompt` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetMcpPrompt` |
-| 118 | `GetMcpServerStates` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetMcpServerStates` |
-| 119 | `GetMcpServerTemplates` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetMcpServerTemplates` |
-| 120 | `GetMendelFlags` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetMendelFlags` |
-| 121 | `GetModelResponse` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetModelResponse` |
-| 122 | `GetModelStatuses` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetModelStatuses` |
-| 123 | `GetPatchAndCodeChange` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetPatchAndCodeChange` |
-| 124 | `GetPlugin` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetPlugin` |
-| 125 | `GetProfileData` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetProfileData` |
-| 126 | `GetRemoteControlInfo` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetRemoteControlInfo` |
-| 127 | `GetRepoInfos` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetRepoInfos` |
-| 128 | `GetRevertPreview` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetRevertPreview` |
-| 129 | `GetRevisionArtifact` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetRevisionArtifact` |
-| 130 | `GetServerConfiguration` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetServerConfiguration` |
-| 131 | `GetSidecarEvents` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetSidecarEvents` |
-| 132 | `GetSidecarLogs` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetSidecarLogs` |
-| 133 | `GetSidecars` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetSidecars` |
-| 134 | `GetSkillMarketplaceLink` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetSkillMarketplaceLink` |
-| 135 | `GetSlashCommands` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetSlashCommands` |
-| 136 | `GetStandaloneDir` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetStandaloneDir` |
-| 137 | `GetStaticExperimentStatuscompositeCustomization` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetStaticExperimentStatuscompositeCustomization` |
-| 138 | `GetStatus` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetStatus` |
-| 139 | `GetTeamOrganizationalControls` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetTeamOrganizationalControls` |
-| 140 | `GetTermsOfService` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetTermsOfService` |
-| 141 | `GetTokenBase` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetTokenBase` |
-| 142 | `GetTrajectoryFileDiffs` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetTrajectoryFileDiffs` |
-| 143 | `GetTranscription` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetTranscription` |
-| 144 | `GetTurnDiff` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetTurnDiff` |
-| 145 | `GetUnleashData` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetUnleashData` |
-| 146 | `GetUpdateStatus` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetUpdateStatus` |
-| 147 | `GetUserAnalyticsSummary` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetUserAnalyticsSummary` |
-| 148 | `GetUserMemories` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetUserMemories` |
-| 149 | `GetUserSettings` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetUserSettings` |
-| 150 | `GetUserStatus` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetUserStatus` |
-| 151 | `GetUserTrajectory` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetUserTrajectory` |
-| 152 | `GetUserTrajectoryDebug` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetUserTrajectoryDebug` |
-| 153 | `GetUserTrajectoryDescriptions` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetUserTrajectoryDescriptions` |
-| 154 | `GetVersionControlFileContent` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetVersionControlFileContent` |
-| 155 | `GetVersionControlState` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetVersionControlState` |
-| 156 | `GetWebDocsOptions` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetWebDocsOptions` |
-| 157 | `GetWorkingDirectories` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetWorkingDirectories` |
-| 158 | `GetWorkspaceChangelists` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetWorkspaceChangelists` |
-| 159 | `GetWorkspaceEditState` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetWorkspaceEditState` |
-| 160 | `GetWorkspaceInfos` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetWorkspaceInfos` |
-| 161 | `GetWorktreeDiff` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GetWorktreeDiff` |
-| 162 | `GitCommit` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GitCommit` |
-| 163 | `GitDiscard` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GitDiscard` |
-| 164 | `GitPush` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GitPush` |
-| 165 | `GitStage` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GitStage` |
-| 166 | `GitUnstage` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/GitUnstage` |
-| 167 | `HandleCascadeUserInteraction` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/HandleCascadeUserInteraction` |
-| 168 | `HandleScreenRecordinggenai` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/HandleScreenRecordinggenai` |
-| 169 | `HandleStreamingCommand` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/HandleStreamingCommand` |
-| 170 | `HasAuthToken` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/HasAuthToken` |
-| 171 | `Heartbeat` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/Heartbeat` |
-| 172 | `ImportFromCursor` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ImportFromCursor` |
-| 173 | `ImportProjectFromUrl` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ImportProjectFromUrl` |
-| 174 | `InitializeCascadePanelState` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/InitializeCascadePanelState` |
-| 175 | `InstallCascadePlugin` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/InstallCascadePlugin` |
-| 176 | `InstallCustomization` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/InstallCustomization` |
-| 177 | `JetboxDeleteSummary` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JetboxDeleteSummary` |
-| 178 | `JetboxReadAppState` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JetboxReadAppState` |
-| 179 | `JetboxReadUserConfig` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JetboxReadUserConfig` |
-| 180 | `JetboxSubscribeToGcertState` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JetboxSubscribeToGcertState` |
-| 181 | `JetboxSubscribeToOAuthStatehandleProgress` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JetboxSubscribeToOAuthStatehandleProgress` |
-| 182 | `JetboxSubscribeToState` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JetboxSubscribeToState` |
-| 183 | `JetboxSubscribeToSummaries` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JetboxSubscribeToSummaries` |
-| 184 | `JetboxWriteState` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JetboxWriteState` |
-| 185 | `JetboxWriteSummary` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JetboxWriteSummary` |
-| 186 | `JjAbandon` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JjAbandon` |
-| 187 | `JjCommit` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JjCommit` |
-| 188 | `JjSquash` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JjSquash` |
-| 189 | `JjSync` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JjSync` |
-| 190 | `JjUpload` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/JjUpload` |
-| 191 | `ListCustomizationPathsByFile` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ListCustomizationPathsByFile` |
-| 192 | `ListGobRepos` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ListGobRepos` |
-| 193 | `ListLicenses` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ListLicenses` |
-| 194 | `ListMcpPrompts` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ListMcpPrompts` |
-| 195 | `ListMcpResources` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ListMcpResources` |
-| 196 | `ListPages` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ListPages` |
-| 197 | `ListProfiles` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ListProfiles` |
-| 198 | `ListSidecarLogFiles` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ListSidecarLogFiles` |
-| 199 | `ListTerminals` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ListTerminals` |
-| 200 | `LoadReplayConversation` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/LoadReplayConversation` |
-| 201 | `LoadSharedTrajectory` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/LoadSharedTrajectory` |
-| 202 | `LoadTrajectory` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/LoadTrajectory` |
-| 203 | `Login` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/Login` |
-| 204 | `LoginWithBrowser` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/LoginWithBrowser` |
-| 205 | `ManageSidecar` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ManageSidecar` |
-| 206 | `MigrateApiKey` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/MigrateApiKey` |
-| 207 | `OpenUrl` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/OpenUrl` |
-| 208 | `ProjectUpdatesStream` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ProjectUpdatesStream` |
-| 209 | `ProvideCompletionFeedback` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ProvideCompletionFeedback` |
-| 210 | `ReadDir` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ReadDir` |
-| 211 | `ReadFile` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ReadFile` |
-| 212 | `ReadProject` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ReadProject` |
-| 213 | `ReadProjects` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ReadProjects` |
-| 214 | `ReconnectExtensionServer` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ReconnectExtensionServer` |
-| 215 | `RecordAnalyticsEvent` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordAnalyticsEvent` |
-| 216 | `RecordChatFeedback` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordChatFeedback` |
-| 217 | `RecordChatPanelSession` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordChatPanelSession` |
-| 218 | `RecordCommitMessageSave` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordCommitMessageSave` |
-| 219 | `RecordError` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordError` |
-| 220 | `RecordEvent` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordEvent` |
-| 221 | `RecordInteractiveCascadeFeedbacksecurity` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordInteractiveCascadeFeedbacksecurity` |
-| 222 | `RecordLints` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordLints` |
-| 223 | `RecordObservabilityData` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordObservabilityData` |
-| 224 | `RecordSearchDocOpen` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordSearchDocOpen` |
-| 225 | `RecordSearchResultsView` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordSearchResultsView` |
-| 226 | `RecordSidecarEvent` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordSidecarEvent` |
-| 227 | `RecordUserGrep` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordUserGrep` |
-| 228 | `RecordUserStepSnapshot` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RecordUserStepSnapshot` |
-| 229 | `RefreshContextForIdeAction` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RefreshContextForIdeAction` |
-| 230 | `RefreshMcpServers` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RefreshMcpServers` |
-| 231 | `RegisterGdmUser` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RegisterGdmUser` |
-| 232 | `RegisterInteraction` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RegisterInteraction` |
-| 233 | `RemoveTrackedWorkspace` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RemoveTrackedWorkspace` |
-| 234 | `ReplayGroundTruthTrajectory` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ReplayGroundTruthTrajectory` |
-| 235 | `RepoAmend` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RepoAmend` |
-| 236 | `RepoCommit` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RepoCommit` |
-| 237 | `RepoSync` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RepoSync` |
-| 238 | `RepoUpload` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RepoUpload` |
-| 239 | `RequestAgentStatePageUpdate` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RequestAgentStatePageUpdate` |
-| 240 | `ResetOnboarding` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ResetOnboarding` |
-| 241 | `ResolveFolder` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ResolveFolder` |
-| 242 | `ResolveOutstandingSteps` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ResolveOutstandingSteps` |
-| 243 | `ResolveSidecarConfig` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ResolveSidecarConfig` |
-| 244 | `ResolveWorkspaceUrlPreview` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ResolveWorkspaceUrlPreview` |
-| 245 | `Restart` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/Restart` |
-| 246 | `RetrieveUserQuotaSummaryFailed` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummaryFailed` |
-| 247 | `RevertToCascadeStep` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RevertToCascadeStep` |
-| 248 | `RunCommand` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/RunCommand` |
-| 249 | `SaveAgentScriptCommandSpec` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SaveAgentScriptCommandSpec` |
-| 250 | `SaveMediaAsArtifact` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SaveMediaAsArtifact` |
-| 251 | `SaveScreenRecording` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SaveScreenRecording` |
-| 252 | `ScanSkillsConfigFile` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ScanSkillsConfigFile` |
-| 253 | `SearchCode` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SearchCode` |
-| 254 | `SearchConversations` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SearchConversations` |
-| 255 | `SearchDriveFiles` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SearchDriveFiles` |
-| 256 | `SearchFiles` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SearchFiles` |
-| 257 | `SearchMarketplace` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SearchMarketplace` |
-| 258 | `SearchMarketplaceCustomizationsThe` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SearchMarketplaceCustomizationsThe` |
-| 259 | `SelectLicense` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SelectLicense` |
-| 260 | `SelfAssignLicense` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SelfAssignLicense` |
-| 261 | `SendActionToChatPanel` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SendActionToChatPanel` |
-| 262 | `SendAgentMessage` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SendAgentMessage` |
-| 263 | `SendAllQueuedMessages` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SendAllQueuedMessages` |
-| 264 | `SendAudioChunk` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SendAudioChunk` |
-| 265 | `SendInputCompletionFeedback` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SendInputCompletionFeedback` |
-| 266 | `SendNarrationTurn` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SendNarrationTurn` |
-| 267 | `SendStepsToBackground` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SendStepsToBackground` |
-| 268 | `SendTerminalInput` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SendTerminalInput` |
-| 269 | `SendUserCascadeMessage` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage` |
-| 270 | `SetBaseExperiments` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SetBaseExperiments` |
-| 271 | `SetBrowserOpenConversation` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SetBrowserOpenConversation` |
-| 272 | `SetCloudCodeURL` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SetCloudCodeURL` |
-| 273 | `SetOrVerifyStaticConfig` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SetOrVerifyStaticConfig` |
-| 274 | `SetUserInfo` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SetUserInfo` |
-| 275 | `SetUserSettings` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SetUserSettings` |
-| 276 | `SetWorkingDirectories` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SetWorkingDirectories` |
-| 277 | `SetupJetskiChat` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SetupJetskiChat` |
-| 278 | `SetupUniversitySandbox` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SetupUniversitySandbox` |
-| 279 | `ShouldEnableUnleash` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ShouldEnableUnleash` |
-| 280 | `SignalExecutableIdle` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SignalExecutableIdle` |
-| 281 | `SimulateSegFault` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SimulateSegFault` |
-| 282 | `SkipBrowserSubagent` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SkipBrowserSubagent` |
-| 283 | `SkipOnboarding` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SkipOnboarding` |
-| 284 | `SmartFocusConversation` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SmartFocusConversation` |
-| 285 | `SmartOpenBrowser` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SmartOpenBrowser` |
-| 286 | `StartBattleMode` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StartBattleMode` |
-| 287 | `StartCascade` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StartCascade` |
-| 288 | `StartNarration` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StartNarration` |
-| 289 | `StartScreenRecording` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StartScreenRecording` |
-| 290 | `StatUri` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StatUri` |
-| 291 | `StreamAgentStateUpdates` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StreamAgentStateUpdates` |
-| 292 | `StreamAudioTranscription` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StreamAudioTranscription` |
-| 293 | `StreamCascadePanelReactiveUpdatesstripped` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StreamCascadePanelReactiveUpdatesstripped` |
-| 294 | `StreamCascadeReactiveUpdates` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StreamCascadeReactiveUpdates` |
-| 295 | `StreamCascadeSummariesReactiveUpdates` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StreamCascadeSummariesReactiveUpdates` |
-| 296 | `StreamSearchCode` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StreamSearchCode` |
-| 297 | `StreamTerminalOutput` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StreamTerminalOutput` |
-| 298 | `StreamTerminalShellCommand` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StreamTerminalShellCommand` |
-| 299 | `StreamUserTrajectoryReactiveUpdatesConnection` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/StreamUserTrajectoryReactiveUpdatesConnection` |
-| 300 | `SubscribeToMcpServerStates` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SubscribeToMcpServerStates` |
-| 301 | `SubscribeToPlugins` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SubscribeToPlugins` |
-| 302 | `SubscribeToSidecars` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/SubscribeToSidecars` |
-| 303 | `ToggleMcpServer` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ToggleMcpServer` |
-| 304 | `UpdateCascadeMemory` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/UpdateCascadeMemory` |
-| 305 | `UpdateConversationAnnotations` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations` |
-| 306 | `UpdateCustomization` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/UpdateCustomization` |
-| 307 | `UpdateCustomizationPathsFile` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/UpdateCustomizationPathsFile` |
-| 308 | `UpdateDevExperiments` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/UpdateDevExperiments` |
-| 309 | `UpdateEnterpriseExperimentsFromUrlconfig` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/UpdateEnterpriseExperimentsFromUrlconfig` |
-| 310 | `UpdatePRForWorktree` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/UpdatePRForWorktree` |
-| 311 | `UpdateProject` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/UpdateProject` |
-| 312 | `UploadToDrive` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/UploadToDrive` |
-| 313 | `ValidateProject` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ValidateProject` |
-| 314 | `ValidateTerminalSetupScript` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/ValidateTerminalSetupScript` |
-| 315 | `WaitForConversationFullyIdle` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/WaitForConversationFullyIdle` |
-| 316 | `WatchDirectory` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/WatchDirectory` |
-| 317 | `WatchVersionControlState` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/WatchVersionControlState` |
-| 318 | `WellSupportedLanguages` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/WellSupportedLanguages` |
-| 319 | `WriteFile` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/WriteFile` |
-| 320 | `failed` | `https://127.0.0.1:57071/exa.language_server_pb.LanguageServerService/failed` |
+#### `exa.language_server_pb.GetVoiceCallDebugRequest`
+```protobuf
+message exa.language_server_pb.GetVoiceCallDebugRequest {
+  optional string cascade_id = 1;
+}
+```
 
-## `exa.opensearch_clients_pb.CodeIndexService` (4 methods)
+#### `exa.language_server_pb.GetVoiceCallDebugResponse`
+```protobuf
+message exa.language_server_pb.GetVoiceCallDebugResponse {
+  repeated .exa.language_server_pb.VoiceContextSnapshot sessions = 1;
+}
+```
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `GraphSearchcore` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.CodeIndexService/GraphSearchcore` |
-| 2 | `HybridSearchacBalancerWrapper` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.CodeIndexService/HybridSearchacBalancerWrapper` |
-| 3 | `OpenSearchAddRepositoryServer` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.CodeIndexService/OpenSearchAddRepositoryServer` |
-| 4 | `OpenSearchGetIndexcannot` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.CodeIndexService/OpenSearchGetIndexcannot` |
+#### `exa.language_server_pb.VoiceContextSnapshot`
+```protobuf
+message exa.language_server_pb.VoiceContextSnapshot {
+  optional string session_id = 1;
+  optional string interaction_id = 2;
+  optional string recipe_id = 3;
+  optional string variant_id = 4;
+  optional string voice_name = 5;
+  optional string actor_name = 6;
+  optional int32 sample_rate = 7;
+  optional .google.protobuf.Timestamp started_at = 8;
+  optional .google.protobuf.Timestamp updated_at = 9;
+  optional string system_instruction = 10;
+  repeated .exa.language_server_pb.VoiceToolDeclaration tool_declarations = 11;
+  repeated .exa.language_server_pb.VoicePromptTemplate prompt_templates = 12;
+  repeated .exa.language_server_pb.VoiceContextEntry entries = 13;
+  repeated .exa.language_server_pb.VoiceDebugEvent events = 14;
+  optional .exa.language_server_pb.VoicePlaybackStats playback_stats = 15;
+  optional string cascade_id = 17;
+  optional int32 dropped_entries = 18;
+}
+```
 
-## `exa.opensearch_clients_pb.KnowledgeBaseService` (20 methods)
+#### `exa.remote_agent_proxy_pb.VoiceClientMessage`
+```protobuf
+message exa.remote_agent_proxy_pb.VoiceClientMessage {
+  optional .exa.remote_agent_proxy_pb.VoiceClientMessage.Setup setup = 1; // oneof kind
+  optional bytes mic_audio = 2; // oneof kind
+  optional .exa.remote_agent_proxy_pb.VoiceClientMessage.SettingsUpdate settings_update = 3; // oneof kind
+  optional .exa.remote_agent_proxy_pb.LanguageServerReply language_server_reply = 4; // oneof kind
+  optional .exa.remote_agent_proxy_pb.VoiceClientMessage.UserTranscript user_transcript = 5; // oneof kind
+  optional .exa.remote_agent_proxy_pb.AskQuestionProgress ask_question_progress = 6; // oneof kind
+  optional int64 mic_seq = 7;
+}
+```
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `AddGithubUsers` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/AddGithubUsers` |
-| 2 | `AddUsers` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/AddUsers` |
-| 3 | `CancelKnowledgeBaseJobstransport` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/CancelKnowledgeBaseJobstransport` |
-| 4 | `ConnectKnowledgeBaseAccountEXPERIMENTAL` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/ConnectKnowledgeBaseAccountEXPERIMENTAL` |
-| 5 | `DeleteKnowledgeBaseConnectiongrpc` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/DeleteKnowledgeBaseConnectiongrpc` |
-| 6 | `ForwardSlackPayload` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/ForwardSlackPayload` |
-| 7 | `GetConnectorInternalConfiggot` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/GetConnectorInternalConfiggot` |
-| 8 | `GetKnowledgeBaseConnectorStateelicit` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/GetKnowledgeBaseConnectorStateelicit` |
-| 9 | `GetKnowledgeBaseItemsFromScopeItemsmethod` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/GetKnowledgeBaseItemsFromScopeItemsmethod` |
-| 10 | `GetKnowledgeBaseJobStates` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/GetKnowledgeBaseJobStates` |
-| 11 | `GetKnowledgeBaseScopeItems` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/GetKnowledgeBaseScopeItems` |
-| 12 | `GetKnowledgeBaseWebhookUrl` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/GetKnowledgeBaseWebhookUrl` |
-| 13 | `IngestGithubDatagrpc` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/IngestGithubDatagrpc` |
-| 14 | `IngestGoogleDriveData` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/IngestGoogleDriveData` |
-| 15 | `IngestJiraData` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/IngestJiraData` |
-| 16 | `IngestJiraPayloadelicit` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/IngestJiraPayloadelicit` |
-| 17 | `IngestSlackDatagrpc` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/IngestSlackDatagrpc` |
-| 18 | `IngestSlackPayloadgrpc` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/IngestSlackPayloadgrpc` |
-| 19 | `KnowledgeBaseSearch` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/KnowledgeBaseSearch` |
-| 20 | `UpdateConnectorConfigCall` | `https://127.0.0.1:57071/exa.opensearch_clients_pb.KnowledgeBaseService/UpdateConnectorConfigCall` |
+#### `exa.remote_agent_proxy_pb.VoiceClientMessage.Setup`
+```protobuf
+message exa.remote_agent_proxy_pb.VoiceClientMessage.Setup {
+  optional string cascade_id = 1;
+  optional string voice = 2;
+  optional int32 sample_rate_hertz = 3;
+  optional .exa.codeium_common_pb.Model plan_model = 4;
+  optional double playback_speed = 5;
+  optional bool sends_user_transcript = 6;
+  optional .exa.codeium_common_pb.RuntimeEnvironment runtime_environment = 7;
+  optional string client_version = 8;
+  optional string language_server_version = 9;
+  optional .exa.project_pb.BackendType backend = 10;
+  optional string variant = 11;
+  optional bool speak_progress = 12; // oneof _speak_progress
+  repeated .exa.remote_agent_proxy_pb.VoiceClientMessage.AsrHint asr_hints = 13;
+  optional .exa.remote_agent_proxy_pb.VoiceClientMessage.Setup.Drop drop = 14;
+  optional string call_id = 15;
+  optional bool hosted_on_proxy = 16;
+  optional string agent_name = 20;
+  optional string persona_instructions = 21;
+}
+```
 
-## `exa.remoting.RemotingService` (8 methods)
+#### `exa.remote_agent_proxy_pb.VoiceServerMessage`
+```protobuf
+message exa.remote_agent_proxy_pb.VoiceServerMessage {
+  optional bytes voice_audio = 1; // oneof kind
+  optional .exa.remote_agent_proxy_pb.VoiceServerMessage.SessionStatus status = 2; // oneof kind
+  optional .exa.remote_agent_proxy_pb.LanguageServerCall language_server_call = 3; // oneof kind
+  optional .exa.remote_agent_proxy_pb.VoiceEvent event = 4; // oneof kind
+  optional .exa.jetski_cortex_pb.VoiceChat voice_chat = 5; // oneof kind
+  optional .exa.language_server_pb.VoiceContextSnapshot snapshot = 6; // oneof kind
+  optional .exa.remote_agent_proxy_pb.VoiceServerMessage.VoiceTranscript voice_transcript = 7; // oneof kind
+  optional .exa.remote_agent_proxy_pb.VoiceServerMessage.UserSpeech user_speech = 8; // oneof kind
+  optional .exa.remote_agent_proxy_pb.VoiceServerMessage.ClearAudio clear_audio = 9; // oneof kind
+  optional .exa.remote_agent_proxy_pb.VoiceServerMessage.AudioTiming audio_timing = 10; // oneof kind
+  optional .exa.remote_agent_proxy_pb.AskQuestionProgress ask_question_progress = 11; // oneof kind
+  optional int64 ack_mic_seq = 12;
+}
+```
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `CSRF` | `https://127.0.0.1:57071/exa.remoting.RemotingService/CSRF` |
-| 2 | `ConnectRemoteFailed` | `https://127.0.0.1:57071/exa.remoting.RemotingService/ConnectRemoteFailed` |
-| 3 | `DeleteRemoteFailed` | `https://127.0.0.1:57071/exa.remoting.RemotingService/DeleteRemoteFailed` |
-| 4 | `DisconnectRemotehttps` | `https://127.0.0.1:57071/exa.remoting.RemotingService/DisconnectRemotehttps` |
-| 5 | `ListConnectedRemotesSuccessfully` | `https://127.0.0.1:57071/exa.remoting.RemotingService/ListConnectedRemotesSuccessfully` |
-| 6 | `ListRemotesmldsa` | `https://127.0.0.1:57071/exa.remoting.RemotingService/ListRemotesmldsa` |
-| 7 | `RespondToPromptlogout` | `https://127.0.0.1:57071/exa.remoting.RemotingService/RespondToPromptlogout` |
-| 8 | `SaveRemoteWIF` | `https://127.0.0.1:57071/exa.remoting.RemotingService/SaveRemoteWIF` |
+#### `exa.remote_agent_proxy_pb.VoiceServerMessage.SessionStatus`
+```protobuf
+message exa.remote_agent_proxy_pb.VoiceServerMessage.SessionStatus {
+  optional .exa.remote_agent_proxy_pb.VoiceServerMessage.SessionStatus.State state = 1;
+  optional .exa.remote_agent_proxy_pb.VoiceServerMessage.SessionStatus.FailureReason failure_reason = 2;
+  optional string message = 3;
+  optional int32 attempt = 4;
+  optional int32 max_attempts = 5;
+  optional string cascade_id = 6;
+}
+```
 
-## `exa.seat_management_pb.SeatManagementService` (96 methods)
+#### `exa.remote_agent_proxy_pb.LanguageServerCall`
+```protobuf
+message exa.remote_agent_proxy_pb.LanguageServerCall {
+  optional int64 call_id = 1;
+  optional .exa.remote_agent_proxy_pb.LanguageServerCall.Start start = 2; // oneof action
+  optional .exa.remote_agent_proxy_pb.LanguageServerCall.Cancel cancel = 3; // oneof action
+}
+```
 
-| # | RPC Method Name | Endpoint URI |
-| :--- | :--- | :--- |
-| 1 | `AcceptTermsOfServiceGo` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/AcceptTermsOfServiceGo` |
-| 2 | `AddExtraFlexCreditsInternal` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/AddExtraFlexCreditsInternal` |
-| 3 | `AddTeamDomainGo` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/AddTeamDomainGo` |
-| 4 | `AddTeamDomainInternalBUG` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/AddTeamDomainInternalBUG` |
-| 5 | `AddUserRole` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/AddUserRole` |
-| 6 | `BulkEditUserApprovals` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/BulkEditUserApprovals` |
-| 7 | `BulkEditUserApprovalsInternal` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/BulkEditUserApprovalsInternal` |
-| 8 | `BulkUpdateUserRoles` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/BulkUpdateUserRoles` |
-| 9 | `ConnectGithubAccount` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/ConnectGithubAccount` |
-| 10 | `ConnectNetlifyAccount` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/ConnectNetlifyAccount` |
-| 11 | `CreateRole` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/CreateRole` |
-| 12 | `CreateTeamApiSecret` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/CreateTeamApiSecret` |
-| 13 | `DeleteApiKeynewAPIError` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/DeleteApiKeynewAPIError` |
-| 14 | `DeleteProfilePicture` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/DeleteProfilePicture` |
-| 15 | `DeleteRole` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/DeleteRole` |
-| 16 | `DeleteTeam` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/DeleteTeam` |
-| 17 | `DeleteTeamApiSecret` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/DeleteTeamApiSecret` |
-| 18 | `DeleteTeamDomainInternalGo` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/DeleteTeamDomainInternalGo` |
-| 19 | `DeleteTeamDomainupload` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/DeleteTeamDomainupload` |
-| 20 | `DeleteUser` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/DeleteUser` |
-| 21 | `DeleteUserApiProviderKey` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/DeleteUserApiProviderKey` |
-| 22 | `DisconnectGithubAccount` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/DisconnectGithubAccount` |
-| 23 | `DisconnectNetlifyAccount` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/DisconnectNetlifyAccount` |
-| 24 | `GetAllTeamApiSecrets` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetAllTeamApiSecrets` |
-| 25 | `GetApiKeySummary` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetApiKeySummary` |
-| 26 | `GetCascadeAnalytics` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetCascadeAnalytics` |
-| 27 | `GetCurrentUser` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetCurrentUser` |
-| 28 | `GetGitHubAccessToken` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetGitHubAccessToken` |
-| 29 | `GetGitHubAccountStatusBUG` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetGitHubAccountStatusBUG` |
-| 30 | `GetGroupsws` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetGroupsws` |
-| 31 | `GetMucsInfoimage` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetMucsInfoimage` |
-| 32 | `GetNetlifyAccountStatus` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetNetlifyAccountStatus` |
-| 33 | `GetOneTimeAuthToken` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetOneTimeAuthToken` |
-| 34 | `GetPlanStatus` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetPlanStatus` |
-| 35 | `GetPreapprovalForUser` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetPreapprovalForUser` |
-| 36 | `GetPreapprovalMetadata` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetPreapprovalMetadata` |
-| 37 | `GetPreapprovals` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetPreapprovals` |
-| 38 | `GetProfileData` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetProfileData` |
-| 39 | `GetProfilePicturePresignedUploadUrlWaitForExecutorDoneAndSendBookmark` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetProfilePicturePresignedUploadUrlWaitForExecutorDoneAndSendBookmark` |
-| 40 | `GetPublicProfile` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetPublicProfile` |
-| 41 | `GetRolesForUser` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetRolesForUser` |
-| 42 | `GetRolesauth` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetRolesauth` |
-| 43 | `GetSSOProvider` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetSSOProvider` |
-| 44 | `GetSetUserApiProviderKeys` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetSetUserApiProviderKeys` |
-| 45 | `GetTeamConfigRecord` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetTeamConfigRecord` |
-| 46 | `GetTeamCreditEntries` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetTeamCreditEntries` |
-| 47 | `GetTeamInfo` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetTeamInfo` |
-| 48 | `GetTeamMetadata` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetTeamMetadata` |
-| 49 | `GetTeamSettings` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetTeamSettings` |
-| 50 | `GetTeamsFeatures` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetTeamsFeatures` |
-| 51 | `GetTeamsFeaturesInternal` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetTeamsFeaturesInternal` |
-| 52 | `GetTermsOfServicemessage` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetTermsOfServicemessage` |
-| 53 | `GetUserNotifications` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetUserNotifications` |
-| 54 | `GetUserStatus` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetUserStatus` |
-| 55 | `GetUserSubscription` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetUserSubscription` |
-| 56 | `GetUsers` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetUsers` |
-| 57 | `GetWrapped2024Go` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GetWrapped2024Go` |
-| 58 | `GrantPreapproval` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/GrantPreapproval` |
-| 59 | `IsUsernameAvailable` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/IsUsernameAvailable` |
-| 60 | `IsValidReferralCode` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/IsValidReferralCode` |
-| 61 | `ListTeamDomainsInternalschema` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/ListTeamDomainsInternalschema` |
-| 62 | `ListTeamDomainsdeserializeUnaryResponse` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/ListTeamDomainsdeserializeUnaryResponse` |
-| 63 | `LogOutUsermultiSpeakerVoiceConfig` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/LogOutUsermultiSpeakerVoiceConfig` |
-| 64 | `MigrateApiKey` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/MigrateApiKey` |
-| 65 | `ProcessReferralCodeupload` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/ProcessReferralCodeupload` |
-| 66 | `ProfilePictureUploadCompleteWarning` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/ProfilePictureUploadCompleteWarning` |
-| 67 | `RefreshTeamInviteId` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/RefreshTeamInviteId` |
-| 68 | `RegisterGdmUser` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/RegisterGdmUser` |
-| 69 | `RegisterUser` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/RegisterUser` |
-| 70 | `RejectPreapproval` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/RejectPreapproval` |
-| 71 | `RemoveUserFromTeamFailed` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/RemoveUserFromTeamFailed` |
-| 72 | `RemoveUserRole` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/RemoveUserRole` |
-| 73 | `RequestTeamAccess` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/RequestTeamAccess` |
-| 74 | `RevokePreapproval` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/RevokePreapproval` |
-| 75 | `SaveSSOProvider` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/SaveSSOProvider` |
-| 76 | `SendEmailVerification` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/SendEmailVerification` |
-| 77 | `SendPhoneVerification` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/SendPhoneVerification` |
-| 78 | `SetTeamsFeatures` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/SetTeamsFeatures` |
-| 79 | `SetUserApiProviderKey` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/SetUserApiProviderKey` |
-| 80 | `UpdateCascadeWebSearchEnabledcannot` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateCascadeWebSearchEnabledcannot` |
-| 81 | `UpdateInboundSource` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateInboundSource` |
-| 82 | `UpdateName` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateName` |
-| 83 | `UpdateOccupation` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateOccupation` |
-| 84 | `UpdateProfile` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateProfile` |
-| 85 | `UpdateProfileVisibility` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateProfileVisibility` |
-| 86 | `UpdateRole` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateRole` |
-| 87 | `UpdateTeamApiSecret` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateTeamApiSecret` |
-| 88 | `UpdateTeamConfig` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateTeamConfig` |
-| 89 | `UpdateTeamConfigExternal` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateTeamConfigExternal` |
-| 90 | `UpdateTeamsFeaturesInternal` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateTeamsFeaturesInternal` |
-| 91 | `UpdateUserAccountSettingsthe` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateUserAccountSettingsthe` |
-| 92 | `UpdateUserFeaturesInternalFailed` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateUserFeaturesInternalFailed` |
-| 93 | `UpdateUserRoles` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateUserRoles` |
-| 94 | `UpdateUsername` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UpdateUsername` |
-| 95 | `UserSSOLoginRedirect` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/UserSSOLoginRedirect` |
-| 96 | `VerifyTeamDomain` | `https://127.0.0.1:57071/exa.seat_management_pb.SeatManagementService/VerifyTeamDomain` |
+#### `exa.remote_agent_proxy_pb.LanguageServerReply`
+```protobuf
+message exa.remote_agent_proxy_pb.LanguageServerReply {
+  optional int64 call_id = 1;
+  optional bytes response = 2; // oneof reply
+  optional .google.rpc.Status end = 3; // oneof reply
+}
+```
+
+**`exa.remote_agent_proxy_pb.Voice` Enum**: `VOICE_UNSPECIFIED=0`, `VOICE_FOLA=1`, `VOICE_ARLO=2`, `VOICE_CLEO=3`, `VOICE_FINN=4`, `VOICE_GERO=5`, `VOICE_LORA=6`, `VOICE_NENO=7`, `VOICE_OLIN=8`, `VOICE_TARI=9`, `VOICE_ZEPHYR=10`
+
+---
+
+## 3. Complete Extracted Service & RPC Index (38 Services, 1123 RPCs)
+
+### `exa.language_server_pb.LanguageServerService` (415 methods)
+- Source descriptor: `third_party/jetski/language_server_pb/language_server.proto`
+
+- `AcknowledgeCascadeCodeEdit(.exa.language_server_pb.AcknowledgeCascadeCodeEditRequest) -> (.exa.language_server_pb.AcknowledgeCascadeCodeEditResponse)`
+- `AcknowledgeCodeActionStep(.exa.language_server_pb.AcknowledgeCodeActionStepRequest) -> (.exa.language_server_pb.AcknowledgeCodeActionStepResponse)`
+- `AddEnvironmentToProject(.exa.language_server_pb.AddEnvironmentToProjectRequest) -> (.exa.language_server_pb.AddEnvironmentToProjectResponse)`
+- `AddTrackedWorkspace(.exa.language_server_pb.AddTrackedWorkspaceRequest) -> (.exa.language_server_pb.AddTrackedWorkspaceResponse)`
+- `AppendAgentRemoteSessionMessage(.exa.language_server_pb.AppendAgentRemoteSessionMessageRequest) -> (.exa.language_server_pb.AppendAgentRemoteSessionMessageResponse)`
+- `ApplyUpdate(.exa.language_server_pb.ApplyUpdateRequest) -> (.exa.language_server_pb.ApplyUpdateResponse)`
+- `AuthLogout(.exa.language_server_pb.AuthLogoutRequest) -> (.exa.language_server_pb.AuthLogoutResponse)`
+- `BrowserValidateCascadeOrCancelOverlay(.exa.language_server_pb.BrowserValidateCascadeOrCancelOverlayRequest) -> (.exa.language_server_pb.BrowserValidateCascadeOrCancelOverlayResponse)`
+- `CallMcpAppTool(.exa.language_server_pb.CallMcpAppToolRequest) -> (.exa.language_server_pb.CallMcpAppToolResponse)`
+- `CancelAgentRemoteSessionMessage(.exa.language_server_pb.CancelAgentRemoteSessionMessageRequest) -> (.exa.language_server_pb.CancelAgentRemoteSessionMessageResponse)`
+- `CancelAgentTurn(.exa.language_server_pb.CancelAgentTurnRequest) -> (.exa.language_server_pb.CancelAgentTurnResponse)`
+- `CancelCascadeInvocation(.exa.language_server_pb.CancelCascadeInvocationRequest) -> (.exa.language_server_pb.CancelCascadeInvocationResponse)`
+- `CancelCascadeSteps(.exa.language_server_pb.CancelCascadeStepsRequest) -> (.exa.language_server_pb.CancelCascadeStepsResponse)`
+- `CancelLogin(.exa.language_server_pb.CancelLoginRequest) -> (.exa.language_server_pb.CancelLoginResponse)`
+- `CaptureConsoleLogs(.exa.language_server_pb.CaptureConsoleLogsRequest) -> (.exa.language_server_pb.CaptureConsoleLogsResponse)`
+- `CaptureScreenshot(.exa.language_server_pb.CaptureScreenshotRequest) -> (.exa.language_server_pb.CaptureScreenshotResponse)`
+- `CheckDevToolsActivePort(.exa.language_server_pb.CheckDevToolsActivePortRequest) -> (.exa.language_server_pb.CheckDevToolsActivePortResponse)`
+- `CheckoutCommit(.exa.language_server_pb.CheckoutCommitRequest) -> (.exa.language_server_pb.CheckoutCommitResponse)`
+- `CheckoutWorktree(.exa.language_server_pb.CheckoutWorktreeRequest) -> (.exa.language_server_pb.CheckoutWorktreeResponse)`
+- `ClaimBankedQuotaReset(.exa.language_server_pb.ClaimBankedQuotaResetRequest) -> (.exa.language_server_pb.ClaimBankedQuotaResetResponse)`
+- `ClearNativeMemories(.exa.language_server_pb.ClearNativeMemoriesRequest) -> (.exa.language_server_pb.ClearNativeMemoriesResponse)`
+- `CloneGitHubRepo(.exa.language_server_pb.CloneGitHubRepoRequest) -> (.exa.language_server_pb.CloneGitHubRepoResponse)`
+- `CloseTerminal(.exa.language_server_pb.CloseTerminalRequest) -> (.exa.language_server_pb.CloseTerminalResponse)`
+- `CogCommit(.exa.language_server_pb.CogCommitRequest) -> (.exa.language_server_pb.CogCommitResponse)`
+- `CogSquash(.exa.language_server_pb.CogSquashRequest) -> (.exa.language_server_pb.CogSquashResponse)`
+- `CogSync(.exa.language_server_pb.CogSyncRequest) -> (.exa.language_server_pb.CogSyncResponse)`
+- `CogUpload(.exa.language_server_pb.CogUploadRequest) -> (.exa.language_server_pb.CogUploadResponse)`
+- `CompleteMcpOAuth(.exa.language_server_pb.CompleteMcpOAuthRequest) -> (.exa.language_server_pb.CompleteMcpOAuthResponse)`
+- `ConvertTrajectoryToMarkdown(.exa.language_server_pb.ConvertTrajectoryToMarkdownRequest) -> (.exa.language_server_pb.ConvertTrajectoryToMarkdownResponse)`
+- `CopyBuiltinWorkflowToWorkspace(.exa.language_server_pb.CopyBuiltinWorkflowToWorkspaceRequest) -> (.exa.language_server_pb.CopyBuiltinWorkflowToWorkspaceResponse)`
+- `CreateAgentDirectory(.exa.language_server_pb.CreateAgentDirectoryRequest) -> (.exa.language_server_pb.CreateAgentDirectoryResponse)`
+- `CreateAgentFeedView(.exa.language_server_pb.CreateAgentFeedViewRequest) -> (.exa.language_server_pb.CreateAgentFeedViewResponse)`
+- `CreateAgentRemoteSession(.exa.language_server_pb.CreateAgentRemoteSessionRequest) -> (.exa.language_server_pb.CreateAgentRemoteSessionResponse)`
+- `CreateCitcWorkspace(.exa.language_server_pb.CreateCitcWorkspaceRequest) -> (.exa.language_server_pb.CreateCitcWorkspaceResponse)`
+- `CreateCustomizationFile(.exa.language_server_pb.CreateCustomizationFileRequest) -> (.exa.language_server_pb.CreateCustomizationFileResponse)`
+- `CreateDebugBundle(.exa.language_server_pb.CreateDebugBundleRequest) -> (.exa.language_server_pb.CreateDebugBundleResponse)`
+- `CreateDirectory(.exa.language_server_pb.CreateDirectoryRequest) -> (.exa.language_server_pb.CreateDirectoryResponse)`
+- `CreateMagicProject(.exa.language_server_pb.CreateMagicProjectRequest) -> (.exa.language_server_pb.CreateMagicProjectResponse)`
+- `CreateProject(.exa.language_server_pb.CreateProjectRequest) -> (.exa.language_server_pb.CreateProjectResponse)`
+- `CreateRemoteAgent(.exa.language_server_pb.CreateRemoteAgentRequest) -> (.exa.language_server_pb.CreateRemoteAgentResponse)`
+- `CreateScratchProjectFolder(.exa.language_server_pb.CreateScratchProjectFolderRequest) -> (.exa.language_server_pb.CreateScratchProjectFolderResponse)`
+- `CreateTerminal(.exa.language_server_pb.CreateTerminalRequest) -> (.exa.language_server_pb.CreateTerminalResponse)`
+- `CreateTrajectoryShare(.exa.language_server_pb.CreateTrajectoryShareRequest) -> (.exa.language_server_pb.CreateTrajectoryShareResponse)`
+- `CreateTrigger(.exa.language_server_pb.CreateTriggerRequest) -> (.exa.language_server_pb.CreateTriggerResponse)`
+- `CreateWorktree(.exa.language_server_pb.CreateWorktreeRequest) -> (.exa.language_server_pb.CreateWorktreeResponse)`
+- `DeleteAgent(.exa.language_server_pb.DeleteAgentRequest) -> (.exa.language_server_pb.DeleteAgentResponse)`
+- `DeleteAgentFeedView(.exa.language_server_pb.DeleteAgentFeedViewRequest) -> (.exa.language_server_pb.DeleteAgentFeedViewResponse)`
+- `DeleteAgentFile(.exa.language_server_pb.DeleteAgentFileRequest) -> (.exa.language_server_pb.DeleteAgentFileResponse)`
+- `DeleteAgentMessage(.exa.language_server_pb.DeleteAgentMessageRequest) -> (.exa.language_server_pb.DeleteAgentMessageResponse)`
+- `DeleteAllUserData(.exa.language_server_pb.DeleteAllUserDataRequest) -> (.exa.language_server_pb.DeleteAllUserDataResponse)`
+- `DeleteCascadeTrajectory(.exa.language_server_pb.DeleteCascadeTrajectoryRequest) -> (.exa.language_server_pb.DeleteCascadeTrajectoryResponse)`
+- `DeleteFileOrDirectory(.exa.language_server_pb.DeleteFileOrDirectoryRequest) -> (.exa.language_server_pb.DeleteFileOrDirectoryResponse)`
+- `DeleteMediaArtifact(.exa.language_server_pb.DeleteMediaArtifactRequest) -> (.exa.language_server_pb.DeleteMediaArtifactResponse)`
+- `DeleteNativeMemory(.exa.language_server_pb.DeleteNativeMemoryRequest) -> (.exa.language_server_pb.DeleteNativeMemoryResponse)`
+- `DeletePlugin(.exa.language_server_pb.DeletePluginRequest) -> (.exa.language_server_pb.DeletePluginResponse)`
+- `DeleteProject(.exa.language_server_pb.DeleteProjectRequest) -> (.exa.language_server_pb.DeleteProjectResponse)`
+- `DeleteQueuedUserInputStep(.exa.language_server_pb.DeleteQueuedUserInputStepRequest) -> (.exa.language_server_pb.DeleteQueuedUserInputStepResponse)`
+- `DeleteRemoteSkill(.exa.language_server_pb.DeleteRemoteSkillRequest) -> (.exa.language_server_pb.DeleteRemoteSkillResponse)`
+- `DeleteRemoteUserCredential(.exa.language_server_pb.DeleteRemoteUserCredentialRequest) -> (.exa.language_server_pb.DeleteRemoteUserCredentialResponse)`
+- `DeleteSkill(.exa.language_server_pb.DeleteSkillRequest) -> (.exa.language_server_pb.DeleteSkillResponse)`
+- `DeleteTrigger(.exa.language_server_pb.DeleteTriggerRequest) -> (.exa.language_server_pb.DeleteTriggerResponse)`
+- `DeleteWorktree(.exa.language_server_pb.DeleteWorktreeRequest) -> (.exa.language_server_pb.DeleteWorktreeResponse)`
+- `DetectBattleModeAutoTrigger(.exa.language_server_pb.DetectBattleModeAutoTriggerRequest) -> (.exa.language_server_pb.DetectBattleModeAutoTriggerResponse)`
+- `DetectExternalAgentMigrations(.exa.language_server_pb.DetectExternalAgentMigrationsRequest) -> (.exa.language_server_pb.DetectExternalAgentMigrationsResponse)`
+- `DisableAgent(.exa.language_server_pb.DisableAgentRequest) -> (.exa.language_server_pb.DisableAgentResponse)`
+- `DiscardFileChanges(.exa.language_server_pb.DiscardFileChangesRequest) -> (.exa.language_server_pb.DiscardFileChangesResponse)`
+- `DisconnectMcpOAuth(.exa.language_server_pb.DisconnectMcpOAuthRequest) -> (.exa.language_server_pb.DisconnectMcpOAuthResponse)`
+- `DisconnectRemotePlugin(.exa.language_server_pb.DisconnectRemotePluginRequest) -> (.exa.language_server_pb.DisconnectRemotePluginResponse)`
+- `DismissMarketplacePluginUpdates(.exa.language_server_pb.DismissMarketplacePluginUpdatesRequest) -> (.exa.language_server_pb.DismissMarketplacePluginUpdatesResponse)`
+- `DownloadBuildWithGooglePlugin(.exa.language_server_pb.DownloadBuildWithGooglePluginRequest) -> (.exa.language_server_pb.DownloadBuildWithGooglePluginResponse)`
+- `DumpFlightRecorder(.exa.language_server_pb.DumpFlightRecorderRequest) -> (.exa.language_server_pb.DumpFlightRecorderResponse)`
+- `DumpPprof(.exa.language_server_pb.DumpPprofRequest) -> (.exa.language_server_pb.DumpPprofResponse)`
+- `EliminateBattleModeArm(.exa.language_server_pb.EliminateBattleModeArmRequest) -> (.exa.language_server_pb.EliminateBattleModeArmResponse)`
+- `EnableAgent(.exa.language_server_pb.EnableAgentRequest) -> (.exa.language_server_pb.EnableAgentResponse)`
+- `EndAudioSession(.exa.language_server_pb.EndAudioSessionRequest) -> (.exa.language_server_pb.EndAudioSessionResponse)`
+- `EndBattleMode(.exa.language_server_pb.EndBattleModeRequest) -> (.exa.language_server_pb.EndBattleModeResponse)`
+- `EndNarration(.exa.language_server_pb.EndNarrationRequest) -> (.exa.language_server_pb.EndNarrationResponse)`
+- `Exit(.exa.language_server_pb.ExitRequest) -> (.exa.language_server_pb.ExitResponse)`
+- `FetchAdminControls(.exa.language_server_pb.FetchAdminControlsRequest) -> (.exa.language_server_pb.FetchAdminControlsResponse)`
+- `FetchSandboxPort(.exa.language_server_pb.FetchSandboxPortRequest) -> (.exa.language_server_pb.FetchSandboxPortResponse)`
+- `FetchUserInfo(.exa.language_server_pb.FetchUserInfoRequest) -> (.exa.language_server_pb.FetchUserInfoResponse)`
+- `FigAmend(.exa.language_server_pb.FigAmendRequest) -> (.exa.language_server_pb.FigAmendResponse)`
+- `FigCommit(.exa.language_server_pb.FigCommitRequest) -> (.exa.language_server_pb.FigCommitResponse)`
+- `FigSync(.exa.language_server_pb.FigSyncRequest) -> (.exa.language_server_pb.FigSyncResponse)`
+- `FigUpload(.exa.language_server_pb.FigUploadRequest) -> (.exa.language_server_pb.FigUploadResponse)`
+- `FocusUserPage(.exa.language_server_pb.FocusUserPageRequest) -> (.exa.language_server_pb.FocusUserPageResponse)`
+- `ForceStopCascadeTree(.exa.language_server_pb.ForceStopCascadeTreeRequest) -> (.exa.language_server_pb.ForceStopCascadeTreeResponse)`
+- `ForkConversation(.exa.language_server_pb.ForkConversationRequest) -> (.exa.language_server_pb.ForkConversationResponse)`
+- `FulfillAgentBrowserRequest(.exa.language_server_pb.FulfillAgentBrowserRequestRequest) -> (.exa.language_server_pb.FulfillAgentBrowserRequestResponse)`
+- `GenerateAgentAvatars(.exa.language_server_pb.GenerateAgentAvatarsRequest) -> (.exa.language_server_pb.GenerateAgentAvatarsResponse)`
+- `GenerateCommitMessage(.exa.language_server_pb.GenerateCommitMessageRequest) -> (.exa.language_server_pb.GenerateCommitMessageResponse)`
+- `GenerateEnvironmentName(.exa.language_server_pb.GenerateEnvironmentNameRequest) -> (.exa.language_server_pb.GenerateEnvironmentNameResponse)`
+- `GenerateSkillInstallationCL(.exa.language_server_pb.GenerateSkillInstallationCLRequest) -> (.exa.language_server_pb.GenerateSkillInstallationCLResponse)`
+- `GetAgent(.exa.language_server_pb.GetAgentRequest) -> (.exa.language_server_pb.GetAgentResponse)`
+- `GetAgentConfig(.exa.language_server_pb.GetAgentConfigRequest) -> (.exa.language_server_pb.GetAgentConfigResponse)`
+- `GetAgentRemoteSession(.exa.language_server_pb.GetAgentRemoteSessionRequest) -> (.exa.language_server_pb.GetAgentRemoteSessionResponse)`
+- `GetAgentRemoteSessionAttachment(.exa.language_server_pb.GetAgentRemoteSessionAttachmentRequest) -> (.exa.language_server_pb.GetAgentRemoteSessionAttachmentResponse)`
+- `GetAgentRemoteSessionPresence(.exa.language_server_pb.GetAgentRemoteSessionPresenceRequest) -> (.exa.language_server_pb.GetAgentRemoteSessionPresenceResponse)`
+- `GetAgentRemoteSessionReadReceipts(.exa.language_server_pb.GetAgentRemoteSessionReadReceiptsRequest) -> (.exa.language_server_pb.GetAgentRemoteSessionReadReceiptsResponse)`
+- `GetAgentRemoteSessionUnreadStates(.exa.language_server_pb.GetAgentRemoteSessionUnreadStatesRequest) -> (.exa.language_server_pb.GetAgentRemoteSessionUnreadStatesResponse)`
+- `GetAgentScripts(.exa.language_server_pb.GetAgentScriptsRequest) -> (.exa.language_server_pb.GetAgentScriptsResponse)`
+- `GetAgentTeamMetadata(.exa.language_server_pb.GetAgentTeamMetadataRequest) -> (.exa.language_server_pb.GetAgentTeamMetadataResponse)`
+- `GetAllCascadeTrajectories(.exa.language_server_pb.GetAllCascadeTrajectoriesRequest) -> (.exa.language_server_pb.GetAllCascadeTrajectoriesResponse)`
+- `GetAllPlugins(.exa.language_server_pb.GetAllPluginsRequest) -> (.exa.language_server_pb.GetAllPluginsResponse)`
+- `GetAllRules(.exa.language_server_pb.GetAllRulesRequest) -> (.exa.language_server_pb.GetAllRulesResponse)`
+- `GetAllSkills(.exa.language_server_pb.GetAllSkillsRequest) -> (.exa.language_server_pb.GetAllSkillsResponse)`
+- `GetAllWorkflows(.exa.language_server_pb.GetAllWorkflowsRequest) -> (.exa.language_server_pb.GetAllWorkflowsResponse)`
+- `GetArtifactSnapshots(.exa.language_server_pb.GetArtifactSnapshotsRequest) -> (.exa.language_server_pb.GetArtifactSnapshotsResponse)`
+- `GetAuthStatus(.exa.language_server_pb.GetAuthStatusRequest) -> (.exa.language_server_pb.GetAuthStatusResponse)`
+- `GetAvailableCascadePlugins(.exa.language_server_pb.GetAvailableCascadePluginsRequest) -> (.exa.language_server_pb.GetAvailableCascadePluginsResponse)`
+- `GetAvailableModels(.exa.language_server_pb.GetAvailableModelsRequest) -> (.exa.language_server_pb.GetAvailableModelsResponse)`
+- `GetBattleWorktreeDiff(.exa.language_server_pb.GetBattleWorktreeDiffRequest) -> (.exa.language_server_pb.GetBattleWorktreeDiffResponse)`
+- `GetBuildWithGooglePlugins(.exa.language_server_pb.GetBuildWithGooglePluginsRequest) -> (.exa.language_server_pb.GetBuildWithGooglePluginsResponse)`
+- `GetCapabilities(.exa.language_server_pb.GetCapabilitiesRequest) -> (.exa.language_server_pb.GetCapabilitiesResponse)`
+- `GetCascadeModelConfigData(.exa.language_server_pb.GetCascadeModelConfigDataRequest) -> (.exa.codeium_common_pb.CascadeModelConfigData)`
+- `GetCascadeNuxes(.exa.language_server_pb.GetCascadeNuxesRequest) -> (.exa.language_server_pb.GetCascadeNuxesResponse)`
+- `GetCascadePluginById(.exa.language_server_pb.GetCascadePluginByIdRequest) -> (.exa.language_server_pb.GetCascadePluginByIdResponse)`
+- `GetCascadeTrajectory(.exa.language_server_pb.GetCascadeTrajectoryRequest) -> (.exa.language_server_pb.GetCascadeTrajectoryResponse)`
+- `GetCascadeTrajectoryExecutorMetadatas(.exa.language_server_pb.GetCascadeTrajectoryExecutorMetadatasRequest) -> (.exa.language_server_pb.GetCascadeTrajectoryExecutorMetadatasResponse)`
+- `GetCascadeTrajectoryGeneratorMetadata(.exa.language_server_pb.GetCascadeTrajectoryGeneratorMetadataRequest) -> (.exa.language_server_pb.GetCascadeTrajectoryGeneratorMetadataResponse)`
+- `GetCascadeTrajectorySteps(.exa.language_server_pb.GetCascadeTrajectoryStepsRequest) -> (.exa.language_server_pb.GetCascadeTrajectoryStepsResponse)`
+- `GetChangelistStatus(.exa.language_server_pb.GetChangelistStatusRequest) -> (.exa.language_server_pb.GetChangelistStatusResponse)`
+- `GetChangelog(.exa.language_server_pb.GetChangelogRequest) -> (.exa.language_server_pb.GetChangelogResponse)`
+- `GetChapterTitles(.exa.language_server_pb.GetChapterTitlesRequest) -> (.exa.language_server_pb.GetChapterTitlesResponse)`
+- `GetChatskiNotificationCount(.exa.language_server_pb.GetChatskiNotificationCountRequest) -> (.exa.language_server_pb.GetChatskiNotificationCountResponse)`
+- `GetClientStorageItems(.exa.language_server_pb.GetClientStorageItemsRequest) -> (.exa.language_server_pb.GetClientStorageItemsResponse)`
+- `GetCodeActionDiff(.exa.language_server_pb.GetCodeActionDiffRequest) -> (.exa.language_server_pb.GetCodeActionDiffResponse)`
+- `GetCodeFrequencyForRepo(.exa.language_server_pb.GetCodeFrequencyForRepoRequest) -> (.exa.language_server_pb.GetCodeFrequencyForRepoResponse)`
+- `GetCodeValidationStates(.exa.language_server_pb.GetCodeValidationStatesRequest) -> (.exa.language_server_pb.GetCodeValidationStatesResponse)`
+- `GetCommitDetails(.exa.language_server_pb.GetCommitDetailsRequest) -> (.exa.language_server_pb.GetCommitDetailsResponse)`
+- `GetContribVariants(.exa.language_server_pb.GetContribVariantsRequest) -> (.exa.language_server_pb.GetContribVariantsResponse)`
+- `GetConversationMetadata(.exa.language_server_pb.GetConversationMetadataRequest) -> (.exa.language_server_pb.GetConversationMetadataResponse)`
+- `GetConversationSidecarLogs(.exa.language_server_pb.GetConversationSidecarLogsRequest) -> (.exa.language_server_pb.GetConversationSidecarLogsResponse)`
+- `GetCustomizationStates(.exa.language_server_pb.GetCustomizationStatesRequest) -> (.exa.language_server_pb.GetCustomizationStatesResponse)`
+- `GetDebugDiagnostics(.exa.language_server_pb.GetDebugDiagnosticsRequest) -> (.exa.language_server_pb.GetDebugDiagnosticsResponse)`
+- `GetDefaultProjectDir(.exa.language_server_pb.GetDefaultProjectDirRequest) -> (.exa.language_server_pb.GetDefaultProjectDirResponse)`
+- `GetDefinition(.exa.language_server_pb.GetDefinitionRequest) -> (.exa.language_server_pb.GetDefinitionResponse)`
+- `GetFeedPost(.exa.language_server_pb.GetFeedPostRequest) -> (.exa.language_server_pb.GetFeedPostResponse)`
+- `GetGeminiApiKeyStatus(.exa.language_server_pb.GetGeminiApiKeyStatusRequest) -> (.exa.language_server_pb.GetGeminiApiKeyStatusResponse)`
+- `GetGerritChangeStatus(.exa.language_server_pb.GetGerritChangeStatusRequest) -> (.exa.language_server_pb.GetGerritChangeStatusResponse)`
+- `GetGitHubPullRequests(.exa.language_server_pb.GetGitHubPullRequestsRequest) -> (.exa.language_server_pb.GetGitHubPullRequestsResponse)`
+- `GetGoogleChatLinkInfo(.exa.language_server_pb.GetGoogleChatLinkInfoRequest) -> (.exa.language_server_pb.GetGoogleChatLinkInfoResponse)`
+- `GetGrantedScopes(.exa.language_server_pb.GetGrantedScopesRequest) -> (.exa.language_server_pb.GetGrantedScopesResponse)`
+- `GetHover(.exa.language_server_pb.GetHoverRequest) -> (.exa.language_server_pb.GetHoverResponse)`
+- `GetHubOAuthAccessToken(.exa.language_server_pb.GetHubOAuthAccessTokenRequest) -> (.exa.language_server_pb.GetHubOAuthAccessTokenResponse)`
+- `GetInputCompletion(.exa.language_server_pb.GetInputCompletionRequest) -> (.exa.language_server_pb.GetInputCompletionResponse)`
+- `GetJJWorktrees(.exa.language_server_pb.GetJJWorktreesRequest) -> (.exa.language_server_pb.GetJJWorktreesResponse)`
+- `GetLoadCodeAssist(.exa.language_server_pb.GetLoadCodeAssistRequest) -> (.exa.language_server_pb.GetLoadCodeAssistResponse)`
+- `GetLocalUserInfo(.exa.language_server_pb.GetLocalUserInfoRequest) -> (.exa.language_server_pb.GetLocalUserInfoResponse)`
+- `GetLoginSession(.exa.language_server_pb.GetLoginSessionRequest) -> (.exa.language_server_pb.GetLoginSessionResponse)`
+- `GetMarketplaceBundles(.exa.language_server_pb.GetMarketplaceBundlesRequest) -> (.exa.language_server_pb.GetMarketplaceBundlesResponse)`
+- `GetMarketplaceCustomization(.exa.language_server_pb.GetMarketplaceCustomizationRequest) -> (.exa.language_server_pb.GetMarketplaceCustomizationResponse)`
+- `GetMarketplaceFeatured(.exa.language_server_pb.GetMarketplaceFeaturedRequest) -> (.exa.language_server_pb.GetMarketplaceFeaturedResponse)`
+- `GetMarketplacePluginUpdates(.exa.language_server_pb.GetMarketplacePluginUpdatesRequest) -> (.exa.language_server_pb.GetMarketplacePluginUpdatesResponse)`
+- `GetMatchingContextScopeItems(.exa.language_server_pb.GetMatchingContextScopeItemsRequest) -> (.exa.language_server_pb.GetMatchingContextScopeItemsResponse)`
+- `GetMcpAppResource(.exa.language_server_pb.GetMcpAppResourceRequest) -> (.exa.language_server_pb.GetMcpAppResourceResponse)`
+- `GetMcpPrompt(.exa.language_server_pb.GetMcpPromptRequest) -> (.exa.language_server_pb.GetMcpPromptResponse)`
+- `GetMcpServerStates(.exa.language_server_pb.GetMcpServerStatesRequest) -> (.exa.language_server_pb.GetMcpServerStatesResponse)`
+- `GetMendelFlags(.exa.language_server_pb.GetMendelFlagsRequest) -> (.exa.language_server_pb.GetMendelFlagsResponse)`
+- `GetModelResponse(.exa.language_server_pb.GetModelResponseRequest) -> (.exa.language_server_pb.GetModelResponseResponse)`
+- `GetNativeMemory(.exa.language_server_pb.GetNativeMemoryRequest) -> (.exa.language_server_pb.GetNativeMemoryResponse)`
+- `GetOnboardingPersonas(.exa.language_server_pb.GetOnboardingPersonasRequest) -> (.exa.language_server_pb.GetOnboardingPersonasResponse)`
+- `GetOperation(.exa.language_server_pb.GetOperationRequest) -> (.exa.language_server_pb.GetOperationResponse)`
+- `GetPermissionSettings(.exa.language_server_pb.GetPermissionSettingsRequest) -> (.exa.language_server_pb.GetPermissionSettingsResponse)`
+- `GetPlugin(.exa.language_server_pb.GetPluginRequest) -> (.exa.language_server_pb.GetPluginResponse)`
+- `GetProfileData(.exa.language_server_pb.GetProfileDataRequest) -> (.exa.language_server_pb.GetProfileDataResponse)`
+- `GetProjectTrustStatus(.exa.language_server_pb.GetProjectTrustStatusRequest) -> (.exa.language_server_pb.GetProjectTrustStatusResponse)`
+- `GetReferences(.exa.language_server_pb.GetReferencesRequest) -> (.exa.language_server_pb.GetReferencesResponse)`
+- `GetRemoteControlInfo(.exa.language_server_pb.GetRemoteControlInfoRequest) -> (.exa.language_server_pb.GetRemoteControlInfoResponse)`
+- `GetRemotePluginAccessToken(.exa.language_server_pb.GetRemotePluginAccessTokenRequest) -> (.exa.language_server_pb.GetRemotePluginAccessTokenResponse)`
+- `GetRemoteUserCredentialsConfig(.exa.language_server_pb.GetRemoteUserCredentialsConfigRequest) -> (.exa.language_server_pb.GetRemoteUserCredentialsConfigResponse)`
+- `GetRepoInfos(.exa.language_server_pb.GetRepoInfosRequest) -> (.exa.language_server_pb.GetRepoInfosResponse)`
+- `GetRevertPreview(.exa.language_server_pb.GetRevertPreviewRequest) -> (.exa.language_server_pb.GetRevertPreviewResponse)`
+- `GetServerConfiguration(.exa.language_server_pb.GetServerConfigurationRequest) -> (.exa.language_server_pb.GetServerConfigurationResponse)`
+- `GetSidecarEvents(.exa.language_server_pb.GetSidecarEventsRequest) -> (.exa.language_server_pb.GetSidecarEventsResponse)`
+- `GetSidecarLogs(.exa.language_server_pb.GetSidecarLogsRequest) -> (stream .exa.language_server_pb.GetSidecarLogsResponse)`
+- `GetSidecars(.exa.language_server_pb.GetSidecarsRequest) -> (.exa.language_server_pb.GetSidecarsResponse)`
+- `GetSlashCommands(.exa.language_server_pb.GetSlashCommandsRequest) -> (.exa.language_server_pb.GetSlashCommandsResponse)`
+- `GetStandaloneDir(.exa.language_server_pb.GetStandaloneDirRequest) -> (.exa.language_server_pb.GetStandaloneDirResponse)`
+- `GetStatus(.exa.language_server_pb.GetStatusRequest) -> (.exa.language_server_pb.GetStatusResponse)`
+- `GetTokenBase(.exa.language_server_pb.GetTokenBaseRequest) -> (.exa.language_server_pb.GetTokenBaseResponse)`
+- `GetTrajectoryFileDiffs(.exa.language_server_pb.GetTrajectoryFileDiffsRequest) -> (.exa.language_server_pb.GetTrajectoryFileDiffsResponse)`
+- `GetTrajectoryTurns(.exa.language_server_pb.GetTrajectoryTurnsRequest) -> (.exa.language_server_pb.GetTrajectoryTurnsResponse)`
+- `GetTurnDiff(.exa.language_server_pb.GetTurnDiffRequest) -> (.exa.language_server_pb.GetTurnDiffResponse)`
+- `GetUpdateStatus(.exa.language_server_pb.GetUpdateStatusRequest) -> (.exa.language_server_pb.GetUpdateStatusResponse)`
+- `GetUserDataDeletionStatus(.exa.language_server_pb.GetUserDataDeletionStatusRequest) -> (.exa.language_server_pb.GetUserDataDeletionStatusResponse)`
+- `GetUserQuotaSummary(.exa.language_server_pb.GetUserQuotaSummaryRequest) -> (.exa.language_server_pb.GetUserQuotaSummaryResponse)`
+- `GetUserSettings(.exa.language_server_pb.GetUserSettingsRequest) -> (.exa.language_server_pb.GetUserSettingsResponse)`
+- `GetUserStatus(.exa.language_server_pb.GetUserStatusRequest) -> (.exa.language_server_pb.GetUserStatusResponse)`
+- `GetUserTrajectoryDebug(.exa.language_server_pb.GetUserTrajectoryDebugRequest) -> (.exa.language_server_pb.GetUserTrajectoryDebugResponse)`
+- `GetVersionControlFileContent(.exa.language_server_pb.GetVersionControlFileContentRequest) -> (.exa.language_server_pb.GetVersionControlFileContentResponse)`
+- `GetVoiceCallDebug(.exa.language_server_pb.GetVoiceCallDebugRequest) -> (.exa.language_server_pb.GetVoiceCallDebugResponse)`
+- `GetWorkingDirectories(.exa.language_server_pb.GetWorkingDirectoriesRequest) -> (.exa.language_server_pb.GetWorkingDirectoriesResponse)`
+- `GetWorkspaceChangelists(.exa.language_server_pb.GetWorkspaceChangelistsRequest) -> (.exa.language_server_pb.GetWorkspaceChangelistsResponse)`
+- `GetWorkspaceInfos(.exa.language_server_pb.GetWorkspaceInfosRequest) -> (.exa.language_server_pb.GetWorkspaceInfosResponse)`
+- `GetWorktreeDiff(.exa.language_server_pb.GetWorktreeDiffRequest) -> (.exa.language_server_pb.GetWorktreeDiffResponse)`
+- `GitCommit(.exa.language_server_pb.GitCommitRequest) -> (.exa.language_server_pb.GitCommitResponse)`
+- `GitDiscard(.exa.language_server_pb.GitDiscardRequest) -> (.exa.language_server_pb.GitDiscardResponse)`
+- `GitPush(.exa.language_server_pb.GitPushRequest) -> (.exa.language_server_pb.GitPushResponse)`
+- `GitStage(.exa.language_server_pb.GitStageRequest) -> (.exa.language_server_pb.GitStageResponse)`
+- `GitUnstage(.exa.language_server_pb.GitUnstageRequest) -> (.exa.language_server_pb.GitUnstageResponse)`
+- `HandleCascadeUserInteraction(.exa.language_server_pb.HandleCascadeUserInteractionRequest) -> (.exa.language_server_pb.HandleCascadeUserInteractionResponse)`
+- `HandleScreenRecording(.exa.language_server_pb.HandleScreenRecordingRequest) -> (.exa.language_server_pb.HandleScreenRecordingResponse)`
+- `HandleStreamingCommand(.exa.language_server_pb.HandleStreamingCommandRequest) -> (stream .exa.language_server_pb.HandleStreamingCommandResponse)`
+- `HasAuthToken(.exa.language_server_pb.HasAuthTokenRequest) -> (.exa.language_server_pb.HasAuthTokenResponse)`
+- `Heartbeat(.exa.language_server_pb.HeartbeatRequest) -> (.exa.language_server_pb.HeartbeatResponse)`
+- `ImportExternalAgentMigrations(.exa.language_server_pb.ImportExternalAgentMigrationsRequest) -> (.exa.language_server_pb.ImportExternalAgentMigrationsResponse)`
+- `ImportProjectFromUrl(.exa.language_server_pb.ImportProjectFromUrlRequest) -> (.exa.language_server_pb.ImportProjectFromUrlResponse)`
+- `IncludeBundleMember(.exa.language_server_pb.IncludeBundleMemberRequest) -> (.exa.language_server_pb.IncludeBundleMemberResponse)`
+- `InitializeCascadePanelState(.exa.language_server_pb.InitializeCascadePanelStateRequest) -> (.exa.language_server_pb.InitializeCascadePanelStateResponse)`
+- `InstallCascadePlugin(.exa.language_server_pb.InstallCascadePluginRequest) -> (.exa.language_server_pb.InstallCascadePluginResponse)`
+- `InstallCustomization(.exa.language_server_pb.InstallCustomizationRequest) -> (.exa.language_server_pb.InstallCustomizationResponse)`
+- `JetboxDeleteSummary(.exa.language_server_pb.JetboxDeleteSummaryRequest) -> (.exa.language_server_pb.JetboxDeleteSummaryResponse)`
+- `JetboxReadAppState(.exa.language_server_pb.JetboxReadAppStateRequest) -> (.exa.language_server_pb.JetboxReadAppStateResponse)`
+- `JetboxReadUserConfig(.exa.language_server_pb.JetboxReadUserConfigRequest) -> (.exa.language_server_pb.JetboxReadUserConfigResponse)`
+- `JetboxSubscribeToGcertState(.exa.language_server_pb.JetboxSubscribeToGcertStateRequest) -> (stream .exa.language_server_pb.JetboxSubscribeToGcertStateResponse)`
+- `JetboxSubscribeToOAuthState(.exa.language_server_pb.JetboxSubscribeToOAuthStateRequest) -> (stream .exa.language_server_pb.JetboxSubscribeToOAuthStateResponse)`
+- `JetboxSubscribeToState(.exa.language_server_pb.JetboxSubscribeToStateRequest) -> (stream .exa.language_server_pb.JetboxSubscribeToStateResponse)`
+- `JetboxSubscribeToSummaries(.exa.language_server_pb.JetboxSubscribeToSummariesRequest) -> (stream .exa.language_server_pb.JetboxSubscribeToSummariesResponse)`
+- `JetboxWriteState(.exa.language_server_pb.JetboxWriteStateRequest) -> (.exa.language_server_pb.JetboxWriteStateResponse)`
+- `JetboxWriteSummary(.exa.language_server_pb.JetboxWriteSummaryRequest) -> (.exa.language_server_pb.JetboxWriteSummaryResponse)`
+- `JjAbandon(.exa.language_server_pb.JjAbandonRequest) -> (.exa.language_server_pb.JjAbandonResponse)`
+- `JjCommit(.exa.language_server_pb.JjCommitRequest) -> (.exa.language_server_pb.JjCommitResponse)`
+- `JjSquash(.exa.language_server_pb.JjSquashRequest) -> (.exa.language_server_pb.JjSquashResponse)`
+- `JjSync(.exa.language_server_pb.JjSyncRequest) -> (.exa.language_server_pb.JjSyncResponse)`
+- `JjUpload(.exa.language_server_pb.JjUploadRequest) -> (.exa.language_server_pb.JjUploadResponse)`
+- `LaunchMcpApp(.exa.language_server_pb.LaunchMcpAppRequest) -> (.exa.language_server_pb.LaunchMcpAppResponse)`
+- `ListAgentArtifacts(.exa.language_server_pb.ListAgentArtifactsRequest) -> (.exa.language_server_pb.ListAgentArtifactsResponse)`
+- `ListAgentBlueprints(.exa.language_server_pb.ListAgentBlueprintsRequest) -> (.exa.language_server_pb.ListAgentBlueprintsResponse)`
+- `ListAgentConversations(.exa.language_server_pb.ListAgentConversationsRequest) -> (.exa.language_server_pb.ListAgentConversationsResponse)`
+- `ListAgentCoordinationMessages(.exa.language_server_pb.ListAgentCoordinationMessagesRequest) -> (.exa.language_server_pb.ListAgentCoordinationMessagesResponse)`
+- `ListAgentFeedViews(.exa.language_server_pb.ListAgentFeedViewsRequest) -> (.exa.language_server_pb.ListAgentFeedViewsResponse)`
+- `ListAgentFiles(.exa.language_server_pb.ListAgentFilesRequest) -> (.exa.language_server_pb.ListAgentFilesResponse)`
+- `ListAgentInvitations(.exa.language_server_pb.ListAgentInvitationsRequest) -> (.exa.language_server_pb.ListAgentInvitationsResponse)`
+- `ListAgentParticipants(.exa.language_server_pb.ListAgentParticipantsRequest) -> (.exa.language_server_pb.ListAgentParticipantsResponse)`
+- `ListAgentRemoteSessionMessages(.exa.language_server_pb.ListAgentRemoteSessionMessagesRequest) -> (.exa.language_server_pb.ListAgentRemoteSessionMessagesResponse)`
+- `ListAgentRemoteSessions(.exa.language_server_pb.ListAgentRemoteSessionsRequest) -> (.exa.language_server_pb.ListAgentRemoteSessionsResponse)`
+- `ListAgentSidecars(.exa.language_server_pb.ListAgentSidecarsRequest) -> (.exa.language_server_pb.ListAgentSidecarsResponse)`
+- `ListAgentTopicMergeSuggestions(.exa.language_server_pb.ListAgentTopicMergeSuggestionsRequest) -> (.exa.language_server_pb.ListAgentTopicMergeSuggestionsResponse)`
+- `ListAgentTriggers(.exa.language_server_pb.ListAgentTriggersRequest) -> (.exa.language_server_pb.ListAgentTriggersResponse)`
+- `ListAgentWorkspacePermissions(.exa.language_server_pb.ListAgentWorkspacePermissionsRequest) -> (.exa.language_server_pb.ListAgentWorkspacePermissionsResponse)`
+- `ListAvailableModels(.exa.language_server_pb.ListAvailableModelsRequest) -> (.exa.language_server_pb.ListAvailableModelsResponse)`
+- `ListAvailableResources(.exa.language_server_pb.ListAvailableResourcesRequest) -> (.exa.language_server_pb.ListAvailableResourcesResponse)`
+- `ListBackgroundTasks(.exa.language_server_pb.ListBackgroundTasksRequest) -> (.exa.language_server_pb.ListBackgroundTasksResponse)`
+- `ListContextProviders(.exa.language_server_pb.ListContextProvidersRequest) -> (.exa.language_server_pb.ListContextProvidersResponse)`
+- `ListConversationSidecars(.exa.language_server_pb.ListConversationSidecarsRequest) -> (.exa.language_server_pb.ListConversationSidecarsResponse)`
+- `ListCustomizationPathsByFile(.exa.language_server_pb.ListCustomizationPathsByFileRequest) -> (.exa.language_server_pb.ListCustomizationPathsByFileResponse)`
+- `ListEnvironments(.exa.language_server_pb.ListEnvironmentsRequest) -> (.exa.language_server_pb.ListEnvironmentsResponse)`
+- `ListGobRepos(.exa.language_server_pb.ListGobReposRequest) -> (.exa.language_server_pb.ListGobReposResponse)`
+- `ListLicenses(.exa.language_server_pb.ListLicensesRequest) -> (.exa.language_server_pb.ListLicensesResponse)`
+- `ListMcpPrompts(.exa.language_server_pb.ListMcpPromptsRequest) -> (.exa.language_server_pb.ListMcpPromptsResponse)`
+- `ListMcpResources(.exa.language_server_pb.ListMcpResourcesRequest) -> (.exa.language_server_pb.ListMcpResourcesResponse)`
+- `ListNativeMemories(.exa.language_server_pb.ListNativeMemoriesRequest) -> (.exa.language_server_pb.ListNativeMemoriesResponse)`
+- `ListPages(.exa.language_server_pb.ListPagesRequest) -> (.exa.language_server_pb.ListPagesResponse)`
+- `ListPluginAuthProviders(.exa.language_server_pb.ListPluginAuthProvidersRequest) -> (.exa.language_server_pb.ListPluginAuthProvidersResponse)`
+- `ListPluginPermissionGrants(.exa.language_server_pb.ListPluginPermissionGrantsRequest) -> (.exa.language_server_pb.ListPluginPermissionGrantsResponse)`
+- `ListProfiles(.exa.language_server_pb.ListProfilesRequest) -> (.exa.language_server_pb.ListProfilesResponse)`
+- `ListProjects(.exa.language_server_pb.ListProjectsRequest) -> (.exa.language_server_pb.ListProjectsResponse)`
+- `ListRemoteAgentIdentities(.exa.language_server_pb.ListRemoteAgentIdentitiesRequest) -> (.exa.language_server_pb.ListRemoteAgentIdentitiesResponse)`
+- `ListRemoteAgents(.exa.language_server_pb.ListRemoteAgentsRequest) -> (.exa.language_server_pb.ListRemoteAgentsResponse)`
+- `ListRemotePlugins(.exa.language_server_pb.ListRemotePluginsRequest) -> (.exa.language_server_pb.ListRemotePluginsResponse)`
+- `ListRemoteUserCredentials(.exa.language_server_pb.ListRemoteUserCredentialsRequest) -> (.exa.language_server_pb.ListRemoteUserCredentialsResponse)`
+- `ListResourceProviders(.exa.language_server_pb.ListResourceProvidersRequest) -> (.exa.language_server_pb.ListResourceProvidersResponse)`
+- `ListRiftWorkspaces(.exa.language_server_pb.ListRiftWorkspacesRequest) -> (.exa.language_server_pb.ListRiftWorkspacesResponse)`
+- `ListSidecarLogFiles(.exa.language_server_pb.ListSidecarLogFilesRequest) -> (.exa.language_server_pb.ListSidecarLogFilesResponse)`
+- `ListTerminals(.exa.language_server_pb.ListTerminalsRequest) -> (.exa.language_server_pb.ListTerminalsResponse)`
+- `ListTriggerOptions(.exa.language_server_pb.ListTriggerOptionsRequest) -> (.exa.language_server_pb.ListTriggerOptionsResponse)`
+- `ListTriggers(.exa.language_server_pb.ListTriggersRequest) -> (.exa.language_server_pb.ListTriggersResponse)`
+- `LoadSharedTrajectory(.exa.language_server_pb.LoadSharedTrajectoryRequest) -> (.exa.language_server_pb.LoadSharedTrajectoryResponse)`
+- `LoadTrajectory(.exa.language_server_pb.LoadTrajectoryRequest) -> (.exa.language_server_pb.LoadTrajectoryResponse)`
+- `Login(.exa.language_server_pb.LoginRequest) -> (.exa.language_server_pb.LoginResponse)`
+- `ManageAgentMembership(.exa.language_server_pb.ManageAgentMembershipRequest) -> (.exa.language_server_pb.ManageAgentMembershipResponse)`
+- `ManageConversationSidecar(.exa.language_server_pb.ManageConversationSidecarRequest) -> (.exa.language_server_pb.ManageConversationSidecarResponse)`
+- `ManageSidecar(.exa.language_server_pb.ManageSidecarRequest) -> (.exa.language_server_pb.ManageSidecarResponse)`
+- `MergeAgentRemoteTopics(.exa.language_server_pb.MergeAgentRemoteTopicsRequest) -> (.exa.language_server_pb.MergeAgentRemoteTopicsResponse)`
+- `OpenRiftWorkspace(.exa.language_server_pb.OpenRiftWorkspaceRequest) -> (.exa.language_server_pb.OpenRiftWorkspaceResponse)`
+- `OpenUrl(.exa.language_server_pb.OpenUrlRequest) -> (.exa.language_server_pb.OpenUrlResponse)`
+- `PreviewAgentRemoteTopicRoute(.exa.language_server_pb.PreviewAgentRemoteTopicRouteRequest) -> (.exa.language_server_pb.PreviewAgentRemoteTopicRouteResponse)`
+- `ProjectUpdatesStream(.exa.language_server_pb.ProjectUpdatesStreamRequest) -> (stream .exa.language_server_pb.ProjectUpdatesStreamResponse)`
+- `ProvideCompletionFeedback(.exa.language_server_pb.ProvideCompletionFeedbackRequest) -> (.exa.language_server_pb.ProvideCompletionFeedbackResponse)`
+- `PutNativeMemory(.exa.language_server_pb.PutNativeMemoryRequest) -> (.exa.language_server_pb.PutNativeMemoryResponse)`
+- `ReadAgentFile(.exa.language_server_pb.ReadAgentFileRequest) -> (.exa.language_server_pb.ReadAgentFileResponse)`
+- `ReadDir(.exa.language_server_pb.ReadDirRequest) -> (.exa.language_server_pb.ReadDirResponse)`
+- `ReadFile(.exa.language_server_pb.ReadFileRequest) -> (.exa.language_server_pb.ReadFileResponse)`
+- `ReadProject(.exa.language_server_pb.ReadProjectRequest) -> (.exa.language_server_pb.ReadProjectResponse)`
+- `ReadProjects(.exa.language_server_pb.ReadProjectsRequest) -> (.exa.language_server_pb.ReadProjectsResponse)`
+- `ReconnectExtensionServer(.exa.language_server_pb.ReconnectExtensionServerRequest) -> (.exa.language_server_pb.ReconnectExtensionServerResponse)`
+- `RecordAnalyticsEvent(.exa.language_server_pb.RecordAnalyticsEventRequest) -> (.exa.language_server_pb.RecordAnalyticsEventResponse)`
+- `RecordCommitMessageSave(.exa.language_server_pb.RecordCommitMessageSaveRequest) -> (.exa.language_server_pb.RecordCommitMessageSaveResponse)`
+- `RecordError(.exa.language_server_pb.RecordErrorRequest) -> (.exa.language_server_pb.RecordErrorResponse)`
+- `RecordObservabilityData(.exa.language_server_pb.RecordObservabilityDataRequest) -> (.exa.language_server_pb.RecordObservabilityDataResponse)`
+- `RecordSidecarEvent(.exa.language_server_pb.RecordSidecarEventRequest) -> (.exa.language_server_pb.RecordSidecarEventResponse)`
+- `RecordUserGrep(.exa.language_server_pb.RecordUserGrepRequest) -> (.exa.language_server_pb.RecordUserGrepResponse)`
+- `RefreshContextForIdeAction(.exa.language_server_pb.RefreshContextForIdeActionRequest) -> (.exa.language_server_pb.RefreshContextForIdeActionResponse)`
+- `RefreshMcpServers(.exa.language_server_pb.RefreshMcpServersRequest) -> (.exa.language_server_pb.RefreshMcpServersResponse)`
+- `RegisterGdmUser(.exa.language_server_pb.RegisterGdmUserRequest) -> (.exa.language_server_pb.RegisterGdmUserResponse)`
+- `RegisterInteraction(.exa.language_server_pb.RegisterInteractionRequest) -> (.exa.language_server_pb.RegisterInteractionResponse)`
+- `RemoveTrackedWorkspace(.exa.language_server_pb.RemoveTrackedWorkspaceRequest) -> (.exa.language_server_pb.RemoveTrackedWorkspaceResponse)`
+- `RenewTriggerCredentials(.exa.language_server_pb.RenewTriggerCredentialsRequest) -> (.exa.language_server_pb.RenewTriggerCredentialsResponse)`
+- `RepoAmend(.exa.language_server_pb.RepoAmendRequest) -> (.exa.language_server_pb.RepoAmendResponse)`
+- `RepoCommit(.exa.language_server_pb.RepoCommitRequest) -> (.exa.language_server_pb.RepoCommitResponse)`
+- `RepoSync(.exa.language_server_pb.RepoSyncRequest) -> (.exa.language_server_pb.RepoSyncResponse)`
+- `RepoUpload(.exa.language_server_pb.RepoUploadRequest) -> (.exa.language_server_pb.RepoUploadResponse)`
+- `ReportAgentRemoteSessionPresence(.exa.language_server_pb.ReportAgentRemoteSessionPresenceRequest) -> (.exa.language_server_pb.ReportAgentRemoteSessionPresenceResponse)`
+- `RequestAgentQuota(.exa.language_server_pb.RequestAgentQuotaRequest) -> (.exa.language_server_pb.RequestAgentQuotaResponse)`
+- `RequestAgentStatePageUpdate(.exa.jetski_cortex_pb.AgentStatePageUpdateRequest) -> (.exa.jetski_cortex_pb.AgentStatePageUpdateResponse)`
+- `ResolveAgentTopicMergeSuggestion(.exa.language_server_pb.ResolveAgentTopicMergeSuggestionRequest) -> (.exa.language_server_pb.ResolveAgentTopicMergeSuggestionResponse)`
+- `ResolveCommandPlugin(.exa.language_server_pb.ResolveCommandPluginRequest) -> (.exa.language_server_pb.ResolveCommandPluginResponse)`
+- `ResolveContextUri(.exa.language_server_pb.ResolveContextUriRequest) -> (.exa.language_server_pb.ResolveContextUriResponse)`
+- `ResolveFolder(.exa.language_server_pb.ResolveFolderRequest) -> (.exa.language_server_pb.ResolveFolderResponse)`
+- `ResolveSidecarConfig(.exa.language_server_pb.ResolveSidecarConfigRequest) -> (.exa.language_server_pb.ResolveSidecarConfigResponse)`
+- `ResolveWorkspaceUrlPreview(.exa.language_server_pb.ResolveWorkspaceUrlPreviewRequest) -> (.exa.language_server_pb.ResolveWorkspaceUrlPreviewResponse)`
+- `Restart(.exa.language_server_pb.RestartRequest) -> (.exa.language_server_pb.RestartResponse)`
+- `RetrieveUserQuotaSummary(.exa.language_server_pb.RetrieveUserQuotaSummaryRequest) -> (.exa.language_server_pb.RetrieveUserQuotaSummaryResponse)`
+- `RevertToCascadeStep(.exa.language_server_pb.RevertToCascadeStepRequest) -> (.exa.language_server_pb.RevertToCascadeStepResponse)`
+- `RevokePluginPermissionGrant(.exa.language_server_pb.RevokePluginPermissionGrantRequest) -> (.exa.language_server_pb.RevokePluginPermissionGrantResponse)`
+- `RunCommand(.exa.language_server_pb.RunCommandRequest) -> (.exa.language_server_pb.RunCommandResponse)`
+- `RunTrigger(.exa.language_server_pb.RunTriggerRequest) -> (.exa.language_server_pb.RunTriggerResponse)`
+- `SaveMediaAsArtifact(.exa.language_server_pb.SaveMediaAsArtifactRequest) -> (.exa.language_server_pb.SaveMediaAsArtifactResponse)`
+- `SaveRemoteUserCredential(.exa.language_server_pb.SaveRemoteUserCredentialRequest) -> (.exa.language_server_pb.SaveRemoteUserCredentialResponse)`
+- `ScanSkillsConfigFile(.exa.language_server_pb.ScanSkillsConfigFileRequest) -> (.exa.language_server_pb.ScanSkillsConfigFileResponse)`
+- `SearchAgentRemoteSessionMessages(.exa.language_server_pb.SearchAgentRemoteSessionMessagesRequest) -> (.exa.language_server_pb.SearchAgentRemoteSessionMessagesResponse)`
+- `SearchAgentRemoteSessions(.exa.language_server_pb.SearchAgentRemoteSessionsRequest) -> (.exa.language_server_pb.SearchAgentRemoteSessionsResponse)`
+- `SearchAgentRemoteTopics(.exa.language_server_pb.SearchAgentRemoteTopicsRequest) -> (.exa.language_server_pb.SearchAgentRemoteTopicsResponse)`
+- `SearchCode(.exa.language_server_pb.SearchCodeRequest) -> (.exa.language_server_pb.SearchCodeResponse)`
+- `SearchContext(.exa.language_server_pb.SearchContextRequest) -> (.exa.language_server_pb.SearchContextResponse)`
+- `SearchConversations(.exa.language_server_pb.SearchConversationsRequest) -> (.exa.language_server_pb.SearchConversationsResponse)`
+- `SearchDriveFiles(.exa.language_server_pb.SearchDriveFilesRequest) -> (.exa.language_server_pb.SearchDriveFilesResponse)`
+- `SearchFiles(.exa.language_server_pb.SearchFilesRequest) -> (.exa.language_server_pb.SearchFilesResponse)`
+- `SearchGcpProjects(.exa.language_server_pb.SearchGcpProjectsRequest) -> (.exa.language_server_pb.SearchGcpProjectsResponse)`
+- `SearchMarketplace(.exa.language_server_pb.SearchMarketplaceRequest) -> (.exa.language_server_pb.SearchMarketplaceResponse)`
+- `SelectLicense(.exa.language_server_pb.SelectLicenseRequest) -> (.exa.language_server_pb.SelectLicenseResponse)`
+- `SelfAssignLicense(.exa.language_server_pb.SelfAssignLicenseRequest) -> (.exa.language_server_pb.SelfAssignLicenseResponse)`
+- `SendActionToChatPanel(.exa.language_server_pb.SendActionToChatPanelRequest) -> (.exa.language_server_pb.SendActionToChatPanelResponse)`
+- `SendAgentMessage(.exa.language_server_pb.SendAgentMessageRequest) -> (.exa.language_server_pb.SendAgentMessageResponse)`
+- `SendAudioChunk(.exa.language_server_pb.SendAudioChunkRequest) -> (.exa.language_server_pb.SendAudioChunkResponse)`
+- `SendInputCompletionFeedback(.exa.language_server_pb.SendInputCompletionFeedbackRequest) -> (.exa.language_server_pb.SendInputCompletionFeedbackResponse)`
+- `SendNarrationTurn(.exa.language_server_pb.SendNarrationTurnRequest) -> (.exa.language_server_pb.SendNarrationTurnResponse)`
+- `SendTerminalInput(.exa.language_server_pb.SendTerminalInputRequest) -> (.exa.language_server_pb.SendTerminalInputResponse)`
+- `SendUserCascadeMessage(.exa.language_server_pb.SendUserCascadeMessageRequest) -> (.exa.language_server_pb.SendUserCascadeMessageResponse)`
+- `SetAgentRemoteSessionMessageReaction(.exa.language_server_pb.SetAgentRemoteSessionMessageReactionRequest) -> (.exa.language_server_pb.SetAgentRemoteSessionMessageReactionResponse)`
+- `SetAgentTriggerPaused(.exa.language_server_pb.SetAgentTriggerPausedRequest) -> (.exa.language_server_pb.SetAgentTriggerPausedResponse)`
+- `SetAgentWorkspacePermissions(.exa.language_server_pb.SetAgentWorkspacePermissionsRequest) -> (.exa.language_server_pb.SetAgentWorkspacePermissionsResponse)`
+- `SetBrowserOpenConversation(.exa.language_server_pb.SetBrowserOpenConversationRequest) -> (.exa.language_server_pb.SetBrowserOpenConversationResponse)`
+- `SetCloudCodeURL(.exa.language_server_pb.SetCloudCodeURLRequest) -> (.exa.language_server_pb.SetCloudCodeURLResponse)`
+- `SetDefaultPluginAuthAccount(.exa.language_server_pb.SetDefaultPluginAuthAccountRequest) -> (.exa.language_server_pb.SetDefaultPluginAuthAccountResponse)`
+- `SetDefaultRemotePlugin(.exa.language_server_pb.SetDefaultRemotePluginRequest) -> (.exa.language_server_pb.SetDefaultRemotePluginResponse)`
+- `SetGeminiApiKey(.exa.language_server_pb.SetGeminiApiKeyRequest) -> (.exa.language_server_pb.SetGeminiApiKeyResponse)`
+- `SetMendelFlagOverrides(.exa.language_server_pb.SetMendelFlagOverridesRequest) -> (.exa.language_server_pb.SetMendelFlagOverridesResponse)`
+- `SetPluginAuthAccountLabel(.exa.language_server_pb.SetPluginAuthAccountLabelRequest) -> (.exa.language_server_pb.SetPluginAuthAccountLabelResponse)`
+- `SetProjectArchived(.exa.language_server_pb.SetProjectArchivedRequest) -> (.exa.language_server_pb.SetProjectArchivedResponse)`
+- `SetUserInfo(.exa.language_server_pb.SetUserInfoRequest) -> (.exa.language_server_pb.SetUserInfoResponse)`
+- `SetUserSettings(.exa.language_server_pb.SetUserSettingsRequest) -> (.exa.language_server_pb.SetUserSettingsResponse)`
+- `SetWorkingDirectories(.exa.language_server_pb.SetWorkingDirectoriesRequest) -> (.exa.language_server_pb.SetWorkingDirectoriesResponse)`
+- `SetWorkspaceTrust(.exa.language_server_pb.SetWorkspaceTrustRequest) -> (.exa.language_server_pb.SetWorkspaceTrustResponse)`
+- `SetupJetskiChat(.exa.language_server_pb.SetupJetskiChatRequest) -> (stream .exa.language_server_pb.SetupJetskiChatResponse)`
+- `SignInPluginAuthProvider(.exa.language_server_pb.SignInPluginAuthProviderRequest) -> (.exa.language_server_pb.SignInPluginAuthProviderResponse)`
+- `SignOutPluginAuthProvider(.exa.language_server_pb.SignOutPluginAuthProviderRequest) -> (.exa.language_server_pb.SignOutPluginAuthProviderResponse)`
+- `SignalExecutableIdle(.exa.language_server_pb.SignalExecutableIdleRequest) -> (.exa.language_server_pb.SignalExecutableIdleResponse)`
+- `SimulateSegFault(.exa.language_server_pb.SimulateSegFaultRequest) -> (.exa.language_server_pb.SimulateSegFaultResponse)`
+- `SkipBrowserSubagent(.exa.language_server_pb.SkipBrowserSubagentRequest) -> (.exa.language_server_pb.SkipBrowserSubagentResponse)`
+- `SmartFocusConversation(.exa.language_server_pb.SmartFocusConversationRequest) -> (.exa.language_server_pb.SmartFocusConversationResponse)`
+- `SmartOpenBrowser(.exa.language_server_pb.SmartOpenBrowserRequest) -> (.exa.language_server_pb.SmartOpenBrowserResponse)`
+- `StartBattleMode(.exa.language_server_pb.StartBattleModeRequest) -> (.exa.language_server_pb.StartBattleModeResponse)`
+- `StartCascade(.exa.language_server_pb.StartCascadeRequest) -> (.exa.language_server_pb.StartCascadeResponse)`
+- `StartMcpOAuthSignIn(.exa.language_server_pb.StartMcpOAuthSignInRequest) -> (.exa.language_server_pb.StartMcpOAuthSignInResponse)`
+- `StartNarration(.exa.language_server_pb.StartNarrationRequest) -> (stream .exa.language_server_pb.StreamNarrationResponse)`
+- `StartPluginAuthSignIn(.exa.language_server_pb.StartPluginAuthSignInRequest) -> (.exa.language_server_pb.StartPluginAuthSignInResponse)`
+- `StatUri(.exa.language_server_pb.StatUriRequest) -> (.exa.language_server_pb.StatUriResponse)`
+- `StreamAgentStateUpdates(.exa.jetski_cortex_pb.StreamAgentStateUpdatesRequest) -> (stream .exa.jetski_cortex_pb.StreamAgentStateUpdatesResponse)`
+- `StreamAudioTranscription(.exa.language_server_pb.StartAudioTranscriptionRequest) -> (stream .exa.language_server_pb.StreamAudioTranscriptionResponse)`
+- `StreamCascadeReactiveUpdates(.exa.reactive_component_pb.StreamReactiveUpdatesRequest) -> (stream .exa.reactive_component_pb.StreamReactiveUpdatesResponse)`
+- `StreamModelResponse(.exa.language_server_pb.GetModelResponseRequest) -> (stream .exa.language_server_pb.StreamModelResponseResponse)`
+- `StreamPreviewAgentRemoteTopicRoute(.exa.language_server_pb.PreviewAgentRemoteTopicRouteRequest) -> (stream .exa.language_server_pb.StreamPreviewAgentRemoteTopicRouteResponse)`
+- `StreamSearchCode(.exa.language_server_pb.SearchCodeRequest) -> (stream .exa.language_server_pb.StreamSearchCodeResponse)`
+- `StreamTerminalOutput(.exa.language_server_pb.StreamTerminalOutputRequest) -> (stream .exa.language_server_pb.StreamTerminalOutputResponse)`
+- `StreamTerminalShellCommand(stream .exa.codeium_common_pb.TerminalShellCommandStreamChunk) -> (.exa.language_server_pb.StreamTerminalShellCommandResponse)`
+- `SubmitLoginAuthCode(.exa.language_server_pb.SubmitLoginAuthCodeRequest) -> (.exa.language_server_pb.SubmitLoginAuthCodeResponse)`
+- `SubscribeToAgentBrowserRequests(.exa.language_server_pb.SubscribeToAgentBrowserRequestsRequest) -> (stream .exa.language_server_pb.SubscribeToAgentBrowserRequestsResponse)`
+- `SubscribeToMcpServerStates(.exa.language_server_pb.SubscribeToMcpServerStatesRequest) -> (stream .exa.language_server_pb.SubscribeToMcpServerStatesResponse)`
+- `SubscribeToPlugins(.exa.language_server_pb.SubscribeToPluginsRequest) -> (stream .exa.language_server_pb.SubscribeToPluginsResponse)`
+- `SubscribeToRemoteControlLocations(.exa.language_server_pb.SubscribeToRemoteControlLocationsRequest) -> (stream .exa.language_server_pb.SubscribeToRemoteControlLocationsResponse)`
+- `SubscribeToSidecars(.exa.language_server_pb.SubscribeToSidecarsRequest) -> (stream .exa.language_server_pb.SubscribeToSidecarsResponse)`
+- `SwitchLoginToAuthCode(.exa.language_server_pb.SwitchLoginToAuthCodeRequest) -> (.exa.language_server_pb.SwitchLoginToAuthCodeResponse)`
+- `SyncAgentEnvironment(.exa.language_server_pb.SyncAgentEnvironmentRequest) -> (.exa.language_server_pb.SyncAgentEnvironmentResponse)`
+- `ToggleMcpServer(.exa.language_server_pb.ToggleMcpServerRequest) -> (.exa.language_server_pb.ToggleMcpServerResponse)`
+- `UnmergeAgentRemoteTopic(.exa.language_server_pb.UnmergeAgentRemoteTopicRequest) -> (.exa.language_server_pb.UnmergeAgentRemoteTopicResponse)`
+- `UpdateAgent(.exa.language_server_pb.UpdateAgentRequest) -> (.exa.language_server_pb.UpdateAgentResponse)`
+- `UpdateAgentBrowserSubscription(.exa.language_server_pb.UpdateAgentBrowserSubscriptionRequest) -> (.exa.language_server_pb.UpdateAgentBrowserSubscriptionResponse)`
+- `UpdateAgentConfig(.exa.language_server_pb.UpdateAgentConfigRequest) -> (.exa.language_server_pb.UpdateAgentConfigResponse)`
+- `UpdateAgentFeedView(.exa.language_server_pb.UpdateAgentFeedViewRequest) -> (.exa.language_server_pb.UpdateAgentFeedViewResponse)`
+- `UpdateAgentRemoteSession(.exa.language_server_pb.UpdateAgentRemoteSessionRequest) -> (.exa.language_server_pb.UpdateAgentRemoteSessionResponse)`
+- `UpdateAgentRemoteSessionViewerState(.exa.language_server_pb.UpdateAgentRemoteSessionViewerStateRequest) -> (.exa.language_server_pb.UpdateAgentRemoteSessionViewerStateResponse)`
+- `UpdateClientStorageItems(.exa.language_server_pb.UpdateClientStorageItemsRequest) -> (.exa.language_server_pb.UpdateClientStorageItemsResponse)`
+- `UpdateConversationAnnotations(.exa.language_server_pb.UpdateConversationAnnotationsRequest) -> (.exa.language_server_pb.UpdateConversationAnnotationsResponse)`
+- `UpdateCustomization(.exa.language_server_pb.UpdateCustomizationRequest) -> (.exa.language_server_pb.UpdateCustomizationResponse)`
+- `UpdateCustomizationPathsFile(.exa.language_server_pb.UpdateCustomizationPathsFileRequest) -> (.exa.language_server_pb.UpdateCustomizationPathsFileResponse)`
+- `UpdatePRForWorktree(.exa.language_server_pb.UpdatePRForWorktreeRequest) -> (.exa.language_server_pb.UpdatePRForWorktreeResponse)`
+- `UpdatePermissionSettings(.exa.language_server_pb.UpdatePermissionSettingsRequest) -> (.exa.language_server_pb.UpdatePermissionSettingsResponse)`
+- `UpdateProject(.exa.language_server_pb.UpdateProjectRequest) -> (.exa.language_server_pb.UpdateProjectResponse)`
+- `UpdateTrigger(.exa.language_server_pb.UpdateTriggerRequest) -> (.exa.language_server_pb.UpdateTriggerResponse)`
+- `UploadAgentRemoteSessionAttachment(.exa.language_server_pb.UploadAgentRemoteSessionAttachmentRequest) -> (.exa.language_server_pb.UploadAgentRemoteSessionAttachmentResponse)`
+- `UploadRemoteSkill(.exa.language_server_pb.UploadRemoteSkillRequest) -> (.exa.language_server_pb.UploadRemoteSkillResponse)`
+- `UploadToDrive(.exa.language_server_pb.UploadToDriveRequest) -> (.exa.language_server_pb.UploadToDriveResponse)`
+- `ValidateProject(.exa.language_server_pb.ValidateProjectRequest) -> (.exa.language_server_pb.ValidateProjectResponse)`
+- `ValidateRemotePluginSession(.exa.language_server_pb.ValidateRemotePluginSessionRequest) -> (.exa.language_server_pb.ValidateRemotePluginSessionResponse)`
+- `ValidateTerminalSetupScript(.exa.language_server_pb.ValidateTerminalSetupScriptRequest) -> (.exa.language_server_pb.ValidateTerminalSetupScriptResponse)`
+- `WaitForConversationFullyIdle(.exa.language_server_pb.WaitForConversationFullyIdleRequest) -> (.exa.language_server_pb.WaitForConversationFullyIdleResponse)`
+- `WarmUpAgentProcess(.exa.language_server_pb.WarmUpAgentProcessRequest) -> (.exa.language_server_pb.WarmUpAgentProcessResponse)`
+- `WarmUpEnvironment(.exa.language_server_pb.WarmUpEnvironmentRequest) -> (.exa.language_server_pb.WarmUpEnvironmentResponse)`
+- `WatchAgentRemoteSession(.exa.language_server_pb.WatchAgentRemoteSessionRequest) -> (stream .exa.language_server_pb.WatchAgentRemoteSessionResponse)`
+- `WatchDirectory(.exa.language_server_pb.WatchDirectoryRequest) -> (stream .exa.language_server_pb.WatchDirectoryResponse)`
+- `WatchVersionControlState(.exa.language_server_pb.WatchVersionControlStateRequest) -> (stream .exa.language_server_pb.WatchVersionControlStateResponse)`
+- `WriteAgentFile(.exa.language_server_pb.WriteAgentFileRequest) -> (.exa.language_server_pb.WriteAgentFileResponse)`
+- `WriteFile(.exa.language_server_pb.WriteFileRequest) -> (.exa.language_server_pb.WriteFileResponse)`
+
+### `google.gca.aicode.v1main.JetskiRemoteAgentProxyService` (219 methods)
+- Source descriptor: `google/gca/aicode/v1main/remote_agent_proxy.proto`
+
+- `AckAgentCoordinationMention(.google.gca.aicode.v1main.AckAgentCoordinationMentionRequest) -> (.google.gca.aicode.v1main.AckAgentCoordinationMentionResponse)`
+- `AddPermissionGrants(.google.gca.aicode.v1main.AddPermissionGrantsRequest) -> (.google.gca.aicode.v1main.AddPermissionGrantsResponse)`
+- `AppendAgentCoordinationMessage(.google.gca.aicode.v1main.AppendAgentCoordinationMessageRequest) -> (.google.gca.aicode.v1main.AppendAgentCoordinationMessageResponse)`
+- `AppendAgentRemoteSessionMessage(.google.gca.aicode.v1main.AppendAgentRemoteSessionMessageRequest) -> (.google.gca.aicode.v1main.AppendAgentRemoteSessionMessageResponse)`
+- `AskSideQuestion(.google.gca.aicode.v1main.AskSideQuestionRequest) -> (.google.gca.aicode.v1main.AskSideQuestionResponse)`
+- `CallMcpAppTool(.google.gca.aicode.v1main.CallMcpAppToolRequest) -> (.google.gca.aicode.v1main.CallMcpAppToolResponse)`
+- `CancelAgentRemoteSessionMessage(.google.gca.aicode.v1main.CancelAgentRemoteSessionMessageRequest) -> (.google.gca.aicode.v1main.CancelAgentRemoteSessionMessageResponse)`
+- `CancelAgentTurn(.google.gca.aicode.v1main.CancelAgentTurnRequest) -> (.google.gca.aicode.v1main.CancelAgentTurnResponse)`
+- `CancelCascade(.google.gca.aicode.v1main.CancelCascadeRequest) -> (.google.gca.aicode.v1main.CancelCascadeResponse)`
+- `ClaimAgentOutboundDeliveries(.google.gca.aicode.v1main.ClaimAgentOutboundDeliveriesRequest) -> (.google.gca.aicode.v1main.ClaimAgentOutboundDeliveriesResponse)`
+- `ClaimWatcherLease(.google.gca.aicode.v1main.ClaimWatcherLeaseRequest) -> (.google.gca.aicode.v1main.ClaimWatcherLeaseResponse)`
+- `CloseTerminal(.google.gca.aicode.v1main.CloseTerminalRequest) -> (.google.gca.aicode.v1main.CloseTerminalResponse)`
+- `ConnectSandboxWebRtc(.google.gca.aicode.v1main.ConnectSandboxWebRtcRequest) -> (.google.gca.aicode.v1main.ConnectSandboxWebRtcResponse)`
+- `CreateAgent(.google.gca.aicode.v1main.CreateAgentRequest) -> (.google.gca.aicode.v1main.CreateAgentResponse)`
+- `CreateAgentDirectory(.google.gca.aicode.v1main.CreateAgentDirectoryRequest) -> (.google.gca.aicode.v1main.CreateAgentDirectoryResponse)`
+- `CreateAgentFeedView(.google.gca.aicode.v1main.CreateAgentFeedViewRequest) -> (.google.gca.aicode.v1main.CreateAgentFeedViewResponse)`
+- `CreateAgentRemoteSession(.google.gca.aicode.v1main.CreateAgentRemoteSessionRequest) -> (.google.gca.aicode.v1main.CreateAgentRemoteSessionResponse)`
+- `CreateProject(.google.gca.aicode.v1main.CreateProjectRequest) -> (.google.gca.aicode.v1main.CreateProjectResponse)`
+- `CreateSandboxWebPreview(.google.gca.aicode.v1main.CreateSandboxWebPreviewRequest) -> (.google.gca.aicode.v1main.CreateSandboxWebPreviewResponse)`
+- `CreateTerminal(.google.gca.aicode.v1main.CreateTerminalRequest) -> (.google.gca.aicode.v1main.CreateTerminalResponse)`
+- `CreateTrigger(.google.gca.aicode.v1main.CreateTriggerRequest) -> (.google.gca.aicode.v1main.CreateTriggerResponse)`
+- `CreateUserPlugin(.google.gca.aicode.v1main.CreateUserPluginRequest) -> (.google.gca.aicode.v1main.UserPlugin)`
+- `CreateWorkspace(.google.gca.aicode.v1main.CreateWorkspaceRequest) -> (.google.gca.aicode.v1main.CreateWorkspaceResponse)`
+- `DeleteAgent(.google.gca.aicode.v1main.DeleteAgentRequest) -> (.google.gca.aicode.v1main.DeleteAgentResponse)`
+- `DeleteAgentFeedView(.google.gca.aicode.v1main.DeleteAgentFeedViewRequest) -> (.google.gca.aicode.v1main.DeleteAgentFeedViewResponse)`
+- `DeleteAgentFile(.google.gca.aicode.v1main.DeleteAgentFileRequest) -> (.google.gca.aicode.v1main.DeleteAgentFileResponse)`
+- `DeleteAgentMessage(.google.gca.aicode.v1main.DeleteAgentMessageRequest) -> (.google.gca.aicode.v1main.DeleteAgentMessageResponse)`
+- `DeleteAllUserData(.google.gca.aicode.v1main.DeleteAllUserDataRequest) -> (.google.gca.aicode.v1main.DeleteAllUserDataResponse)`
+- `DeleteConversation(.google.gca.aicode.v1main.DeleteConversationRequest) -> (.google.gca.aicode.v1main.DeleteConversationResponse)`
+- `DeleteProject(.google.gca.aicode.v1main.DeleteProjectRequest) -> (.google.gca.aicode.v1main.DeleteProjectResponse)`
+- `DeleteRemoteControlCache(.google.gca.aicode.v1main.DeleteRemoteControlCacheRequest) -> (.google.gca.aicode.v1main.DeleteRemoteControlCacheResponse)`
+- `DeleteSkill(.google.gca.aicode.v1main.DeleteSkillRequest) -> (.google.gca.aicode.v1main.DeleteSkillResponse)`
+- `DeleteTrigger(.google.gca.aicode.v1main.DeleteTriggerRequest) -> (.google.gca.aicode.v1main.DeleteTriggerResponse)`
+- `DeleteUserCredential(.google.gca.aicode.v1main.DeleteUserCredentialRequest) -> (.google.gca.aicode.v1main.DeleteUserCredentialResponse)`
+- `DeleteUserPlugin(.google.gca.aicode.v1main.DeleteUserPluginRequest) -> (.google.gca.aicode.v1main.DeleteUserPluginResponse)`
+- `DeleteVoiceTrajectories(.google.gca.aicode.v1main.DeleteVoiceTrajectoriesRequest) -> (.google.gca.aicode.v1main.DeleteVoiceTrajectoriesResponse)`
+- `DeliverAgentEvent(.google.gca.aicode.v1main.DeliverAgentEventRequest) -> (.google.gca.aicode.v1main.DeliverAgentEventResponse)`
+- `DeliverPendingAgentRemoteSessionMessages(.google.gca.aicode.v1main.DeliverPendingAgentRemoteSessionMessagesRequest) -> (.google.gca.aicode.v1main.DeliverPendingAgentRemoteSessionMessagesResponse)`
+- `DeliverPendingEvents(.google.gca.aicode.v1main.DeliverPendingEventsRequest) -> (.google.gca.aicode.v1main.DeliverPendingEventsResponse)`
+- `DisableAgent(.google.gca.aicode.v1main.DisableAgentRequest) -> (.google.gca.aicode.v1main.DisableAgentResponse)`
+- `DisconnectPlugin(.google.gca.aicode.v1main.DisconnectPluginRequest) -> (.google.gca.aicode.v1main.DisconnectPluginResponse)`
+- `EliminateBattleModeArm(.google.gca.aicode.v1main.EliminateBattleModeArmRequest) -> (.google.gca.aicode.v1main.EliminateBattleModeArmResponse)`
+- `EnableAgent(.google.gca.aicode.v1main.EnableAgentRequest) -> (.google.gca.aicode.v1main.EnableAgentResponse)`
+- `EndBattleMode(.google.gca.aicode.v1main.EndBattleModeRequest) -> (.google.gca.aicode.v1main.EndBattleModeResponse)`
+- `EnsureEnvironment(.google.gca.aicode.v1main.EnsureEnvironmentRequest) -> (.google.gca.aicode.v1main.EnsureEnvironmentResponse)`
+- `FetchAdminControls(.google.gca.aicode.v1main.FetchAdminControlsRequest) -> (.google.gca.aicode.v1main.FetchAdminControlsResponse)`
+- `FetchSandboxPort(.google.gca.aicode.v1main.FetchSandboxPortRequest) -> (.google.gca.aicode.v1main.FetchSandboxPortResponse)`
+- `ForkConversation(.google.gca.aicode.v1main.ForkConversationRequest) -> (.google.gca.aicode.v1main.ForkConversationResponse)`
+- `GenerateAgentAvatars(.google.gca.aicode.v1main.GenerateAgentAvatarsRequest) -> (.google.gca.aicode.v1main.GenerateAgentAvatarsResponse)`
+- `GenerateConversationTitle(.google.gca.aicode.v1main.GenerateConversationTitleRequest) -> (.google.gca.aicode.v1main.GenerateConversationTitleResponse)`
+- `GeneratePluginAccessToken(.google.gca.aicode.v1main.GeneratePluginAccessTokenRequest) -> (.google.gca.aicode.v1main.GeneratePluginAccessTokenResponse)`
+- `GenerateText(.google.gca.aicode.v1main.GenerateTextRequest) -> (.google.gca.aicode.v1main.GenerateTextResponse)`
+- `GetAgent(.google.gca.aicode.v1main.GetAgentRequest) -> (.google.gca.aicode.v1main.GetAgentResponse)`
+- `GetAgentConfig(.google.gca.aicode.v1main.GetAgentConfigRequest) -> (.google.gca.aicode.v1main.GetAgentConfigResponse)`
+- `GetAgentMemory(.google.gca.aicode.v1main.GetAgentMemoryRequest) -> (.google.gca.aicode.v1main.GetAgentMemoryResponse)`
+- `GetAgentRemoteSession(.google.gca.aicode.v1main.GetAgentRemoteSessionRequest) -> (.google.gca.aicode.v1main.GetAgentRemoteSessionResponse)`
+- `GetAgentRemoteSessionAttachment(.google.gca.aicode.v1main.GetAgentRemoteSessionAttachmentRequest) -> (.google.gca.aicode.v1main.GetAgentRemoteSessionAttachmentResponse)`
+- `GetAgentRemoteSessionPresence(.google.gca.aicode.v1main.GetAgentRemoteSessionPresenceRequest) -> (.google.gca.aicode.v1main.GetAgentRemoteSessionPresenceResponse)`
+- `GetAgentRemoteSessionReadReceipts(.google.gca.aicode.v1main.GetAgentRemoteSessionReadReceiptsRequest) -> (.google.gca.aicode.v1main.GetAgentRemoteSessionReadReceiptsResponse)`
+- `GetAgentRemoteSessionUnreadStates(.google.gca.aicode.v1main.GetAgentRemoteSessionUnreadStatesRequest) -> (.google.gca.aicode.v1main.GetAgentRemoteSessionUnreadStatesResponse)`
+- `GetCascadeNuxes(.google.gca.aicode.v1main.GetCascadeNuxesRequest) -> (.google.gca.aicode.v1main.GetCascadeNuxesResponse)`
+- `GetChangelistStatus(.google.gca.aicode.v1main.GetChangelistStatusRequest) -> (.google.gca.aicode.v1main.GetChangelistStatusResponse)`
+- `GetClientStorageItems(.google.gca.aicode.v1main.GetClientStorageItemsRequest) -> (.google.gca.aicode.v1main.GetClientStorageItemsResponse)`
+- `GetCodeActionDiff(.google.gca.aicode.v1main.GetCodeActionDiffRequest) -> (.google.gca.aicode.v1main.GetCodeActionDiffResponse)`
+- `GetConversation(.google.gca.aicode.v1main.GetConversationRequest) -> (.google.gca.aicode.v1main.GetConversationResponse)`
+- `GetConversationSidecarLogs(.google.gca.aicode.v1main.GetConversationSidecarLogsRequest) -> (.google.gca.aicode.v1main.GetConversationSidecarLogsResponse)`
+- `GetGitHubPullRequests(.google.gca.aicode.v1main.GetGitHubPullRequestsRequest) -> (.google.gca.aicode.v1main.GetGitHubPullRequestsResponse)`
+- `GetMarketplaceCustomization(.google.gca.aicode.v1main.GetMarketplaceCustomizationRequest) -> (.google.gca.aicode.v1main.GetMarketplaceCustomizationResponse)`
+- `GetMarketplaceFeatured(.google.gca.aicode.v1main.GetMarketplaceFeaturedRequest) -> (.google.gca.aicode.v1main.GetMarketplaceFeaturedResponse)`
+- `GetMcpAppResource(.google.gca.aicode.v1main.GetMcpAppResourceRequest) -> (.google.gca.aicode.v1main.GetMcpAppResourceResponse)`
+- `GetMendelFlags(.google.gca.aicode.v1main.GetMendelFlagsRequest) -> (.google.gca.aicode.v1main.GetMendelFlagsResponse)`
+- `GetOperation(.google.longrunning.GetOperationRequest) -> (.google.longrunning.Operation)`
+- `GetPermissionSettings(.google.gca.aicode.v1main.GetPermissionSettingsRequest) -> (.google.gca.aicode.v1main.GetPermissionSettingsResponse)`
+- `GetPluginDetails(.google.gca.aicode.v1main.GetPluginDetailsRequest) -> (.google.gca.aicode.v1main.GetPluginDetailsResponse)`
+- `GetSwarmOverview(.google.gca.aicode.v1main.GetSwarmOverviewRequest) -> (.google.gca.aicode.v1main.GetSwarmOverviewResponse)`
+- `GetTurnDiff(.google.gca.aicode.v1main.GetTurnDiffRequest) -> (.google.gca.aicode.v1main.GetTurnDiffResponse)`
+- `GetUserAccountSettings(.google.gca.aicode.v1main.GetUserAccountSettingsRequest) -> (.google.gca.aicode.v1main.GetUserAccountSettingsResponse)`
+- `GetUserDataDeletionStatus(.google.gca.aicode.v1main.GetUserDataDeletionStatusRequest) -> (.google.gca.aicode.v1main.GetUserDataDeletionStatusResponse)`
+- `GetUserProfile(.google.gca.aicode.v1main.GetUserProfileRequest) -> (.google.gca.aicode.v1main.GetUserProfileResponse)`
+- `GetUserQuotaSummary(.google.gca.aicode.v1main.GetUserQuotaSummaryRequest) -> (.google.gca.aicode.v1main.GetUserQuotaSummaryResponse)`
+- `GetVersionControlCommitDetails(.google.gca.aicode.v1main.GetVersionControlCommitDetailsRequest) -> (.google.gca.aicode.v1main.GetVersionControlCommitDetailsResponse)`
+- `GetVersionControlState(.google.gca.aicode.v1main.GetVersionControlStateRequest) -> (.google.gca.aicode.v1main.GetVersionControlStateResponse)`
+- `GetVoiceTrajectoryDebug(.google.gca.aicode.v1main.GetVoiceTrajectoryDebugRequest) -> (.exa.remote_agent_proxy_pb.VoiceTrajectory)`
+- `HandleCascadeUserInteraction(.google.gca.aicode.v1main.HandleCascadeUserInteractionRequest) -> (.google.gca.aicode.v1main.HandleCascadeUserInteractionResponse)`
+- `InstallCustomization(.google.gca.aicode.v1main.InstallCustomizationRequest) -> (.google.gca.aicode.v1main.InstallCustomizationResponse)`
+- `InstallPlugin(.google.gca.aicode.v1main.InstallPluginRequest) -> (.google.gca.aicode.v1main.InstallPluginResponse)`
+- `InvokeSubservice(.google.gca.aicode.v1main.InvokeSubserviceRequest) -> (.google.gca.aicode.v1main.InvokeSubserviceResponse)`
+- `LaunchMcpApp(.google.gca.aicode.v1main.LaunchMcpAppRequest) -> (.google.gca.aicode.v1main.LaunchMcpAppResponse)`
+- `ListAgentArtifacts(.google.gca.aicode.v1main.ListAgentArtifactsRequest) -> (.google.gca.aicode.v1main.ListAgentArtifactsResponse)`
+- `ListAgentBlueprints(.google.gca.aicode.v1main.ListAgentBlueprintsRequest) -> (.google.gca.aicode.v1main.ListAgentBlueprintsResponse)`
+- `ListAgentConfiguredPlugins(.google.gca.aicode.v1main.ListAgentConfiguredPluginsRequest) -> (.google.gca.aicode.v1main.ListAgentConfiguredPluginsResponse)`
+- `ListAgentConversations(.google.gca.aicode.v1main.ListAgentConversationsRequest) -> (.google.gca.aicode.v1main.ListAgentConversationsResponse)`
+- `ListAgentCoordinationMessages(.google.gca.aicode.v1main.ListAgentCoordinationMessagesRequest) -> (.google.gca.aicode.v1main.ListAgentCoordinationMessagesResponse)`
+- `ListAgentFeedViews(.google.gca.aicode.v1main.ListAgentFeedViewsRequest) -> (.google.gca.aicode.v1main.ListAgentFeedViewsResponse)`
+- `ListAgentFiles(.google.gca.aicode.v1main.ListAgentFilesRequest) -> (.google.gca.aicode.v1main.ListAgentFilesResponse)`
+- `ListAgentInvitations(.google.gca.aicode.v1main.ListAgentInvitationsRequest) -> (.google.gca.aicode.v1main.ListAgentInvitationsResponse)`
+- `ListAgentMemories(.google.gca.aicode.v1main.ListAgentMemoriesRequest) -> (.google.gca.aicode.v1main.ListAgentMemoriesResponse)`
+- `ListAgentMemoryGroups(.google.gca.aicode.v1main.ListAgentMemoryGroupsRequest) -> (.google.gca.aicode.v1main.ListAgentMemoryGroupsResponse)`
+- `ListAgentParticipants(.google.gca.aicode.v1main.ListAgentParticipantsRequest) -> (.google.gca.aicode.v1main.ListAgentParticipantsResponse)`
+- `ListAgentRemoteSessionMessages(.google.gca.aicode.v1main.ListAgentRemoteSessionMessagesRequest) -> (.google.gca.aicode.v1main.ListAgentRemoteSessionMessagesResponse)`
+- `ListAgentRemoteSessions(.google.gca.aicode.v1main.ListAgentRemoteSessionsRequest) -> (.google.gca.aicode.v1main.ListAgentRemoteSessionsResponse)`
+- `ListAgentRuns(.google.gca.aicode.v1main.ListAgentRunsRequest) -> (.google.gca.aicode.v1main.ListAgentRunsResponse)`
+- `ListAgentSidecars(.google.gca.aicode.v1main.ListAgentSidecarsRequest) -> (.google.gca.aicode.v1main.ListAgentSidecarsResponse)`
+- `ListAgentTopicMergeSuggestions(.google.gca.aicode.v1main.ListAgentTopicMergeSuggestionsRequest) -> (.google.gca.aicode.v1main.ListAgentTopicMergeSuggestionsResponse)`
+- `ListAgentTriggers(.google.gca.aicode.v1main.ListAgentTriggersRequest) -> (.google.gca.aicode.v1main.ListAgentTriggersResponse)`
+- `ListAgentWorkspacePermissions(.google.gca.aicode.v1main.ListAgentWorkspacePermissionsRequest) -> (.google.gca.aicode.v1main.ListAgentWorkspacePermissionsResponse)`
+- `ListAgents(.google.gca.aicode.v1main.ListAgentsRequest) -> (.google.gca.aicode.v1main.ListAgentsResponse)`
+- `ListAvailableModels(.google.gca.aicode.v1main.ListAvailableModelsRequest) -> (.google.gca.aicode.v1main.ListAvailableModelsResponse)`
+- `ListAvailableResources(.google.gca.aicode.v1main.ListAvailableResourcesRequest) -> (.google.gca.aicode.v1main.ListAvailableResourcesResponse)`
+- `ListConversationSidecars(.google.gca.aicode.v1main.ListConversationSidecarsRequest) -> (.google.gca.aicode.v1main.ListConversationSidecarsResponse)`
+- `ListConversations(.google.gca.aicode.v1main.ListConversationsRequest) -> (.google.gca.aicode.v1main.ListConversationsResponse)`
+- `ListCustomizations(.google.gca.aicode.v1main.ListCustomizationsRequest) -> (.google.gca.aicode.v1main.ListCustomizationsResponse)`
+- `ListEnvironmentSidecars(.google.gca.aicode.v1main.ListEnvironmentSidecarsRequest) -> (.google.gca.aicode.v1main.ListEnvironmentSidecarsResponse)`
+- `ListEnvironments(.google.gca.aicode.v1main.ListEnvironmentsRequest) -> (.google.gca.aicode.v1main.ListEnvironmentsResponse)`
+- `ListIdentities(.google.gca.aicode.v1main.ListIdentitiesRequest) -> (.google.gca.aicode.v1main.ListIdentitiesResponse)`
+- `ListInstalledPlugins(.google.gca.aicode.v1main.ListInstalledPluginsRequest) -> (.google.gca.aicode.v1main.ListInstalledPluginsResponse)`
+- `ListMcpServerTools(.google.gca.aicode.v1main.ListMcpServerToolsRequest) -> (.google.gca.aicode.v1main.ListMcpServerToolsResponse)`
+- `ListPluginInstallations(.google.gca.aicode.v1main.ListPluginInstallationsRequest) -> (.google.gca.aicode.v1main.ListPluginInstallationsResponse)`
+- `ListPlugins(.google.gca.aicode.v1main.ListPluginsRequest) -> (.google.gca.aicode.v1main.ListPluginsResponse)`
+- `ListProjectResources(.google.gca.aicode.v1main.ListProjectResourcesRequest) -> (.google.gca.aicode.v1main.ListProjectResourcesResponse)`
+- `ListProjects(.google.gca.aicode.v1main.ListProjectsRequest) -> (.google.gca.aicode.v1main.ListProjectsResponse)`
+- `ListResourceProviders(.google.gca.aicode.v1main.ListResourceProvidersRequest) -> (.google.gca.aicode.v1main.ListResourceProvidersResponse)`
+- `ListSlashCommands(.google.gca.aicode.v1main.ListSlashCommandsRequest) -> (.google.gca.aicode.v1main.ListSlashCommandsResponse)`
+- `ListSwarmMembers(.google.gca.aicode.v1main.ListSwarmMembersRequest) -> (.google.gca.aicode.v1main.ListSwarmMembersResponse)`
+- `ListSwarmMessages(.google.gca.aicode.v1main.ListSwarmMessagesRequest) -> (.google.gca.aicode.v1main.ListSwarmMessagesResponse)`
+- `ListTerminals(.google.gca.aicode.v1main.ListTerminalsRequest) -> (.google.gca.aicode.v1main.ListTerminalsResponse)`
+- `ListTriggerOptions(.google.gca.aicode.v1main.ListTriggerOptionsRequest) -> (.google.gca.aicode.v1main.ListTriggerOptionsResponse)`
+- `ListTriggers(.google.gca.aicode.v1main.ListTriggersRequest) -> (.google.gca.aicode.v1main.ListTriggersResponse)`
+- `ListUserCredentials(.google.gca.aicode.v1main.ListUserCredentialsRequest) -> (.google.gca.aicode.v1main.ListUserCredentialsResponse)`
+- `ListUserPlugins(.google.gca.aicode.v1main.ListUserPluginsRequest) -> (.google.gca.aicode.v1main.ListUserPluginsResponse)`
+- `ListVoiceTrajectories(.google.gca.aicode.v1main.ListVoiceTrajectoriesRequest) -> (.google.gca.aicode.v1main.ListVoiceTrajectoriesResponse)`
+- `ListWorkspaces(.google.gca.aicode.v1main.ListWorkspacesRequest) -> (.google.gca.aicode.v1main.ListWorkspacesResponse)`
+- `LookupRemoteControlCaches(.google.gca.aicode.v1main.LookupRemoteControlCachesRequest) -> (.google.gca.aicode.v1main.LookupRemoteControlCachesResponse)`
+- `ManageAgentMembership(.google.gca.aicode.v1main.ManageAgentMembershipRequest) -> (.google.gca.aicode.v1main.ManageAgentMembershipResponse)`
+- `ManageConversationSidecar(.google.gca.aicode.v1main.ManageConversationSidecarRequest) -> (.google.gca.aicode.v1main.ManageConversationSidecarResponse)`
+- `MergeAgentRemoteTopics(.google.gca.aicode.v1main.MergeAgentRemoteTopicsRequest) -> (.google.gca.aicode.v1main.MergeAgentRemoteTopicsResponse)`
+- `NotifyAgentRemoteSessionParent(.google.gca.aicode.v1main.NotifyAgentRemoteSessionParentRequest) -> (.google.gca.aicode.v1main.NotifyAgentRemoteSessionParentResponse)`
+- `PreviewAgentRemoteTopicRoute(.google.gca.aicode.v1main.PreviewAgentRemoteTopicRouteRequest) -> (.google.gca.aicode.v1main.PreviewAgentRemoteTopicRouteResponse)`
+- `ReadAgentFile(.google.gca.aicode.v1main.ReadAgentFileRequest) -> (.google.gca.aicode.v1main.ReadAgentFileResponse)`
+- `ReadDir(.google.gca.aicode.v1main.ReadDirRequest) -> (.google.gca.aicode.v1main.ReadDirResponse)`
+- `ReadFile(.google.gca.aicode.v1main.ReadFileRequest) -> (.google.gca.aicode.v1main.ReadFileResponse)`
+- `ReadProjectResource(.google.gca.aicode.v1main.ReadProjectResourceRequest) -> (.google.gca.aicode.v1main.ReadProjectResourceResponse)`
+- `RefreshWorkspaceWatch(.google.gca.aicode.v1main.RefreshWorkspaceWatchRequest) -> (.google.gca.aicode.v1main.RefreshWorkspaceWatchResponse)`
+- `RegenerateAgentAvatar(.google.gca.aicode.v1main.RegenerateAgentAvatarRequest) -> (.google.gca.aicode.v1main.RegenerateAgentAvatarResponse)`
+- `ReleaseWatcherLease(.google.gca.aicode.v1main.ReleaseWatcherLeaseRequest) -> (.google.gca.aicode.v1main.ReleaseWatcherLeaseResponse)`
+- `RemovePermissionGrants(.google.gca.aicode.v1main.RemovePermissionGrantsRequest) -> (.google.gca.aicode.v1main.RemovePermissionGrantsResponse)`
+- `RenewTriggerCredentials(.google.gca.aicode.v1main.RenewTriggerCredentialsRequest) -> (.google.gca.aicode.v1main.RenewTriggerCredentialsResponse)`
+- `ReportAgentRemoteSessionPresence(.google.gca.aicode.v1main.ReportAgentRemoteSessionPresenceRequest) -> (.google.gca.aicode.v1main.ReportAgentRemoteSessionPresenceResponse)`
+- `ReportAgentSurfaceLatency(.google.gca.aicode.v1main.ReportAgentSurfaceLatencyRequest) -> (.google.gca.aicode.v1main.ReportAgentSurfaceLatencyResponse)`
+- `ReportCapsuleEvent(.google.gca.aicode.v1main.ReportCapsuleEventRequest) -> (.google.gca.aicode.v1main.ReportCapsuleEventResponse)`
+- `ReportCapsuleHeartbeat(.google.gca.aicode.v1main.ReportCapsuleHeartbeatRequest) -> (.google.gca.aicode.v1main.ReportCapsuleHeartbeatResponse)`
+- `ReportConversationFocus(.google.gca.aicode.v1main.ReportConversationFocusRequest) -> (.google.gca.aicode.v1main.ReportConversationFocusResponse)`
+- `ReportEnvironmentSidecars(.google.gca.aicode.v1main.ReportEnvironmentSidecarsRequest) -> (.google.gca.aicode.v1main.ReportEnvironmentSidecarsResponse)`
+- `ReportEvent(.google.gca.aicode.v1main.ReportEventRequest) -> (.google.gca.aicode.v1main.ReportEventResponse)`
+- `RequestAgentQuota(.google.gca.aicode.v1main.RequestAgentQuotaRequest) -> (.google.gca.aicode.v1main.RequestAgentQuotaResponse)`
+- `ResolveAgentConversationTopic(.google.gca.aicode.v1main.ResolveAgentConversationTopicRequest) -> (.google.gca.aicode.v1main.ResolveAgentConversationTopicResponse)`
+- `ResolveAgentTopicMergeSuggestion(.google.gca.aicode.v1main.ResolveAgentTopicMergeSuggestionRequest) -> (.google.gca.aicode.v1main.ResolveAgentTopicMergeSuggestionResponse)`
+- `RevertCascadeToStep(.google.gca.aicode.v1main.RevertCascadeToStepRequest) -> (.google.gca.aicode.v1main.RevertCascadeToStepResponse)`
+- `RunTrigger(.google.gca.aicode.v1main.RunTriggerRequest) -> (.google.gca.aicode.v1main.RunTriggerResponse)`
+- `RunVersionControlAction(.google.gca.aicode.v1main.RunVersionControlActionRequest) -> (.google.gca.aicode.v1main.RunVersionControlActionResponse)`
+- `SaveUserCredential(.google.gca.aicode.v1main.SaveUserCredentialRequest) -> (.google.gca.aicode.v1main.SaveUserCredentialResponse)`
+- `SearchAgentRemoteSessionMessages(.google.gca.aicode.v1main.SearchAgentRemoteSessionMessagesRequest) -> (.google.gca.aicode.v1main.SearchAgentRemoteSessionMessagesResponse)`
+- `SearchAgentRemoteSessions(.google.gca.aicode.v1main.SearchAgentRemoteSessionsRequest) -> (.google.gca.aicode.v1main.SearchAgentRemoteSessionsResponse)`
+- `SearchAgentRemoteTopics(.google.gca.aicode.v1main.SearchAgentRemoteTopicsRequest) -> (.google.gca.aicode.v1main.SearchAgentRemoteTopicsResponse)`
+- `SearchConversations(.google.gca.aicode.v1main.SearchConversationsRequest) -> (.google.gca.aicode.v1main.SearchConversationsResponse)`
+- `SearchExtensions(.google.gca.aicode.v1main.SearchExtensionsRequest) -> (.google.gca.aicode.v1main.SearchExtensionsResponse)`
+- `SearchFiles(.google.gca.aicode.v1main.SearchFilesRequest) -> (.google.gca.aicode.v1main.SearchFilesResponse)`
+- `SearchGobRepos(.google.gca.aicode.v1main.SearchGobReposRequest) -> (.google.gca.aicode.v1main.SearchGobReposResponse)`
+- `SearchMarketplace(.google.gca.aicode.v1main.SearchMarketplaceRequest) -> (.google.gca.aicode.v1main.SearchMarketplaceResponse)`
+- `SendAgentOutboundRecoveryWake(.google.gca.aicode.v1main.SendAgentOutboundRecoveryWakeRequest) -> (.google.gca.aicode.v1main.SendAgentOutboundRecoveryWakeResponse)`
+- `SendTerminalInput(.google.gca.aicode.v1main.SendTerminalInputRequest) -> (.google.gca.aicode.v1main.SendTerminalInputResponse)`
+- `SendUserCascadeMessage(.google.gca.aicode.v1main.SendUserCascadeMessageRequest) -> (.google.gca.aicode.v1main.SendUserCascadeMessageResponse)`
+- `SetAgentRemoteSessionMessageReaction(.google.gca.aicode.v1main.SetAgentRemoteSessionMessageReactionRequest) -> (.google.gca.aicode.v1main.SetAgentRemoteSessionMessageReactionResponse)`
+- `SetAgentTriggerPaused(.google.gca.aicode.v1main.SetAgentTriggerPausedRequest) -> (.google.gca.aicode.v1main.SetAgentTriggerPausedResponse)`
+- `SetAgentWorkspacePermissions(.google.gca.aicode.v1main.SetAgentWorkspacePermissionsRequest) -> (.google.gca.aicode.v1main.SetAgentWorkspacePermissionsResponse)`
+- `SetArtifactReviewMode(.google.gca.aicode.v1main.SetArtifactReviewModeRequest) -> (.google.gca.aicode.v1main.SetArtifactReviewModeResponse)`
+- `SetBrowserJsExecutionPolicy(.google.gca.aicode.v1main.SetBrowserJsExecutionPolicyRequest) -> (.google.gca.aicode.v1main.SetBrowserJsExecutionPolicyResponse)`
+- `SetCliSettings(.google.gca.aicode.v1main.SetCliSettingsRequest) -> (.google.gca.aicode.v1main.SetCliSettingsResponse)`
+- `SetCustomizationEnabled(.google.gca.aicode.v1main.SetCustomizationEnabledRequest) -> (.google.gca.aicode.v1main.SetCustomizationEnabledResponse)`
+- `SetPermissionPreset(.google.gca.aicode.v1main.SetPermissionPresetRequest) -> (.google.gca.aicode.v1main.SetPermissionPresetResponse)`
+- `SetPluginDefaultAccount(.google.gca.aicode.v1main.SetPluginDefaultAccountRequest) -> (.google.gca.aicode.v1main.SetPluginDefaultAccountResponse)`
+- `SetRemoteControlCache(.google.gca.aicode.v1main.SetRemoteControlCacheRequest) -> (.google.gca.aicode.v1main.SetRemoteControlCacheResponse)`
+- `SetUserAccountSettings(.google.gca.aicode.v1main.SetUserAccountSettingsRequest) -> (.google.gca.aicode.v1main.SetUserAccountSettingsResponse)`
+- `StartBattleMode(.google.gca.aicode.v1main.StartBattleModeRequest) -> (.google.gca.aicode.v1main.StartBattleModeResponse)`
+- `StartCascade(.google.gca.aicode.v1main.StartCascadeRequest) -> (.google.gca.aicode.v1main.StartCascadeResponse)`
+- `StartLocalPluginSignIn(.google.gca.aicode.v1main.StartLocalPluginSignInRequest) -> (.google.gca.aicode.v1main.StartLocalPluginSignInResponse)`
+- `StartPluginOAuth(.google.gca.aicode.v1main.StartPluginOAuthRequest) -> (.google.gca.aicode.v1main.StartPluginOAuthResponse)`
+- `StreamAgentStateUpdates(.google.gca.aicode.v1main.StreamAgentStateUpdatesRequest) -> (stream .google.gca.aicode.v1main.StreamAgentStateUpdatesResponse)`
+- `StreamAudioTranscription(stream .google.gca.aicode.v1main.StreamAudioTranscriptionRequest) -> (stream .google.gca.aicode.v1main.StreamAudioTranscriptionResponse)`
+- `StreamPreviewAgentRemoteTopicRoute(.google.gca.aicode.v1main.PreviewAgentRemoteTopicRouteRequest) -> (stream .google.gca.aicode.v1main.StreamPreviewAgentRemoteTopicRouteResponse)`
+- `StreamSubservice(.google.gca.aicode.v1main.InvokeSubserviceRequest) -> (stream .google.gca.aicode.v1main.InvokeSubserviceResponse)`
+- `StreamTerminalOutput(.google.gca.aicode.v1main.StreamTerminalOutputRequest) -> (stream .google.gca.aicode.v1main.StreamTerminalOutputResponse)`
+- `StreamVoice(stream .google.gca.aicode.v1main.StreamVoiceRequest) -> (stream .google.gca.aicode.v1main.StreamVoiceResponse)`
+- `SummarizeVoiceChat(.google.gca.aicode.v1main.SummarizeVoiceChatRequest) -> (.google.gca.aicode.v1main.SummarizeVoiceChatResponse)`
+- `SyncAgentEnvironment(.google.gca.aicode.v1main.SyncAgentEnvironmentRequest) -> (.google.gca.aicode.v1main.SyncAgentEnvironmentResponse)`
+- `SyncPluginInstallations(.google.gca.aicode.v1main.SyncPluginInstallationsRequest) -> (.google.gca.aicode.v1main.SyncPluginInstallationsResponse)`
+- `TranscribeAudio(.google.gca.aicode.v1main.TranscribeAudioRequest) -> (.google.gca.aicode.v1main.TranscribeAudioResponse)`
+- `UninstallCustomization(.google.gca.aicode.v1main.UninstallCustomizationRequest) -> (.google.gca.aicode.v1main.UninstallCustomizationResponse)`
+- `UninstallPlugin(.google.gca.aicode.v1main.UninstallPluginRequest) -> (.google.gca.aicode.v1main.UninstallPluginResponse)`
+- `UnmergeAgentRemoteTopic(.google.gca.aicode.v1main.UnmergeAgentRemoteTopicRequest) -> (.google.gca.aicode.v1main.UnmergeAgentRemoteTopicResponse)`
+- `UpdateAgent(.google.gca.aicode.v1main.UpdateAgentRequest) -> (.google.gca.aicode.v1main.UpdateAgentResponse)`
+- `UpdateAgentAccess(.google.gca.aicode.v1main.UpdateAgentAccessRequest) -> (.google.gca.aicode.v1main.UpdateAgentAccessResponse)`
+- `UpdateAgentConfig(.google.gca.aicode.v1main.UpdateAgentConfigRequest) -> (.google.gca.aicode.v1main.UpdateAgentConfigResponse)`
+- `UpdateAgentFeedView(.google.gca.aicode.v1main.UpdateAgentFeedViewRequest) -> (.google.gca.aicode.v1main.UpdateAgentFeedViewResponse)`
+- `UpdateAgentPlugins(.google.gca.aicode.v1main.UpdateAgentPluginsRequest) -> (.google.gca.aicode.v1main.UpdateAgentPluginsResponse)`
+- `UpdateAgentRemoteSession(.google.gca.aicode.v1main.UpdateAgentRemoteSessionRequest) -> (.google.gca.aicode.v1main.UpdateAgentRemoteSessionResponse)`
+- `UpdateAgentRemoteSessionViewerState(.google.gca.aicode.v1main.UpdateAgentRemoteSessionViewerStateRequest) -> (.google.gca.aicode.v1main.UpdateAgentRemoteSessionViewerStateResponse)`
+- `UpdateClientStorageItems(.google.gca.aicode.v1main.UpdateClientStorageItemsRequest) -> (.google.gca.aicode.v1main.UpdateClientStorageItemsResponse)`
+- `UpdatePermissionSettings(.google.gca.aicode.v1main.UpdatePermissionSettingsRequest) -> (.google.gca.aicode.v1main.UpdatePermissionSettingsResponse)`
+- `UpdateProject(.google.gca.aicode.v1main.UpdateProjectRequest) -> (.google.gca.aicode.v1main.UpdateProjectResponse)`
+- `UpdateProjectResources(.google.gca.aicode.v1main.UpdateProjectResourcesRequest) -> (.google.gca.aicode.v1main.UpdateProjectResourcesResponse)`
+- `UpdateTrigger(.google.gca.aicode.v1main.UpdateTriggerRequest) -> (.google.gca.aicode.v1main.UpdateTriggerResponse)`
+- `UploadAgentRemoteSessionAttachment(.google.gca.aicode.v1main.UploadAgentRemoteSessionAttachmentRequest) -> (.google.gca.aicode.v1main.UploadAgentRemoteSessionAttachmentResponse)`
+- `UploadProjectFile(.google.gca.aicode.v1main.UploadProjectFileRequest) -> (.google.gca.aicode.v1main.UploadProjectFileResponse)`
+- `UploadSkill(.google.gca.aicode.v1main.UploadSkillRequest) -> (.google.gca.aicode.v1main.UploadSkillResponse)`
+- `UpsertAgentTopicMergeSuggestion(.google.gca.aicode.v1main.UpsertAgentTopicMergeSuggestionRequest) -> (.google.gca.aicode.v1main.UpsertAgentTopicMergeSuggestionResponse)`
+- `UpsertConversationConfig(.google.gca.aicode.v1main.UpsertConversationConfigRequest) -> (.google.gca.aicode.v1main.UpsertConversationConfigResponse)`
+- `WatchTopics(.google.gca.aicode.v1main.WatchTopicsRequest) -> (stream .google.gca.aicode.v1main.WatchTopicsResponse)`
+- `WriteAgentFile(.google.gca.aicode.v1main.WriteAgentFileRequest) -> (.google.gca.aicode.v1main.WriteAgentFileResponse)`
+
+### `google.internal.cloud.code.v1internal.JetskiService` (21 methods)
+- Source descriptor: `google/internal/cloud/code/v1internal/jetski_service.proto`
+
+- `BattleModeAutoTrigger(.google.internal.cloud.code.v1internal.BattleModeAutoTriggerRequest) -> (.google.internal.cloud.code.v1internal.BattleModeAutoTriggerResponse)`
+- `BattleModeOverrides(.google.internal.cloud.code.v1internal.BattleModeOverridesRequest) -> (.google.internal.cloud.code.v1internal.BattleModeOverridesResponse)`
+- `CheckUrlAntivirus(.google.internal.cloud.code.v1internal.CheckUrlAntivirusRequest) -> (.google.internal.cloud.code.v1internal.CheckUrlAntivirusResponse)`
+- `CheckUrlDenylist(.google.internal.cloud.code.v1internal.CheckUrlDenylistRequest) -> (.google.internal.cloud.code.v1internal.CheckUrlDenylistResponse)`
+- `FetchFromTrawlerCache(.google.internal.cloud.code.v1internal.FetchFromTrawlerCacheRequest) -> (.google.internal.cloud.code.v1internal.FetchFromTrawlerCacheResponse)`
+- `FetchUserInfo(.google.internal.cloud.code.v1internal.FetchUserInfoRequest) -> (.google.internal.cloud.code.v1internal.FetchUserInfoResponse)`
+- `GetAgentPlugin(.google.internal.cloud.code.v1internal.GetAgentPluginRequest) -> (.google.internal.cloud.code.v1internal.AgentPlugin)`
+- `GetBundleWriteMint(.google.internal.cloud.code.v1internal.GetBundleWriteMintRequest) -> (.google.internal.cloud.code.v1internal.GetBundleWriteMintResponse)`
+- `GetHealth(.google.internal.cloud.code.v1internal.GetHealthRequest) -> (.google.internal.cloud.code.v1internal.Health)`
+- `ListAgentPlugins(.google.internal.cloud.code.v1internal.ListAgentPluginsRequest) -> (.google.internal.cloud.code.v1internal.ListAgentPluginsResponse)`
+- `ListBuildWithGooglePlugins(.google.internal.cloud.code.v1internal.ListBuildWithGooglePluginsRequest) -> (.google.internal.cloud.code.v1internal.ListBuildWithGooglePluginsResponse)`
+- `ListCascadeNuxes(.google.internal.cloud.code.v1internal.ListCascadeNuxesRequest) -> (.google.internal.cloud.code.v1internal.ListCascadeNuxesResponse)`
+- `ListWebDocsOptions(.google.internal.cloud.code.v1internal.ListWebDocsOptionsRequest) -> (.google.internal.cloud.code.v1internal.ListWebDocsOptionsResponse)`
+- `ProvisionConversationBundleDir(.google.internal.cloud.code.v1internal.ProvisionConversationBundleDirRequest) -> (.google.internal.cloud.code.v1internal.ProvisionConversationBundleDirResponse)`
+- `RecordTrajectoryAnalytics(.google.internal.cloud.code.v1internal.RecordTrajectoryAnalyticsRequest) -> (.google.internal.cloud.code.v1internal.RecordTrajectoryAnalyticsResponse)`
+- `RegisterInteraction(.google.internal.cloud.code.v1internal.RegisterInteractionRequest) -> (.google.internal.cloud.code.v1internal.RegisterInteractionResponse)`
+- `RewriteUri(.google.internal.cloud.code.v1internal.RewriteUriRequest) -> (.google.internal.cloud.code.v1internal.RewriteUriResponse)`
+- `SetUserSettings(.google.internal.cloud.code.v1internal.SetUserSettingsRequest) -> (.google.internal.cloud.code.v1internal.SetUserSettingsResponse)`
+- `TabChat(.google.internal.cloud.code.v1internal.TabChatRequest) -> (stream .google.internal.cloud.code.v1internal.TabChatResponse)`
+- `UploadPerformanceProfile(.google.internal.cloud.code.v1internal.UploadPerformanceProfileRequest) -> (.google.internal.cloud.code.v1internal.UploadPerformanceProfileResponse)`
+- `WriteTrajectoryACLs(.google.internal.cloud.code.v1internal.WriteTrajectoryACLsRequest) -> (.google.internal.cloud.code.v1internal.WriteTrajectoryACLsResponse)`
+
+### `google.internal.cloud.code.v1internal.PredictionService` (9 methods)
+- Source descriptor: `google/internal/cloud/code/v1internal/prediction_service.proto`
+
+- `ClaimBankedQuotaReset(.google.internal.cloud.code.v1internal.ClaimBankedQuotaResetRequest) -> (.google.internal.cloud.code.v1internal.ClaimBankedQuotaResetResponse)`
+- `CountTokens(.google.internal.cloud.code.v1internal.CountTokensRequest) -> (.google.internal.cloud.code.v1internal.CountTokensResponse)`
+- `FetchAvailableModels(.google.internal.cloud.code.v1internal.FetchAvailableModelsRequest) -> (.google.internal.cloud.code.v1internal.FetchAvailableModelsResponse)`
+- `GenerateContent(.google.internal.cloud.code.v1internal.GenerateContentRequest) -> (.google.internal.cloud.code.v1internal.GenerateContentResponse)`
+- `LookupMedia(.google.internal.cloud.code.v1internal.LookupMediaRequest) -> (.google.internal.cloud.code.v1internal.LookupMediaResponse)`
+- `RetrieveUserQuota(.google.internal.cloud.code.v1internal.RetrieveUserQuotaRequest) -> (.google.internal.cloud.code.v1internal.RetrieveUserQuotaResponse)`
+- `RetrieveUserQuotaSummary(.google.internal.cloud.code.v1internal.RetrieveUserQuotaSummaryRequest) -> (.google.internal.cloud.code.v1internal.RetrieveUserQuotaSummaryResponse)`
+- `StreamGenerateContent(.google.internal.cloud.code.v1internal.GenerateContentRequest) -> (stream .google.internal.cloud.code.v1internal.GenerateContentResponse)`
+- `UploadMedia(.google.internal.cloud.code.v1internal.UploadMediaRequest) -> (.google.internal.cloud.code.v1internal.UploadMediaResponse)`
+
+### `google.ai.generativelanguage.v1main.GenerativeService` (22 methods)
+- Source descriptor: `google/ai/generativelanguage/v1main/generative_service.proto`
+
+- `AsyncGenerateContent(.google.ai.generativelanguage.v1main.GenerateContentRequest) -> (.google.ai.generativelanguage.v1main.AsyncGenerateContentResponse)`
+- `BatchEmbedContents(.google.ai.generativelanguage.v1main.BatchEmbedContentsRequest) -> (.google.ai.generativelanguage.v1main.BatchEmbedContentsResponse)`
+- `BidiGenerateContent(stream .google.ai.generativelanguage.v1main.BidiGenerateContentClientMessage) -> (stream .google.ai.generativelanguage.v1main.BidiGenerateContentServerMessage)`
+- `BidiGenerateContentConstrained(stream .google.ai.generativelanguage.v1main.BidiGenerateContentClientMessage) -> (stream .google.ai.generativelanguage.v1main.BidiGenerateContentServerMessage)`
+- `BidiGenerateMusic(stream .google.ai.generativelanguage.v1main.BidiGenerateMusicClientMessage) -> (stream .google.ai.generativelanguage.v1main.BidiGenerateMusicServerMessage)`
+- `CancelAsyncGenerateContent(.google.ai.generativelanguage.v1main.CancelAsyncGenerateContentRequest) -> (.google.ai.generativelanguage.v1main.AsyncGenerateContentResponse)`
+- `ComputeCompletionLikelihood(.google.ai.generativelanguage.v1main.ComputeCompletionLikelihoodRequest) -> (.google.ai.generativelanguage.v1main.ComputeCompletionLikelihoodResponse)`
+- `CountTokens(.google.ai.generativelanguage.v1main.CountTokensRequest) -> (.google.ai.generativelanguage.v1main.CountTokensResponse)`
+- `DecryptThoughtSignatures(.google.ai.generativelanguage.v1main.DecryptThoughtSignaturesRequest) -> (.google.ai.generativelanguage.v1main.DecryptThoughtSignaturesResponse)`
+- `EmbedContent(.google.ai.generativelanguage.v1main.EmbedContentRequest) -> (.google.ai.generativelanguage.v1main.EmbedContentResponse)`
+- `EncryptThoughtSignatures(.google.ai.generativelanguage.v1main.EncryptThoughtSignaturesRequest) -> (.google.ai.generativelanguage.v1main.EncryptThoughtSignaturesResponse)`
+- `GenerateAnswer(.google.ai.generativelanguage.v1main.GenerateAnswerRequest) -> (.google.ai.generativelanguage.v1main.GenerateAnswerResponse)`
+- `GenerateContent(.google.ai.generativelanguage.v1main.GenerateContentRequest) -> (.google.ai.generativelanguage.v1main.GenerateContentResponse)`
+- `GenerateContentPerUserQuota(.google.ai.generativelanguage.v1main.GenerateContentRequest) -> (.google.ai.generativelanguage.v1main.GenerateContentResponse)`
+- `GenerateSpeech(.google.ai.generativelanguage.v1main.GenerateSpeechRequest) -> (.google.ai.generativelanguage.v1main.GenerateSpeechResponse)`
+- `GenerateVideo(.google.ai.generativelanguage.v1main.GenerateVideoRequest) -> (.google.ai.generativelanguage.v1main.GenerateVideoResponse)`
+- `GetAsyncGenerateContentResponse(.google.ai.generativelanguage.v1main.GetAsyncGenerateContentRequest) -> (.google.ai.generativelanguage.v1main.AsyncGenerateContentResponse)`
+- `GetUsage(.google.ai.generativelanguage.v1main.GetUsageRequest) -> (.google.ai.generativelanguage.v1main.GetUsageResponse)`
+- `GetUsagePerUserQuota(.google.ai.generativelanguage.v1main.GetUsageRequest) -> (.google.ai.generativelanguage.v1main.GetUsageResponse)`
+- `StreamAsyncGenerateContentResponse(.google.ai.generativelanguage.v1main.StreamAsyncGenerateContentRequest) -> (stream .google.ai.generativelanguage.v1main.AsyncGenerateContentResponse)`
+- `StreamGenerateContent(.google.ai.generativelanguage.v1main.GenerateContentRequest) -> (stream .google.ai.generativelanguage.v1main.GenerateContentResponse)`
+- `StreamGenerateContentPerUserQuota(.google.ai.generativelanguage.v1main.GenerateContentRequest) -> (stream .google.ai.generativelanguage.v1main.GenerateContentResponse)`
+
+### `exa.seat_management_pb.SeatManagementService` (96 methods)
+- Source descriptor: `third_party/jetski/seat_management_pb/seat_management.proto`
+
+- `AcceptTermsOfService(.exa.seat_management_pb.AcceptTermsOfServiceRequest) -> (.exa.seat_management_pb.AcceptTermsOfServiceResponse)`
+- `AddExtraFlexCreditsInternal(.exa.seat_management_pb.AddExtraFlexCreditsInternalRequest) -> (.exa.seat_management_pb.AddExtraFlexCreditsInternalResponse)`
+- `AddTeamDomain(.exa.seat_management_pb.AddTeamDomainRequest) -> (.exa.seat_management_pb.AddTeamDomainResponse)`
+- `AddTeamDomainInternal(.exa.seat_management_pb.AddTeamDomainInternalRequest) -> (.exa.seat_management_pb.AddTeamDomainInternalResponse)`
+- `AddUserRole(.exa.seat_management_pb.AddUserRoleRequest) -> (.exa.seat_management_pb.AddUserRoleResponse)`
+- `BulkEditUserApprovals(.exa.seat_management_pb.BulkEditUserApprovalsRequest) -> (.exa.seat_management_pb.BulkEditUserApprovalsResponse)`
+- `BulkEditUserApprovalsInternal(.exa.seat_management_pb.BulkEditUserApprovalsInternalRequest) -> (.exa.seat_management_pb.BulkEditUserApprovalsInternalResponse)`
+- `BulkUpdateUserRoles(.exa.seat_management_pb.BulkUpdateUserRolesRequest) -> (.exa.seat_management_pb.BulkUpdateUserRolesResponse)`
+- `ConnectGithubAccount(.exa.seat_management_pb.ConnectGithubAccountRequest) -> (.exa.seat_management_pb.ConnectGithubAccountResponse)`
+- `ConnectNetlifyAccount(.exa.seat_management_pb.ConnectNetlifyAccountRequest) -> (.exa.seat_management_pb.ConnectNetlifyAccountResponse)`
+- `CreateRole(.exa.seat_management_pb.CreateRoleRequest) -> (.exa.seat_management_pb.CreateRoleResponse)`
+- `CreateTeamApiSecret(.exa.seat_management_pb.CreateTeamApiSecretRequest) -> (.exa.seat_management_pb.CreateTeamApiSecretResponse)`
+- `DeleteApiKey(.exa.seat_management_pb.DeleteApiKeyRequest) -> (.exa.seat_management_pb.DeleteApiKeyResponse)`
+- `DeleteProfilePicture(.exa.seat_management_pb.DeleteProfilePictureRequest) -> (.exa.seat_management_pb.DeleteProfilePictureResponse)`
+- `DeleteRole(.exa.seat_management_pb.DeleteRoleRequest) -> (.exa.seat_management_pb.DeleteRoleResponse)`
+- `DeleteTeam(.exa.seat_management_pb.DeleteTeamRequest) -> (.exa.seat_management_pb.DeleteTeamResponse)`
+- `DeleteTeamApiSecret(.exa.seat_management_pb.DeleteTeamApiSecretRequest) -> (.exa.seat_management_pb.DeleteTeamApiSecretResponse)`
+- `DeleteTeamDomain(.exa.seat_management_pb.DeleteTeamDomainRequest) -> (.exa.seat_management_pb.DeleteTeamDomainResponse)`
+- `DeleteTeamDomainInternal(.exa.seat_management_pb.DeleteTeamDomainInternalRequest) -> (.exa.seat_management_pb.DeleteTeamDomainInternalResponse)`
+- `DeleteUser(.exa.seat_management_pb.DeleteUserRequest) -> (.exa.seat_management_pb.DeleteUserResponse)`
+- `DeleteUserApiProviderKey(.exa.seat_management_pb.DeleteUserApiProviderKeyRequest) -> (.exa.seat_management_pb.DeleteUserApiProviderKeyResponse)`
+- `DisconnectGithubAccount(.exa.seat_management_pb.DisconnectGithubAccountRequest) -> (.exa.seat_management_pb.DisconnectGithubAccountResponse)`
+- `DisconnectNetlifyAccount(.exa.seat_management_pb.DisconnectNetlifyAccountRequest) -> (.exa.seat_management_pb.DisconnectNetlifyAccountResponse)`
+- `GetAllTeamApiSecrets(.exa.seat_management_pb.GetAllTeamApiSecretsRequest) -> (.exa.seat_management_pb.GetAllTeamApiSecretsResponse)`
+- `GetApiKeySummary(.exa.seat_management_pb.GetApiKeySummaryRequest) -> (.exa.seat_management_pb.GetApiKeySummaryResponse)`
+- `GetCascadeAnalytics(.exa.seat_management_pb.GetCascadeAnalyticsRequest) -> (.exa.seat_management_pb.GetCascadeAnalyticsResponse)`
+- `GetCurrentUser(.exa.seat_management_pb.GetCurrentUserRequest) -> (.exa.seat_management_pb.GetCurrentUserResponse)`
+- `GetGitHubAccessToken(.exa.seat_management_pb.GetGitHubAccessTokenRequest) -> (.exa.seat_management_pb.GetGitHubAccessTokenResponse)`
+- `GetGitHubAccountStatus(.exa.seat_management_pb.GetGitHubAccountStatusRequest) -> (.exa.seat_management_pb.GetGitHubAccountStatusResponse)`
+- `GetGroups(.exa.seat_management_pb.GetGroupsRequest) -> (.exa.seat_management_pb.GetGroupsResponse)`
+- `GetMucsInfo(.exa.seat_management_pb.GetMucsInfoRequest) -> (.exa.seat_management_pb.GetMucsInfoResponse)`
+- `GetNetlifyAccountStatus(.exa.seat_management_pb.GetNetlifyAccountStatusRequest) -> (.exa.seat_management_pb.GetNetlifyAccountStatusResponse)`
+- `GetOneTimeAuthToken(.exa.seat_management_pb.GetOneTimeAuthTokenRequest) -> (.exa.seat_management_pb.GetOneTimeAuthTokenResponse)`
+- `GetPlanStatus(.exa.seat_management_pb.GetPlanStatusRequest) -> (.exa.seat_management_pb.GetPlanStatusResponse)`
+- `GetPreapprovalForUser(.exa.seat_management_pb.GetPreapprovalForUserRequest) -> (.exa.seat_management_pb.GetPreapprovalForUserResponse)`
+- `GetPreapprovalMetadata(.exa.seat_management_pb.GetPreapprovalMetadataRequest) -> (.exa.seat_management_pb.GetPreapprovalMetadataResponse)`
+- `GetPreapprovals(.exa.seat_management_pb.GetPreapprovalsRequest) -> (.exa.seat_management_pb.GetPreapprovalsResponse)`
+- `GetProfileData(.exa.seat_management_pb.GetProfileDataRequest) -> (.exa.seat_management_pb.GetProfileDataResponse)`
+- `GetProfilePicturePresignedUploadUrl(.exa.seat_management_pb.GetProfilePicturePresignedUploadUrlRequest) -> (.exa.seat_management_pb.GetProfilePicturePresignedUploadUrlResponse)`
+- `GetPublicProfile(.exa.seat_management_pb.GetPublicProfileRequest) -> (.exa.seat_management_pb.GetPublicProfileResponse)`
+- `GetRoles(.exa.seat_management_pb.GetRolesRequest) -> (.exa.seat_management_pb.GetRolesResponse)`
+- `GetRolesForUser(.exa.seat_management_pb.GetRolesForUserRequest) -> (.exa.seat_management_pb.GetRolesForUserResponse)`
+- `GetSSOProvider(.exa.seat_management_pb.GetSSOProviderRequest) -> (.exa.seat_management_pb.GetSSOProviderResponse)`
+- `GetSetUserApiProviderKeys(.exa.seat_management_pb.GetSetUserApiProviderKeysRequest) -> (.exa.seat_management_pb.GetSetUserApiProviderKeysResponse)`
+- `GetTeamConfigRecord(.exa.seat_management_pb.GetTeamConfigRecordRequest) -> (.exa.seat_management_pb.GetTeamConfigRecordResponse)`
+- `GetTeamCreditEntries(.exa.seat_management_pb.GetTeamCreditEntriesRequest) -> (.exa.seat_management_pb.GetTeamCreditEntriesResponse)`
+- `GetTeamInfo(.exa.seat_management_pb.GetTeamInfoRequest) -> (.exa.seat_management_pb.GetTeamInfoResponse)`
+- `GetTeamMetadata(.exa.seat_management_pb.GetTeamMetadataRequest) -> (.exa.seat_management_pb.GetTeamMetadataResponse)`
+- `GetTeamSettings(.exa.seat_management_pb.GetTeamSettingsRequest) -> (.exa.seat_management_pb.GetTeamSettingsResponse)`
+- `GetTeamsFeatures(.exa.seat_management_pb.GetTeamsFeaturesRequest) -> (.exa.seat_management_pb.GetTeamsFeaturesResponse)`
+- `GetTeamsFeaturesInternal(.exa.seat_management_pb.GetTeamsFeaturesInternalRequest) -> (.exa.seat_management_pb.GetTeamsFeaturesInternalResponse)`
+- `GetTermsOfService(.exa.seat_management_pb.GetTermsOfServiceRequest) -> (.exa.seat_management_pb.GetTermsOfServiceResponse)`
+- `GetUserNotifications(.exa.seat_management_pb.GetUserNotificationsRequest) -> (.exa.seat_management_pb.GetUserNotificationsResponse)`
+- `GetUserStatus(.exa.seat_management_pb.GetUserStatusRequest) -> (.exa.seat_management_pb.GetUserStatusResponse)`
+- `GetUserSubscription(.exa.seat_management_pb.GetUserSubscriptionRequest) -> (.exa.seat_management_pb.GetUserSubscriptionResponse)`
+- `GetUsers(.exa.seat_management_pb.GetUsersRequest) -> (.exa.seat_management_pb.GetUsersResponse)`
+- `GetWrapped2024(.exa.seat_management_pb.GetWrapped2024Request) -> (.exa.seat_management_pb.GetWrapped2024Response)`
+- `GrantPreapproval(.exa.seat_management_pb.GrantPreapprovalRequest) -> (.exa.seat_management_pb.GrantPreapprovalResponse)`
+- `IsUsernameAvailable(.exa.seat_management_pb.IsUsernameAvailableRequest) -> (.exa.seat_management_pb.IsUsernameAvailableResponse)`
+- `IsValidReferralCode(.exa.seat_management_pb.IsValidReferralCodeRequest) -> (.exa.seat_management_pb.IsValidReferralCodeResponse)`
+- `ListTeamDomains(.exa.seat_management_pb.ListTeamDomainsRequest) -> (.exa.seat_management_pb.ListTeamDomainsResponse)`
+- `ListTeamDomainsInternal(.exa.seat_management_pb.ListTeamDomainsInternalRequest) -> (.exa.seat_management_pb.ListTeamDomainsInternalResponse)`
+- `LogOutUser(.exa.seat_management_pb.LogOutUserRequest) -> (.exa.seat_management_pb.LogOutUserResponse)`
+- `MigrateApiKey(.exa.seat_management_pb.MigrateApiKeyRequest) -> (.exa.seat_management_pb.MigrateApiKeyResponse)`
+- `ProcessReferralCode(.exa.seat_management_pb.ProcessReferralCodeRequest) -> (.exa.seat_management_pb.ProcessReferralCodeResponse)`
+- `ProfilePictureUploadComplete(.exa.seat_management_pb.ProfilePictureUploadCompleteRequest) -> (.exa.seat_management_pb.ProfilePictureUploadCompleteResponse)`
+- `RefreshTeamInviteId(.exa.seat_management_pb.RefreshTeamInviteIdRequest) -> (.exa.seat_management_pb.RefreshTeamInviteIdResponse)`
+- `RegisterGdmUser(.exa.seat_management_pb.RegisterGdmUserRequest) -> (.exa.seat_management_pb.RegisterGdmUserResponse)`
+- `RegisterUser(.exa.seat_management_pb.RegisterUserRequest) -> (.exa.seat_management_pb.RegisterUserResponse)`
+- `RejectPreapproval(.exa.seat_management_pb.RejectPreapprovalRequest) -> (.exa.seat_management_pb.RejectPreapprovalResponse)`
+- `RemoveUserFromTeam(.exa.seat_management_pb.RemoveUserFromTeamRequest) -> (.exa.seat_management_pb.RemoveUserFromTeamResponse)`
+- `RemoveUserRole(.exa.seat_management_pb.RemoveUserRoleRequest) -> (.exa.seat_management_pb.RemoveUserRoleResponse)`
+- `RequestTeamAccess(.exa.seat_management_pb.RequestTeamAccessRequest) -> (.exa.seat_management_pb.RequestTeamAccessResponse)`
+- `RevokePreapproval(.exa.seat_management_pb.RevokePreapprovalRequest) -> (.exa.seat_management_pb.RevokePreapprovalResponse)`
+- `SaveSSOProvider(.exa.seat_management_pb.SaveSSOProviderRequest) -> (.exa.seat_management_pb.SaveSSOProviderResponse)`
+- `SendEmailVerification(.exa.seat_management_pb.SendEmailVerificationRequest) -> (.exa.seat_management_pb.SendEmailVerificationResponse)`
+- `SendPhoneVerification(.exa.seat_management_pb.SendPhoneVerificationRequest) -> (.exa.seat_management_pb.SendPhoneVerificationResponse)`
+- `SetTeamsFeatures(.exa.seat_management_pb.SetTeamsFeaturesRequest) -> (.exa.seat_management_pb.SetTeamsFeaturesResponse)`
+- `SetUserApiProviderKey(.exa.seat_management_pb.SetUserApiProviderKeyRequest) -> (.exa.seat_management_pb.SetUserApiProviderKeyResponse)`
+- `UpdateCascadeWebSearchEnabled(.exa.seat_management_pb.UpdateCascadeWebSearchEnabledRequest) -> (.exa.seat_management_pb.UpdateCascadeWebSearchEnabledResponse)`
+- `UpdateInboundSource(.exa.seat_management_pb.UpdateInboundSourceRequest) -> (.exa.seat_management_pb.UpdateInboundSourceResponse)`
+- `UpdateName(.exa.seat_management_pb.UpdateNameRequest) -> (.exa.seat_management_pb.UpdateNameResponse)`
+- `UpdateOccupation(.exa.seat_management_pb.UpdateOccupationRequest) -> (.exa.seat_management_pb.UpdateOccupationResponse)`
+- `UpdateProfile(.exa.seat_management_pb.UpdateProfileRequest) -> (.exa.seat_management_pb.UpdateProfileResponse)`
+- `UpdateProfileVisibility(.exa.seat_management_pb.UpdateProfileVisibilityRequest) -> (.exa.seat_management_pb.UpdateProfileVisibilityResponse)`
+- `UpdateRole(.exa.seat_management_pb.UpdateRoleRequest) -> (.exa.seat_management_pb.UpdateRoleResponse)`
+- `UpdateTeamApiSecret(.exa.seat_management_pb.UpdateTeamApiSecretRequest) -> (.exa.seat_management_pb.UpdateTeamApiSecretResponse)`
+- `UpdateTeamConfig(.exa.seat_management_pb.UpdateTeamConfigRequest) -> (.exa.seat_management_pb.UpdateTeamConfigResponse)`
+- `UpdateTeamConfigExternal(.exa.seat_management_pb.UpdateTeamConfigExternalRequest) -> (.exa.seat_management_pb.UpdateTeamConfigExternalResponse)`
+- `UpdateTeamsFeaturesInternal(.exa.seat_management_pb.UpdateTeamsFeaturesInternalRequest) -> (.exa.seat_management_pb.UpdateTeamsFeaturesInternalResponse)`
+- `UpdateUserAccountSettings(.exa.seat_management_pb.UpdateUserAccountSettingsRequest) -> (.exa.seat_management_pb.UpdateUserAccountSettingsResponse)`
+- `UpdateUserFeaturesInternal(.exa.seat_management_pb.UpdateUserFeaturesInternalRequest) -> (.exa.seat_management_pb.UpdateUserFeaturesInternalResponse)`
+- `UpdateUserRoles(.exa.seat_management_pb.UpdateUserRolesRequest) -> (.exa.seat_management_pb.UpdateUserRolesResponse)`
+- `UpdateUsername(.exa.seat_management_pb.UpdateUsernameRequest) -> (.exa.seat_management_pb.UpdateUsernameResponse)`
+- `UserSSOLoginRedirect(.exa.seat_management_pb.UserSSOLoginRedirectRequest) -> (.exa.seat_management_pb.UserSSOLoginRedirectResponse)`
+- `VerifyTeamDomain(.exa.seat_management_pb.VerifyTeamDomainRequest) -> (.exa.seat_management_pb.VerifyTeamDomainResponse)`
+
+### `exa.cascade_plugins_pb.CascadePluginsService` (3 methods)
+- Source descriptor: `third_party/jetski/cascade_plugins_pb/cascade_plugins.proto`
+
+- `GetAvailableCascadePlugins(.exa.cascade_plugins_pb.GetAvailableCascadePluginsRequest) -> (.exa.cascade_plugins_pb.GetAvailableCascadePluginsResponse)`
+- `GetCascadePluginById(.exa.cascade_plugins_pb.GetCascadePluginByIdRequest) -> (.exa.cascade_plugins_pb.GetCascadePluginByIdResponse)`
+- `InstallCascadePlugin(.exa.cascade_plugins_pb.InstallCascadePluginRequest) -> (.exa.cascade_plugins_pb.InstallCascadePluginResponse)`
+
+### `exa.index_pb.IndexService` (4 methods)
+- Source descriptor: `third_party/jetski/index_pb/index.proto`
+
+- `GetEmbeddingsForCodeContextItems(.exa.index_pb.GetEmbeddingsForCodeContextItemsRequest) -> (.exa.index_pb.GetEmbeddingsForCodeContextItemsResponse)`
+- `GetIndexedRepositories(.exa.index_pb.GetIndexedRepositoriesRequest) -> (.exa.index_pb.GetIndexedRepositoriesResponse)`
+- `GetMatchingFilePaths(.exa.index_pb.GetMatchingFilePathsRequest) -> (.exa.index_pb.GetMatchingFilePathsResponse)`
+- `GetNearestCCIsFromEmbedding(.exa.index_pb.GetNearestCCIsFromEmbeddingRequest) -> (.exa.index_pb.GetNearestCCIsFromEmbeddingResponse)`
+
+### `exa.index_pb.IndexManagementService` (19 methods)
+- Source descriptor: `third_party/jetski/index_pb/index.proto`
+
+- `AddIndex(.exa.index_pb.AddIndexRequest) -> (.exa.index_pb.AddIndexResponse)`
+- `AddRepository(.exa.index_pb.AddRepositoryRequest) -> (.exa.index_pb.AddRepositoryResponse)`
+- `CancelIndexing(.exa.index_pb.CancelIndexingRequest) -> (.exa.index_pb.CancelIndexingResponse)`
+- `DeleteIndex(.exa.index_pb.DeleteIndexRequest) -> (.exa.index_pb.DeleteIndexResponse)`
+- `DeleteRepository(.exa.index_pb.DeleteRepositoryRequest) -> (.exa.index_pb.DeleteRepositoryResponse)`
+- `DisableIndexing(.exa.index_pb.DisableIndexingRequest) -> (.exa.index_pb.DisableIndexingResponse)`
+- `EditRepository(.exa.index_pb.EditRepositoryRequest) -> (.exa.index_pb.EditRepositoryResponse)`
+- `EnableIndexing(.exa.index_pb.EnableIndexingRequest) -> (.exa.index_pb.EnableIndexingResponse)`
+- `GetConnectionsDebugInfo(.exa.index_pb.GetConnectionsDebugInfoRequest) -> (.exa.index_pb.GetConnectionsDebugInfoResponse)`
+- `GetDatabaseStats(.exa.index_pb.GetDatabaseStatsRequest) -> (.exa.index_pb.GetDatabaseStatsResponse)`
+- `GetIndex(.exa.index_pb.GetIndexRequest) -> (.exa.index_pb.GetIndexResponse)`
+- `GetIndexConfig(.exa.index_pb.GetIndexConfigRequest) -> (.exa.index_pb.GetIndexConfigResponse)`
+- `GetIndexes(.exa.index_pb.GetIndexesRequest) -> (.exa.index_pb.GetIndexesResponse)`
+- `GetNumberConnections(.exa.index_pb.GetNumberConnectionsRequest) -> (.exa.index_pb.GetNumberConnectionsResponse)`
+- `GetRemoteIndexStats(.exa.index_pb.GetRemoteIndexStatsRequest) -> (.exa.index_pb.GetRemoteIndexStatsResponse)`
+- `GetRepositories(.exa.index_pb.GetRepositoriesRequest) -> (.exa.index_pb.GetRepositoriesResponse)`
+- `PruneDatabase(.exa.index_pb.PruneDatabaseRequest) -> (.exa.index_pb.PruneDatabaseResponse)`
+- `RetryIndexing(.exa.index_pb.RetryIndexingRequest) -> (.exa.index_pb.RetryIndexingResponse)`
+- `SetIndexConfig(.exa.index_pb.SetIndexConfigRequest) -> (.exa.index_pb.SetIndexConfigResponse)`
+
+### `jetski.product.v1.ConversationService` (5 methods)
+- Source descriptor: `third_party/jetski/product_api_pb/v1/conversation_service.proto`
+
+- `CreateConversation(.jetski.product.v1.CreateConversationRequest) -> (.jetski.product.v1.CreateConversationResponse)`
+- `DeleteConversation(.jetski.product.v1.DeleteConversationRequest) -> (.jetski.product.v1.DeleteConversationResponse)`
+- `GetConversation(.jetski.product.v1.GetConversationRequest) -> (.jetski.product.v1.Conversation)`
+- `ListConversations(.jetski.product.v1.ListConversationsRequest) -> (.jetski.product.v1.ListConversationsResponse)`
+- `UpdateConversation(.jetski.product.v1.UpdateConversationRequest) -> (.jetski.product.v1.Conversation)`
+
+### `devtools_jetski_boq_api_proto.ApiService` (19 methods)
+- Source descriptor: `devtools/jetski/boq/api/proto/api.proto`
+
+- `ConnectInstance(stream .devtools_jetski_boq_api_proto.ConnectInstanceRequest) -> (stream .devtools_jetski_boq_api_proto.ConnectInstanceResponse)`
+- `ConnectInstanceV2(stream .devtools_jetski_boq_api_proto.ConnectInstanceRequestV2) -> (stream .devtools_jetski_boq_api_proto.ConnectInstanceResponseV2)`
+- `DeleteInstance(.devtools_jetski_boq_api_proto.DeleteInstanceRequest) -> (.devtools_jetski_boq_api_proto.DeleteInstanceResponse)`
+- `EvictInstance(.devtools_jetski_boq_api_proto.EvictInstanceRequest) -> (.devtools_jetski_boq_api_proto.EvictInstanceResponse)`
+- `ForwardProxyCommand(.devtools_jetski_boq_api_proto.ProxyCommandRequest) -> (.devtools_jetski_boq_api_proto.ProxyCommandResponse)`
+- `ForwardStreamProxyCommand(.devtools_jetski_boq_api_proto.ProxyCommandRequest) -> (stream .devtools_jetski_boq_api_proto.ProxyCommandResponse)`
+- `InitiateMeshSession(.devtools_jetski_boq_api_proto.InitiateMeshSessionRequest) -> (.devtools_jetski_boq_api_proto.InitiateMeshSessionResponse)`
+- `ListAuthorizedDevices(.devtools_jetski_boq_api_proto.ListAuthorizedDevicesRequest) -> (.devtools_jetski_boq_api_proto.ListAuthorizedDevicesResponse)`
+- `ListInstances(.devtools_jetski_boq_api_proto.ListInstancesRequest) -> (.devtools_jetski_boq_api_proto.ListInstancesResponse)`
+- `NotifyUser(.devtools_jetski_boq_api_proto.NotifyUserRequest) -> (.devtools_jetski_boq_api_proto.NotifyUserResponse)`
+- `PollSignalingMessages(.devtools_jetski_boq_api_proto.PollSignalingMessagesRequest) -> (.devtools_jetski_boq_api_proto.PollSignalingMessagesResponse)`
+- `ProxyCommand(.devtools_jetski_boq_api_proto.ProxyCommandRequest) -> (.devtools_jetski_boq_api_proto.ProxyCommandResponse)`
+- `RecordClientEvent(.devtools_jetski_boq_api_proto.RecordClientEventRequest) -> (.devtools_jetski_boq_api_proto.RecordClientEventResponse)`
+- `RecordTrajectoryAnalytics(.devtools_jetski_boq_api_proto.RecordTrajectoryAnalyticsRequest) -> (.devtools_jetski_boq_api_proto.RecordTrajectoryAnalyticsResponse)`
+- `RegisterWebPush(.devtools_jetski_boq_api_proto.RegisterWebPushRequest) -> (.devtools_jetski_boq_api_proto.RegisterWebPushResponse)`
+- `RevokeAuthorizedDevice(.devtools_jetski_boq_api_proto.RevokeAuthorizedDeviceRequest) -> (.devtools_jetski_boq_api_proto.RevokeAuthorizedDeviceResponse)`
+- `SendSignalingMessage(.devtools_jetski_boq_api_proto.SendSignalingMessageRequest) -> (.devtools_jetski_boq_api_proto.SendSignalingMessageResponse)`
+- `StreamProxyCommand(.devtools_jetski_boq_api_proto.ProxyCommandRequest) -> (stream .devtools_jetski_boq_api_proto.ProxyCommandResponse)`
+- `UpdateInstance(.devtools_jetski_boq_api_proto.UpdateInstanceRequest) -> (.devtools_jetski_boq_api_proto.UpdateInstanceResponse)`
+
+### `exa.actuator_pb.ActuatorService` (4 methods)
+- Source descriptor: `third_party/jetski/actuator_pb/actuator.proto`
+
+- `Fulfill(.exa.actuator_pb.FulfillRequest) -> (.exa.actuator_pb.FulfillResponse)`
+- `ReportStatus(.exa.actuator_pb.ReportStatusRequest) -> (.exa.actuator_pb.ReportStatusResponse)`
+- `Subscribe(.exa.actuator_pb.SubscribeRequest) -> (stream .exa.actuator_pb.ServerMessage)`
+- `Update(.exa.actuator_pb.UpdateRequest) -> (.exa.actuator_pb.UpdateResponse)`
+
+### `exa.api_server_pb.ApiServerService` (113 methods)
+- Source descriptor: `third_party/jetski/api_server_pb/api_server.proto`
+
+- `ApplyTrajectoryHeuristics(.exa.api_server_pb.ApplyTrajectoryHeuristicsRequest) -> (.exa.api_server_pb.ApplyTrajectoryHeuristicsResponse)`
+- `BatchRecordChatRequestRecords(.exa.api_server_pb.BatchRecordChatRequestRecordsRequest) -> (.exa.api_server_pb.BatchRecordChatRequestRecordsResponse)`
+- `BatchRecordCompletions(.exa.analytics_pb.BatchRecordCompletionsRequest) -> (.exa.analytics_pb.BatchRecordCompletionsResponse)`
+- `BatchRecordPrompts(.exa.analytics_pb.BatchRecordPromptsRequest) -> (.exa.analytics_pb.BatchRecordPromptsResponse)`
+- `BatchRecordUserLastUpdateTimes(.exa.api_server_pb.BatchRecordUserLastUpdateTimesRequest) -> (.exa.api_server_pb.BatchRecordUserLastUpdateTimesResponse)`
+- `CheckHybridDeploymentStatus(.exa.api_server_pb.CheckHybridDeploymentStatusRequest) -> (.exa.api_server_pb.CheckHybridDeploymentStatusResponse)`
+- `ContactForm(.exa.api_server_pb.ContactFormRequest) -> (.exa.api_server_pb.ContactFormResponse)`
+- `CreateHybridDeploymentInternal(.exa.api_server_pb.CreateHybridDeploymentInternalRequest) -> (.exa.api_server_pb.CreateHybridDeploymentInternalResponse)`
+- `CreateTrajectoryShareStream(stream .exa.api_server_pb.CreateTrajectoryShareStreamRequest) -> (.exa.api_server_pb.CreateTrajectoryShareStreamResponse)`
+- `DeleteAllowlist(.exa.api_server_pb.DeleteAllowlistRequest) -> (.exa.api_server_pb.DeleteAllowlistResponse)`
+- `DeleteOidcProvider(.exa.api_server_pb.DeleteOidcProviderRequest) -> (.exa.api_server_pb.DeleteOidcProviderResponse)`
+- `DeleteTeamOrganizationalControls(.exa.api_server_pb.DeleteTeamOrganizationalControlsRequest) -> (.exa.api_server_pb.DeleteTeamOrganizationalControlsResponse)`
+- `DeleteTrajectoryShare(.exa.api_server_pb.DeleteTrajectoryShareRequest) -> (.exa.api_server_pb.DeleteTrajectoryShareResponse)`
+- `ExchangeOidcCode(.exa.api_server_pb.ExchangeOidcCodeRequest) -> (.exa.api_server_pb.ExchangeOidcCodeResponse)`
+- `FetchTrajectoryShare(.exa.api_server_pb.FetchTrajectoryShareRequest) -> (.exa.api_server_pb.FetchTrajectoryShareResponse)`
+- `FetchTrajectoryShareByUser(.exa.api_server_pb.FetchTrajectoryShareByUserRequest) -> (.exa.api_server_pb.FetchTrajectoryShareByUserResponse)`
+- `GenerateSyntheticRule(.exa.api_server_pb.GenerateSyntheticRuleRequest) -> (.exa.api_server_pb.GenerateSyntheticRuleResponse)`
+- `GetAllOidcProviders(.exa.api_server_pb.GetAllOidcProvidersRequest) -> (.exa.api_server_pb.GetAllOidcProvidersResponse)`
+- `GetAllowlist(.exa.api_server_pb.GetAllowlistRequest) -> (.exa.api_server_pb.GetAllowlistResponse)`
+- `GetCascadeModelConfigs(.exa.api_server_pb.GetCascadeModelConfigsRequest) -> (.exa.api_server_pb.GetCascadeModelConfigsResponse)`
+- `GetCascadeNuxes(.exa.api_server_pb.GetCascadeNuxesRequest) -> (.exa.api_server_pb.GetCascadeNuxesResponse)`
+- `GetChatMessage(.exa.api_server_pb.GetChatMessageRequest) -> (stream .exa.api_server_pb.GetChatMessageResponse)`
+- `GetCommandModelConfigs(.exa.api_server_pb.GetCommandModelConfigsRequest) -> (.exa.api_server_pb.GetCommandModelConfigsResponse)`
+- `GetCompletionExamples(.exa.api_server_pb.GetCompletionExamplesRequest) -> (.exa.api_server_pb.GetCompletionExamplesResponse)`
+- `GetDefaultWorkflowTemplates(.exa.api_server_pb.GetDefaultWorkflowTemplatesRequest) -> (.exa.api_server_pb.GetDefaultWorkflowTemplatesResponse)`
+- `GetDeploymentConfig(.exa.api_server_pb.GetDeploymentConfigRequest) -> (.exa.api_server_pb.GetDeploymentConfigResponse)`
+- `GetEmbeddings(.exa.api_server_pb.GetEmbeddingsRequest) -> (.exa.api_server_pb.GetEmbeddingsResponse)`
+- `GetExtensionStats(.exa.api_server_pb.GetExtensionStatsRequest) -> (.exa.api_server_pb.GetExtensionStatsResponse)`
+- `GetHybridDeploymentsInternal(.exa.api_server_pb.GetHybridDeploymentsInternalRequest) -> (.exa.api_server_pb.GetHybridDeploymentsInternalResponse)`
+- `GetImageGeneration(.exa.api_server_pb.GetImageGenerationRequest) -> (.exa.api_server_pb.GetImageGenerationResponse)`
+- `GetMQuery(.exa.api_server_pb.GetMQueryRequest) -> (.exa.api_server_pb.GetMQueryResponse)`
+- `GetMcpServerTemplates(.exa.api_server_pb.GetMcpServerTemplatesRequest) -> (.exa.api_server_pb.GetMcpServerTemplatesResponse)`
+- `GetModelInfos(.exa.api_server_pb.GetModelInfosRequest) -> (.exa.api_server_pb.GetModelInfosResponse)`
+- `GetModelStatuses(.exa.api_server_pb.GetModelStatusesRequest) -> (.exa.api_server_pb.GetModelStatusesResponse)`
+- `GetOidcAuthorizationUrl(.exa.api_server_pb.GetOidcAuthorizationUrlRequest) -> (.exa.api_server_pb.GetOidcAuthorizationUrlResponse)`
+- `GetStatus(.exa.api_server_pb.GetStatusRequest) -> (.exa.api_server_pb.GetStatusResponse)`
+- `GetStreamingExternalChatCompletions(.exa.api_server_pb.GetStreamingExternalChatCompletionsRequest) -> (stream .exa.api_server_pb.GetStreamingExternalChatCompletionsResponse)`
+- `GetStreamingModelAPITextCompletion(.exa.api_server_pb.GetStreamingModelAPITextCompletionRequest) -> (stream .exa.api_server_pb.GetStreamingModelAPITextCompletionResponse)`
+- `GetTeamOidcProviders(.exa.api_server_pb.GetTeamOidcProvidersRequest) -> (.exa.api_server_pb.GetTeamOidcProvidersResponse)`
+- `GetTeamOrganizationalControls(.exa.api_server_pb.GetTeamOrganizationalControlsRequest) -> (.exa.api_server_pb.GetTeamOrganizationalControlsResponse)`
+- `GetTeamOrganizationalControlsForSite(.exa.api_server_pb.GetTeamOrganizationalControlsForSiteRequest) -> (.exa.api_server_pb.GetTeamOrganizationalControlsForSiteResponse)`
+- `GetTranscription(.exa.api_server_pb.GetTranscriptionRequest) -> (.exa.api_server_pb.GetTranscriptionResponse)`
+- `GetUnleashContextFields(.exa.api_server_pb.GetUnleashContextFieldsRequest) -> (.exa.api_server_pb.GetUnleashContextFieldsResponse)`
+- `GetUserAllowlist(.exa.api_server_pb.GetUserAllowlistRequest) -> (.exa.api_server_pb.GetUserAllowlistResponse)`
+- `GetWebSearchRedirect(.exa.api_server_pb.GetWebSearchRedirectRequest) -> (.exa.api_server_pb.GetWebSearchRedirectResponse)`
+- `GetWebSearchResults(.exa.api_server_pb.GetWebSearchResultsRequest) -> (.exa.api_server_pb.GetWebSearchResultsResponse)`
+- `InsertAllowlist(.exa.api_server_pb.InsertAllowlistRequest) -> (.exa.api_server_pb.InsertAllowlistResponse)`
+- `IsConversationSharingBlocked(.exa.api_server_pb.IsConversationSharingBlockedRequest) -> (.exa.api_server_pb.IsConversationSharingBlockedResponse)`
+- `JoinWaitlist(.exa.api_server_pb.JoinWaitlistRequest) -> (.exa.api_server_pb.JoinWaitlistResponse)`
+- `LogChatHybrid(.exa.api_server_pb.LogChatHybridRequest) -> (.exa.api_server_pb.LogChatHybridResponse)`
+- `LogCompletionsHybrid(.exa.api_server_pb.LogCompletionsHybridRequest) -> (.exa.api_server_pb.LogCompletionsHybridResponse)`
+- `LogFeedbackHybrid(.exa.api_server_pb.LogFeedbackHybridRequest) -> (.exa.api_server_pb.LogFeedbackHybridResponse)`
+- `Ping(.exa.api_server_pb.PingRequest) -> (.exa.api_server_pb.PingResponse)`
+- `ProvideFeedback(.exa.api_server_pb.ProvideFeedbackRequest) -> (.exa.api_server_pb.ProvideFeedbackResponse)`
+- `RecordAsyncTelemetry(.exa.api_server_pb.RecordAsyncTelemetryRequest) -> (.exa.api_server_pb.RecordAsyncTelemetryResponse)`
+- `RecordCascadeUsage(.exa.api_server_pb.RecordCascadeUsageRequest) -> (.exa.api_server_pb.RecordCascadeUsageResponse)`
+- `RecordChat(.exa.api_server_pb.RecordChatRequest) -> (.exa.api_server_pb.RecordChatResponse)`
+- `RecordChatFeedback(.exa.api_server_pb.RecordChatFeedbackRequest) -> (.exa.api_server_pb.RecordChatFeedbackResponse)`
+- `RecordChatModelNodeRun(.exa.api_server_pb.RecordChatModelNodeRunRequest) -> (.exa.api_server_pb.RecordChatModelNodeRunResponse)`
+- `RecordChatPanelSession(.exa.api_server_pb.RecordChatPanelSessionRequest) -> (.exa.api_server_pb.RecordChatPanelSessionResponse)`
+- `RecordCodeTrackerUpdates(.exa.api_server_pb.RecordCodeTrackerUpdatesRequest) -> (.exa.api_server_pb.RecordCodeTrackerUpdatesResponse)`
+- `RecordCommandUsage(.exa.analytics_pb.RecordCommandUsageRequest) -> (.exa.analytics_pb.RecordCommandUsageResponse)`
+- `RecordCommitMessageGeneration(.exa.api_server_pb.RecordCommitMessageGenerationRequest) -> (.exa.api_server_pb.RecordCommitMessageGenerationResponse)`
+- `RecordCommitMessageSave(.exa.api_server_pb.RecordCommitMessageSaveRequest) -> (.exa.api_server_pb.RecordCommitMessageSaveResponse)`
+- `RecordCompletionExample(.exa.api_server_pb.RecordCompletionExampleRequest) -> (.exa.api_server_pb.RecordCompletionExampleResponse)`
+- `RecordCompletions(.exa.analytics_pb.RecordCompletionsRequest) -> (.exa.analytics_pb.RecordCompletionsResponse)`
+- `RecordContextRefresh(.exa.api_server_pb.RecordContextRefreshRequest) -> (.exa.api_server_pb.RecordContextRefreshResponse)`
+- `RecordContextToPrompt(.exa.analytics_pb.RecordContextToPromptRequest) -> (.exa.analytics_pb.RecordContextToPromptResponse)`
+- `RecordCortexCodingPlan(.exa.api_server_pb.RecordCortexCodingPlanRequest) -> (.exa.api_server_pb.RecordCortexCodingPlanResponse)`
+- `RecordCortexCodingStep(.exa.api_server_pb.RecordCortexCodingStepRequest) -> (.exa.api_server_pb.RecordCortexCodingStepResponse)`
+- `RecordCortexCodingStepFeedback(.exa.api_server_pb.RecordCortexCodingStepFeedbackRequest) -> (.exa.api_server_pb.RecordCortexCodingStepFeedbackResponse)`
+- `RecordCortexError(.exa.api_server_pb.RecordCortexErrorRequest) -> (.exa.api_server_pb.RecordCortexErrorResponse)`
+- `RecordCortexExecutionMetadata(.exa.api_server_pb.RecordCortexExecutionMetadataRequest) -> (.exa.api_server_pb.RecordCortexExecutionMetadataResponse)`
+- `RecordCortexFeedback(.exa.api_server_pb.RecordCortexFeedbackRequest) -> (.exa.api_server_pb.RecordCortexFeedbackResponse)`
+- `RecordCortexGeneratorMetadata(.exa.api_server_pb.RecordCortexGeneratorMetadataRequest) -> (.exa.api_server_pb.RecordCortexGeneratorMetadataResponse)`
+- `RecordCortexStep(.exa.api_server_pb.RecordCortexStepRequest) -> (.exa.api_server_pb.RecordCortexStepResponse)`
+- `RecordCortexTrajectory(.exa.analytics_pb.RecordCortexTrajectoryRequest) -> (.exa.analytics_pb.RecordCortexTrajectoryResponse)`
+- `RecordCortexTrajectoryStep(.exa.analytics_pb.RecordCortexTrajectoryStepRequest) -> (.exa.analytics_pb.RecordCortexTrajectoryStepResponse)`
+- `RecordDebounce(.exa.api_server_pb.RecordDebounceRequest) -> (.exa.api_server_pb.RecordDebounceResponse)`
+- `RecordEvent(.exa.api_server_pb.RecordEventRequest) -> (.exa.api_server_pb.RecordEventResponse)`
+- `RecordFullTrajectoryAnalytics(.exa.api_server_pb.RecordFullTrajectoryAnalyticsRequest) -> (.exa.api_server_pb.RecordFullTrajectoryAnalyticsResponse)`
+- `RecordGitTelemetry(.exa.api_server_pb.RecordGitTelemetryRequest) -> (.exa.api_server_pb.RecordGitTelemetryResponse)`
+- `RecordMQuery(.exa.api_server_pb.RecordMQueryRequest) -> (.exa.api_server_pb.RecordMQueryResponse)`
+- `RecordNewCortexPlan(.exa.api_server_pb.RecordNewCortexPlanRequest) -> (.exa.api_server_pb.RecordNewCortexPlanResponse)`
+- `RecordOpportunities(.exa.api_server_pb.RecordOpportunitiesRequest) -> (.exa.api_server_pb.RecordOpportunitiesResponse)`
+- `RecordPinnedContext(.exa.api_server_pb.RecordPinnedContextRequest) -> (.exa.api_server_pb.RecordPinnedContextResponse)`
+- `RecordProfilingData(stream .exa.api_server_pb.RecordProfilingDataRequest) -> (.exa.api_server_pb.RecordProfilingDataResponse)`
+- `RecordReadUrlContent(.exa.api_server_pb.RecordReadUrlContentRequest) -> (.exa.api_server_pb.RecordReadUrlContentResponse)`
+- `RecordSearch(.exa.api_server_pb.RecordSearchRequest) -> (.exa.api_server_pb.RecordSearchResponse)`
+- `RecordSearchDocOpen(.exa.api_server_pb.RecordSearchDocOpenRequest) -> (.exa.api_server_pb.RecordSearchDocOpenResponse)`
+- `RecordSearchResults(.exa.api_server_pb.RecordSearchResultsRequest) -> (.exa.api_server_pb.RecordSearchResultsResponse)`
+- `RecordSearchResultsView(.exa.api_server_pb.RecordSearchResultsViewRequest) -> (.exa.api_server_pb.RecordSearchResultsViewResponse)`
+- `RecordStateInitializationData(.exa.api_server_pb.RecordStateInitializationDataRequest) -> (.exa.api_server_pb.RecordStateInitializationDataResponse)`
+- `RecordTrajectorySegmentAnalytics(.exa.api_server_pb.RecordTrajectorySegmentAnalyticsRequest) -> (.exa.api_server_pb.RecordTrajectorySegmentAnalyticsResponse)`
+- `RecordTrajectorySegmentEvents(.exa.api_server_pb.RecordTrajectorySegmentEventsRequest) -> (.exa.api_server_pb.RecordTrajectorySegmentEventsResponse)`
+- `RefreshOidcToken(.exa.api_server_pb.RefreshOidcTokenRequest) -> (.exa.api_server_pb.RefreshOidcTokenResponse)`
+- `RegisterHybridDeployment(.exa.api_server_pb.RegisterHybridDeploymentRequest) -> (.exa.api_server_pb.RegisterHybridDeploymentResponse)`
+- `RegisterOidcProvider(.exa.api_server_pb.RegisterOidcProviderRequest) -> (.exa.api_server_pb.RegisterOidcProviderResponse)`
+- `RemoveHybridDeploymentInternal(.exa.api_server_pb.RemoveHybridDeploymentInternalRequest) -> (.exa.api_server_pb.RemoveHybridDeploymentInternalResponse)`
+- `RunCodeAlignment(.exa.api_server_pb.RunCodeAlignmentRequest) -> (.exa.api_server_pb.RunCodeAlignmentResponse)`
+- `SendReferralEmail(.exa.api_server_pb.SendReferralEmailRequest) -> (.exa.api_server_pb.SendReferralEmailResponse)`
+- `StreamingTest(.exa.api_server_pb.StreamingTestRequest) -> (stream .exa.api_server_pb.StreamingTestResponse)`
+- `Subscribe(.exa.api_server_pb.SubscribeRequest) -> (.exa.api_server_pb.SubscribeResponse)`
+- `SubscribeToBlog(.exa.api_server_pb.SubscribeToBlogRequest) -> (.exa.api_server_pb.SubscribeToBlogResponse)`
+- `SupportsRemoteIndexing(.exa.api_server_pb.SupportsRemoteIndexingRequest) -> (.exa.api_server_pb.SupportsRemoteIndexingResponse)`
+- `UnsubscribeFromEmails(.exa.api_server_pb.UnsubscribeFromEmailsRequest) -> (.exa.api_server_pb.UnsubscribeFromEmailsResponse)`
+- `UploadErrorTraces(.exa.api_server_pb.UploadErrorTracesRequest) -> (.exa.api_server_pb.UploadErrorTracesResponse)`
+- `UpsertDeploymentConfig(.exa.api_server_pb.UpsertDeploymentConfigRequest) -> (.exa.api_server_pb.UpsertDeploymentConfigResponse)`
+- `UpsertTeamOrganizationalControls(.exa.api_server_pb.UpsertTeamOrganizationalControlsRequest) -> (.exa.api_server_pb.UpsertTeamOrganizationalControlsResponse)`
+- `UpsertTeamOrganizationalControlsForSite(.exa.api_server_pb.UpsertTeamOrganizationalControlsForSiteRequest) -> (.exa.api_server_pb.UpsertTeamOrganizationalControlsForSiteResponse)`
+- `ValidateEmail(.exa.api_server_pb.ValidateEmailRequest) -> (.exa.api_server_pb.ValidateEmailResponse)`
+- `ValidateRegistrationCode(.exa.api_server_pb.ValidateRegistrationCodeRequest) -> (.exa.api_server_pb.ValidateRegistrationCodeResponse)`
+- `WhoAmI(.exa.api_server_pb.WhoAmIRequest) -> (.exa.api_server_pb.WhoAmIResponse)`
+
+### `exa.api_server_pb.EvalApiServerService` (1 methods)
+- Source descriptor: `third_party/jetski/api_server_pb/api_server.proto`
+
+- `GetChatMessage(.exa.api_server_pb.GetChatMessageRequest) -> (stream .exa.api_server_pb.GetChatMessageResponse)`
+
+### `exa.browser_viewer_pb.BrowserViewerService` (9 methods)
+- Source descriptor: `third_party/jetski/language_server/browserviewerpb/browser_viewer_service.proto`
+
+- `CloseBrowserView(.exa.browser_viewer_pb.CloseBrowserViewRequest) -> (.exa.browser_viewer_pb.CloseBrowserViewResponse)`
+- `ControlBrowserTab(.exa.browser_viewer_pb.ControlBrowserTabRequest) -> (.exa.browser_viewer_pb.ControlBrowserTabResponse)`
+- `ListBrowserTabs(.exa.browser_viewer_pb.ListBrowserTabsRequest) -> (.exa.browser_viewer_pb.ListBrowserTabsResponse)`
+- `OpenBrowserView(.exa.browser_viewer_pb.OpenBrowserViewRequest) -> (.exa.browser_viewer_pb.OpenBrowserViewResponse)`
+- `PrepareBrowserView(.exa.browser_viewer_pb.PrepareBrowserViewRequest) -> (.exa.browser_viewer_pb.PrepareBrowserViewResponse)`
+- `ReadBrowserFrame(.exa.browser_viewer_pb.ReadBrowserFrameRequest) -> (.exa.browser_viewer_pb.ReadBrowserFrameResponse)`
+- `ReleaseBrowserControl(.exa.browser_viewer_pb.ReleaseBrowserControlRequest) -> (.exa.browser_viewer_pb.ReleaseBrowserControlResponse)`
+- `RenewBrowserView(.exa.browser_viewer_pb.RenewBrowserViewRequest) -> (.exa.browser_viewer_pb.RenewBrowserViewResponse)`
+- `TakeBrowserControl(.exa.browser_viewer_pb.TakeBrowserControlRequest) -> (.exa.browser_viewer_pb.TakeBrowserControlResponse)`
+
+### `exa.chat_client_server_pb.ChatClientServerService` (1 methods)
+- Source descriptor: `third_party/jetski/chat_client_server_pb/chat_client_server.proto`
+
+- `StartChatClientRequestStream(.exa.chat_client_server_pb.StartChatClientRequestStreamRequest) -> (stream .exa.chat_client_server_pb.ChatClientRequest)`
+
+### `exa.computer_viewer_pb.ComputerOutcomeService` (1 methods)
+- Source descriptor: `third_party/jetski/language_server/computerviewerpb/computer_viewer_service.proto`
+
+- `GetSubagentTurnOutcome(.exa.computer_viewer_pb.GetSubagentTurnOutcomeRequest) -> (.exa.computer_viewer_pb.GetSubagentTurnOutcomeResponse)`
+
+### `exa.computer_viewer_pb.ComputerViewerService` (5 methods)
+- Source descriptor: `third_party/jetski/language_server/computerviewerpb/computer_viewer_service.proto`
+
+- `CloseView(.exa.computer_viewer_pb.CloseViewRequest) -> (.exa.computer_viewer_pb.CloseViewResponse)`
+- `ListDesktops(.exa.computer_viewer_pb.ListDesktopsRequest) -> (.exa.computer_viewer_pb.ListDesktopsResponse)`
+- `OpenView(.exa.computer_viewer_pb.OpenViewRequest) -> (.exa.computer_viewer_pb.OpenViewResponse)`
+- `RenewView(.exa.computer_viewer_pb.RenewViewRequest) -> (.exa.computer_viewer_pb.RenewViewResponse)`
+- `WatchView(.exa.computer_viewer_pb.WatchViewRequest) -> (stream .exa.computer_viewer_pb.WatchViewResponse)`
+
+### `exa.dev_pb.DevService` (1 methods)
+- Source descriptor: `third_party/jetski/dev_pb/dev.proto`
+
+- `Dev(.exa.dev_pb.DevRequest) -> (.exa.dev_pb.DevResponse)`
+
+### `exa.host_bridge_pb.HostBridgeService` (3 methods)
+- Source descriptor: `third_party/jetski/host_bridge_pb/host_bridge.proto`
+
+- `ApplyUpdate(.exa.host_bridge_pb.ApplyUpdateRequest) -> (.exa.host_bridge_pb.ApplyUpdateResponse)`
+- `GetOAuthToken(.exa.host_bridge_pb.GetOAuthTokenRequest) -> (.exa.host_bridge_pb.GetOAuthTokenResponse)`
+- `GetUpdateStatus(.exa.host_bridge_pb.GetUpdateStatusRequest) -> (.exa.host_bridge_pb.GetUpdateStatusResponse)`
+
+### `exa.plugin_context_pb.ContextProviderService` (3 methods)
+- Source descriptor: `third_party/jetski/plugin_context_pb/plugin_context.proto`
+
+- `Probe(.exa.plugin_context_pb.ProbeRequest) -> (.exa.plugin_context_pb.ProbeResponse)`
+- `ResolveUri(.exa.plugin_context_pb.ResolveUriRequest) -> (.exa.plugin_context_pb.ResolveUriResponse)`
+- `Search(.exa.plugin_context_pb.SearchRequest) -> (.exa.plugin_context_pb.SearchResponse)`
+
+### `genai.InteractionService` (6 methods)
+- Source descriptor: `learning/genai/api/interactions/proto/interaction_service.proto`
+
+- `CountTokens(.genai.CreateInteractionEvent) -> (.genai.CountInteractionTokensResponse)`
+- `CreateInteraction(.genai.CreateInteractionEvent) -> (.genai.Interaction)`
+- `CreateInteractionBidiStream(stream .genai.ClientEventBatch) -> (stream .genai.ServerEventBatch)`
+- `CreateInteractionStream(.genai.CreateInteractionEvent) -> (stream .genai.ServerEventBatch)`
+- `GetActorInteraction(.genai.GetActorInteractionRequest) -> (.genai.ActorInteraction)`
+- `StreamActorInteraction(.genai.StreamActorInteractionRequest) -> (stream .genai.StreamActorInteractionResponse)`
+
+### `google.cloud.aiplatform.master.PredictionService` (34 methods)
+- Source descriptor: `google/cloud/aiplatform/master/prediction_service.proto`
+
+- `AsyncGenerateContent(.google.cloud.aiplatform.master.AsyncGenerateContentRequest) -> (.google.longrunning.Operation)`
+- `BatchEmbedContents(.google.cloud.aiplatform.master.BatchEmbedContentsRequest) -> (.google.cloud.aiplatform.master.BatchEmbedContentsResponse)`
+- `ChatCompletions(.google.cloud.aiplatform.master.ChatCompletionsRequest) -> (stream .google.api.HttpBody)`
+- `CompleteCode(.google.cloud.aiplatform.master.CompleteCodeRequest) -> (.google.cloud.aiplatform.master.CompleteCodeResponse)`
+- `CountTokens(.google.cloud.aiplatform.master.CountTokensRequest) -> (.google.cloud.aiplatform.master.CountTokensResponse)`
+- `DeleteResponse(.google.cloud.aiplatform.master.DeleteResponseRequest) -> (.google.api.HttpBody)`
+- `DetectContent(.google.cloud.aiplatform.master.DetectContentRequest) -> (.google.cloud.aiplatform.master.DetectContentResponse)`
+- `DirectPredict(.google.cloud.aiplatform.master.DirectPredictRequest) -> (.google.cloud.aiplatform.master.DirectPredictResponse)`
+- `DirectRawPredict(.google.cloud.aiplatform.master.DirectRawPredictRequest) -> (.google.cloud.aiplatform.master.DirectRawPredictResponse)`
+- `EmbedContent(.google.cloud.aiplatform.master.EmbedContentRequest) -> (.google.cloud.aiplatform.master.EmbedContentResponse)`
+- `Explain(.google.cloud.aiplatform.master.ExplainRequest) -> (.google.cloud.aiplatform.master.ExplainResponse)`
+- `FetchPredictOperation(.google.cloud.aiplatform.master.FetchPredictOperationRequest) -> (.google.longrunning.Operation)`
+- `GenerateContent(.google.cloud.aiplatform.master.GenerateContentRequest) -> (.google.cloud.aiplatform.master.GenerateContentResponse)`
+- `GetMaasModel(.google.cloud.aiplatform.master.GetMaasModelRequest) -> (.google.api.HttpBody)`
+- `GetResponse(.google.cloud.aiplatform.master.GetResponseRequest) -> (.google.api.HttpBody)`
+- `Invoke(.google.cloud.aiplatform.master.InvokeRequest) -> (stream .google.api.HttpBody)`
+- `InvokeApi(.google.cloud.aiplatform.master.InvokeApiRequest) -> (stream .google.api.HttpBody)`
+- `ListMaasModels(.google.cloud.aiplatform.master.ListMaasModelsRequest) -> (.google.api.HttpBody)`
+- `Predict(.google.cloud.aiplatform.master.PredictRequest) -> (.google.cloud.aiplatform.master.PredictResponse)`
+- `PredictLongRunning(.google.cloud.aiplatform.master.PredictLongRunningRequest) -> (.google.longrunning.Operation)`
+- `RawPredict(.google.cloud.aiplatform.master.RawPredictRequest) -> (.google.api.HttpBody)`
+- `RawPredictLongRunning(.google.cloud.aiplatform.master.RawPredictLongRunningRequest) -> (.google.longrunning.Operation)`
+- `ServerStreamingPredict(.google.cloud.aiplatform.master.StreamingPredictRequest) -> (stream .google.cloud.aiplatform.master.StreamingPredictResponse)`
+- `SpeechStreamingRecognize(stream .google.cloud.aiplatform.master.SpeechStreamingRecognizeRequest) -> (stream .google.cloud.aiplatform.master.SpeechStreamingRecognizeResponse)`
+- `StreamAsyncGenerateContent(.google.cloud.aiplatform.master.StreamAsyncGenerateContentRequest) -> (stream .google.cloud.aiplatform.master.AsyncGenerateContentResponse)`
+- `StreamDirectPredict(stream .google.cloud.aiplatform.master.StreamDirectPredictRequest) -> (stream .google.cloud.aiplatform.master.StreamDirectPredictResponse)`
+- `StreamDirectRawPredict(stream .google.cloud.aiplatform.master.StreamDirectRawPredictRequest) -> (stream .google.cloud.aiplatform.master.StreamDirectRawPredictResponse)`
+- `StreamGenerateContent(.google.cloud.aiplatform.master.GenerateContentRequest) -> (stream .google.cloud.aiplatform.master.GenerateContentResponse)`
+- `StreamInvoke(stream .google.cloud.aiplatform.master.StreamInvokeRequest) -> (stream .google.cloud.aiplatform.master.StreamInvokeResponse)`
+- `StreamPublisherInvoke(stream .google.cloud.aiplatform.master.StreamPublisherInvokeRequest) -> (stream .google.api.HttpBody)`
+- `StreamRawPredict(.google.cloud.aiplatform.master.StreamRawPredictRequest) -> (stream .google.api.HttpBody)`
+- `StreamingPredict(stream .google.cloud.aiplatform.master.StreamingPredictRequest) -> (stream .google.cloud.aiplatform.master.StreamingPredictResponse)`
+- `StreamingRawPredict(stream .google.cloud.aiplatform.master.StreamingRawPredictRequest) -> (stream .google.cloud.aiplatform.master.StreamingRawPredictResponse)`
+- `TestGrpcPredict(.google.cloud.aiplatform.master.TestGrpcPredictRequest) -> (.google.cloud.aiplatform.master.TestGrpcPredictResponse)`
+
+### `google.cloud.aiplatform.v1beta1.PredictionService` (27 methods)
+- Source descriptor: `google/cloud/aiplatform/v1beta1/prediction_service.proto`
+
+- `BatchEmbedContents(.google.cloud.aiplatform.v1beta1.BatchEmbedContentsRequest) -> (.google.cloud.aiplatform.v1beta1.BatchEmbedContentsResponse)`
+- `ChatCompletions(.google.cloud.aiplatform.v1beta1.ChatCompletionsRequest) -> (stream .google.api.HttpBody)`
+- `CountTokens(.google.cloud.aiplatform.v1beta1.CountTokensRequest) -> (.google.cloud.aiplatform.v1beta1.CountTokensResponse)`
+- `DeleteResponse(.google.cloud.aiplatform.v1beta1.DeleteResponseRequest) -> (.google.api.HttpBody)`
+- `DetectContent(.google.cloud.aiplatform.v1beta1.DetectContentRequest) -> (.google.cloud.aiplatform.v1beta1.DetectContentResponse)`
+- `DirectPredict(.google.cloud.aiplatform.v1beta1.DirectPredictRequest) -> (.google.cloud.aiplatform.v1beta1.DirectPredictResponse)`
+- `DirectRawPredict(.google.cloud.aiplatform.v1beta1.DirectRawPredictRequest) -> (.google.cloud.aiplatform.v1beta1.DirectRawPredictResponse)`
+- `EmbedContent(.google.cloud.aiplatform.v1beta1.EmbedContentRequest) -> (.google.cloud.aiplatform.v1beta1.EmbedContentResponse)`
+- `Explain(.google.cloud.aiplatform.v1beta1.ExplainRequest) -> (.google.cloud.aiplatform.v1beta1.ExplainResponse)`
+- `FetchPredictOperation(.google.cloud.aiplatform.v1beta1.FetchPredictOperationRequest) -> (.google.longrunning.Operation)`
+- `GenerateContent(.google.cloud.aiplatform.v1beta1.GenerateContentRequest) -> (.google.cloud.aiplatform.v1beta1.GenerateContentResponse)`
+- `GetMaasModel(.google.cloud.aiplatform.v1beta1.GetMaasModelRequest) -> (.google.api.HttpBody)`
+- `GetResponse(.google.cloud.aiplatform.v1beta1.GetResponseRequest) -> (.google.api.HttpBody)`
+- `Invoke(.google.cloud.aiplatform.v1beta1.InvokeRequest) -> (stream .google.api.HttpBody)`
+- `InvokeApi(.google.cloud.aiplatform.v1beta1.InvokeApiRequest) -> (stream .google.api.HttpBody)`
+- `ListMaasModels(.google.cloud.aiplatform.v1beta1.ListMaasModelsRequest) -> (.google.api.HttpBody)`
+- `Predict(.google.cloud.aiplatform.v1beta1.PredictRequest) -> (.google.cloud.aiplatform.v1beta1.PredictResponse)`
+- `PredictLongRunning(.google.cloud.aiplatform.v1beta1.PredictLongRunningRequest) -> (.google.longrunning.Operation)`
+- `RawPredict(.google.cloud.aiplatform.v1beta1.RawPredictRequest) -> (.google.api.HttpBody)`
+- `ServerStreamingPredict(.google.cloud.aiplatform.v1beta1.StreamingPredictRequest) -> (stream .google.cloud.aiplatform.v1beta1.StreamingPredictResponse)`
+- `StreamDirectPredict(stream .google.cloud.aiplatform.v1beta1.StreamDirectPredictRequest) -> (stream .google.cloud.aiplatform.v1beta1.StreamDirectPredictResponse)`
+- `StreamDirectRawPredict(stream .google.cloud.aiplatform.v1beta1.StreamDirectRawPredictRequest) -> (stream .google.cloud.aiplatform.v1beta1.StreamDirectRawPredictResponse)`
+- `StreamGenerateContent(.google.cloud.aiplatform.v1beta1.GenerateContentRequest) -> (stream .google.cloud.aiplatform.v1beta1.GenerateContentResponse)`
+- `StreamPublisherInvoke(stream .google.cloud.aiplatform.v1beta1.StreamPublisherInvokeRequest) -> (stream .google.api.HttpBody)`
+- `StreamRawPredict(.google.cloud.aiplatform.v1beta1.StreamRawPredictRequest) -> (stream .google.api.HttpBody)`
+- `StreamingPredict(stream .google.cloud.aiplatform.v1beta1.StreamingPredictRequest) -> (stream .google.cloud.aiplatform.v1beta1.StreamingPredictResponse)`
+- `StreamingRawPredict(stream .google.cloud.aiplatform.v1beta1.StreamingRawPredictRequest) -> (stream .google.cloud.aiplatform.v1beta1.StreamingRawPredictResponse)`
+
+### `google.cloud.aiplatform.v1beta1.TaskService` (24 methods)
+- Source descriptor: `google/cloud/aiplatform/v1beta1/task_service.proto`
+
+- `AcquireEnvironmentControl(.google.cloud.aiplatform.v1beta1.AcquireEnvironmentControlRequest) -> (.google.cloud.aiplatform.v1beta1.EnvironmentControl)`
+- `CallMcpTool(.google.cloud.aiplatform.v1beta1.CallMcpToolRequest) -> (.google.cloud.aiplatform.v1beta1.CallMcpToolResponse)`
+- `CancelTask(.google.cloud.aiplatform.v1beta1.CancelTaskRequest) -> (.google.cloud.aiplatform.v1beta1.Task)`
+- `CancelTaskLro(.google.cloud.aiplatform.v1beta1.CancelTaskRequest) -> (.google.longrunning.Operation)`
+- `CreateTask(.google.cloud.aiplatform.v1beta1.CreateTaskRequest) -> (.google.cloud.aiplatform.v1beta1.Task)`
+- `CreateTaskBidiStream(stream .google.cloud.aiplatform.v1beta1.TaskClientEventBatch) -> (stream .google.cloud.aiplatform.v1beta1.TaskServerEventBatch)`
+- `DeleteTask(.google.cloud.aiplatform.v1beta1.DeleteTaskRequest) -> (.google.longrunning.Operation)`
+- `DeleteTaskArtifact(.google.cloud.aiplatform.v1beta1.DeleteTaskArtifactRequest) -> (.google.cloud.aiplatform.v1beta1.DeleteTaskArtifactResponse)`
+- `DownloadTaskArtifact(.google.cloud.aiplatform.v1beta1.DownloadTaskArtifactRequest) -> (stream .google.api.HttpBody)`
+- `FetchEnvironmentIceConfig(.google.cloud.aiplatform.v1beta1.FetchEnvironmentIceConfigRequest) -> (.google.cloud.aiplatform.v1beta1.FetchEnvironmentIceConfigResponse)`
+- `GetTask(.google.cloud.aiplatform.v1beta1.GetTaskRequest) -> (.google.cloud.aiplatform.v1beta1.Task)`
+- `ListTaskArtifacts(.google.cloud.aiplatform.v1beta1.ListTaskArtifactsRequest) -> (.google.cloud.aiplatform.v1beta1.ListTaskArtifactsResponse)`
+- `ListTaskEvents(.google.cloud.aiplatform.v1beta1.ListTaskEventsRequest) -> (.google.cloud.aiplatform.v1beta1.ListTaskEventsResponse)`
+- `ListTasks(.google.cloud.aiplatform.v1beta1.ListTasksRequest) -> (.google.cloud.aiplatform.v1beta1.ListTasksResponse)`
+- `ReadMcpAppResource(.google.cloud.aiplatform.v1beta1.ReadMcpAppResourceRequest) -> (.google.cloud.aiplatform.v1beta1.ReadMcpAppResourceResponse)`
+- `ReleaseEnvironmentControl(.google.cloud.aiplatform.v1beta1.ReleaseEnvironmentControlRequest) -> (.google.cloud.aiplatform.v1beta1.EnvironmentControl)`
+- `ResumeTask(.google.cloud.aiplatform.v1beta1.ResumeTaskRequest) -> (.google.cloud.aiplatform.v1beta1.Task)`
+- `SendEnvironmentIceCandidates(.google.cloud.aiplatform.v1beta1.SendEnvironmentIceCandidatesRequest) -> (.google.cloud.aiplatform.v1beta1.SendEnvironmentIceCandidatesResponse)`
+- `SendEnvironmentSdpOffer(.google.cloud.aiplatform.v1beta1.SendEnvironmentSdpOfferRequest) -> (.google.cloud.aiplatform.v1beta1.SendEnvironmentSdpOfferResponse)`
+- `SteerTask(.google.cloud.aiplatform.v1beta1.SteerTaskRequest) -> (.google.cloud.aiplatform.v1beta1.SteerTaskResponse)`
+- `StreamTask(.google.cloud.aiplatform.v1beta1.StreamTaskRequest) -> (stream .google.cloud.aiplatform.v1beta1.TaskServerEventBatch)`
+- `SuspendTask(.google.cloud.aiplatform.v1beta1.SuspendTaskRequest) -> (.google.longrunning.Operation)`
+- `UpdateTask(.google.cloud.aiplatform.v1beta1.UpdateTaskRequest) -> (.google.cloud.aiplatform.v1beta1.Task)`
+- `UploadTaskArtifact(stream .google.cloud.aiplatform.v1beta1.UploadTaskArtifactRequest) -> (.google.cloud.aiplatform.v1beta1.TaskArtifactFile)`
+
+### `google.cloud.businessaicode.v1beta.ManagementService` (6 methods)
+- Source descriptor: `google/cloud/businessaicode/v1beta/management_service.proto`
+
+- `FetchConfig(.google.cloud.businessaicode.v1beta.FetchConfigRequest) -> (.google.cloud.businessaicode.v1beta.FetchConfigResponse)`
+- `FetchDefaultConfig(.google.cloud.businessaicode.v1beta.FetchDefaultConfigRequest) -> (.google.cloud.businessaicode.v1beta.FetchDefaultConfigResponse)`
+- `FetchExperiences(.google.cloud.businessaicode.v1beta.FetchExperiencesRequest) -> (.google.cloud.businessaicode.v1beta.FetchExperiencesResponse)`
+- `FetchLicenseLocations(.google.cloud.businessaicode.v1beta.FetchLicenseLocationsRequest) -> (.google.cloud.businessaicode.v1beta.FetchLicenseLocationsResponse)`
+- `FetchLicenses(.google.cloud.businessaicode.v1beta.FetchLicensesRequest) -> (.google.cloud.businessaicode.v1beta.FetchLicensesResponse)`
+- `SelfAssignLicense(.google.cloud.businessaicode.v1beta.SelfAssignLicenseRequest) -> (.google.cloud.businessaicode.v1beta.SelfAssignLicenseResponse)`
+
+### `google.cloud.businessaicode.v1beta.PredictionService` (4 methods)
+- Source descriptor: `google/cloud/businessaicode/v1beta/prediction_service.proto`
+
+- `BidiGenerateContent(stream .google.cloud.businessaicode.v1beta.BidiGenerateContentRequest) -> (stream .google.cloud.businessaicode.v1beta.BidiGenerateContentResponse)`
+- `FetchQuotaStatus(.google.cloud.businessaicode.v1beta.FetchQuotaStatusRequest) -> (.google.cloud.businessaicode.v1beta.FetchQuotaStatusResponse)`
+- `GenerateContent(.google.cloud.businessaicode.v1beta.GenerateContentRequest) -> (.google.cloud.businessaicode.v1beta.GenerateContentResponse)`
+- `StreamGenerateContent(.google.cloud.businessaicode.v1beta.GenerateContentRequest) -> (stream .google.cloud.businessaicode.v1beta.GenerateContentResponse)`
+
+### `google.cloud.businessaicode.v1beta.TelemetryService` (1 methods)
+- Source descriptor: `google/cloud/businessaicode/v1beta/telemetry_service.proto`
+
+- `SendTelemetry(.google.cloud.businessaicode.v1beta.SendTelemetryRequest) -> (.google.cloud.businessaicode.v1beta.SendTelemetryResponse)`
+
+### `google.cloud.businessaicode.v1main.PredictionService` (4 methods)
+- Source descriptor: `google/cloud/businessaicode/v1main/prediction_service.proto`
+
+- `BidiGenerateContent(stream .google.cloud.businessaicode.v1main.BidiGenerateContentRequest) -> (stream .google.cloud.businessaicode.v1main.BidiGenerateContentResponse)`
+- `FetchQuotaStatus(.google.cloud.businessaicode.v1main.FetchQuotaStatusRequest) -> (.google.cloud.businessaicode.v1main.FetchQuotaStatusResponse)`
+- `GenerateContent(.google.cloud.businessaicode.v1main.GenerateContentRequest) -> (.google.cloud.businessaicode.v1main.GenerateContentResponse)`
+- `StreamGenerateContent(.google.cloud.businessaicode.v1main.GenerateContentRequest) -> (stream .google.cloud.businessaicode.v1main.GenerateContentResponse)`
+
+### `google.cloud.speech.v1p1beta1.Speech` (3 methods)
+- Source descriptor: `google/cloud/speech/v1p1beta1/cloud_speech.proto`
+
+- `LongRunningRecognize(.google.cloud.speech.v1p1beta1.LongRunningRecognizeRequest) -> (.google.longrunning.Operation)`
+- `Recognize(.google.cloud.speech.v1p1beta1.RecognizeRequest) -> (.google.cloud.speech.v1p1beta1.RecognizeResponse)`
+- `StreamingRecognize(stream .google.cloud.speech.v1p1beta1.StreamingRecognizeRequest) -> (stream .google.cloud.speech.v1p1beta1.StreamingRecognizeResponse)`
+
+### `google.corp.host.archboard.v1.ArchboardExchange` (4 methods)
+- Source descriptor: `google/corp/host/archboard/v1/exchange.proto`
+
+- `BatchExchange(.google.corp.host.archboard.v1.BatchExchangeRequest) -> (.google.corp.host.archboard.v1.BatchExchangeResponse)`
+- `Exchange(.google.corp.host.archboard.v1.ExchangeRequest) -> (.google.corp.host.archboard.v1.ExchangeResponse)`
+- `ListArchboardStars(.google.corp.host.archboard.v1.ListArchboardStarsRequest) -> (.google.corp.host.archboard.v1.ListArchboardStarsResponse)`
+- `Search(.google.corp.host.archboard.v1.SearchRequest) -> (.google.corp.host.archboard.v1.SearchResponse)`
+
+### `google.corp.host.archboard.v1.TaxonomyService` (1 methods)
+- Source descriptor: `google/corp/host/archboard/v1/taxonomy.proto`
+
+- `GetTypeData(.google.corp.host.archboard.v1.GetTypeDataRequest) -> (.google.corp.host.archboard.v1.TypeData)`
+
+### `google.corp.host.archboard.v1.Whoami` (1 methods)
+- Source descriptor: `google/corp/host/archboard/v1/whoami.proto`
+
+- `Get(.google.corp.host.archboard.v1.GetRequest) -> (.google.corp.host.archboard.v1.GetResponse)`
+
+### `google.gca.aicode.v1main.PredictionService` (5 methods)
+- Source descriptor: `google/gca/aicode/v1main/prediction_service.proto`
+
+- `BidiGenerateContent(stream .google.gca.aicode.v1main.BidiGenerateContentClientMessage) -> (stream .google.gca.aicode.v1main.BidiGenerateContentServerMessage)`
+- `ClaimBankedQuotaReset(.google.gca.aicode.v1main.ClaimBankedQuotaResetRequest) -> (.google.gca.aicode.v1main.ClaimBankedQuotaResetResponse)`
+- `FetchQuotaStatus(.google.gca.aicode.v1main.FetchQuotaStatusRequest) -> (.google.gca.aicode.v1main.FetchQuotaStatusResponse)`
+- `GenerateContent(.google.gca.aicode.v1main.GenerateContentRequest) -> (.google.gca.aicode.v1main.GenerateContentResponse)`
+- `StreamGenerateContent(.google.gca.aicode.v1main.GenerateContentRequest) -> (stream .google.gca.aicode.v1main.GenerateContentResponse)`
+
+### `google.internal.cloud.code.v1internal.CloudCode` (23 methods)
+- Source descriptor: `google/internal/cloud/code/v1internal/cloudcode.proto`
+
+- `CompleteCode(.google.internal.cloud.code.v1internal.CompleteCodeRequest) -> (.google.internal.cloud.code.v1internal.CompleteCodeResponse)`
+- `FetchAdminControls(.google.internal.cloud.code.v1internal.FetchAdminControlsRequest) -> (.google.internal.cloud.code.v1internal.FetchAdminControlsResponse)`
+- `FetchCodeCustomizationState(.google.internal.cloud.code.v1internal.FetchCodeCustomizationStateRequest) -> (.google.internal.cloud.code.v1internal.FetchCodeCustomizationStateResponse)`
+- `GenerateChat(.google.internal.cloud.code.v1internal.GenerateChatRequest) -> (.google.internal.cloud.code.v1internal.GenerateChatResponse)`
+- `GenerateCode(.google.internal.cloud.code.v1internal.GenerateCodeRequest) -> (.google.internal.cloud.code.v1internal.GenerateCodeResponse)`
+- `GetCodeAssistGlobalUserSetting(.google.internal.cloud.code.v1internal.GetCodeAssistGlobalUserSettingRequest) -> (.google.internal.cloud.code.v1internal.CodeAssistGlobalUserSettingResponse)`
+- `InternalAtomicAgenticChat(.google.internal.cloud.code.v1internal.InternalAtomicAgenticChatRequest) -> (.google.internal.cloud.code.v1internal.InternalAtomicAgenticChatResponse)`
+- `ListAgents(.google.internal.cloud.code.v1internal.ListAgentsRequest) -> (.google.internal.cloud.code.v1internal.ListAgentsResponse)`
+- `ListCloudAICompanionProjects(.google.internal.cloud.code.v1internal.ListCloudAICompanionProjectsRequest) -> (.google.internal.cloud.code.v1internal.ListCloudAICompanionProjectsResponse)`
+- `ListExperiments(.google.internal.cloud.code.v1internal.ListExperimentsRequest) -> (.google.internal.cloud.code.v1internal.ListExperimentsResponse)`
+- `ListModelConfigs(.google.internal.cloud.code.v1internal.ListModelConfigsRequest) -> (.google.internal.cloud.code.v1internal.ListModelConfigsResponse)`
+- `ListRemoteRepositories(.google.internal.cloud.code.v1internal.ListRemoteRepositoriesRequest) -> (.google.internal.cloud.code.v1internal.ListRemoteRepositoriesResponse)`
+- `LoadCodeAssist(.google.internal.cloud.code.v1internal.LoadCodeAssistRequest) -> (.google.internal.cloud.code.v1internal.LoadCodeAssistResponse)`
+- `MigrateDatabaseCode(.google.internal.cloud.code.v1internal.MigrateDatabaseCodeRequest) -> (.google.internal.cloud.code.v1internal.MigrateDatabaseCodeResponse)`
+- `OnboardUser(.google.internal.cloud.code.v1internal.OnboardUserRequest) -> (.google.longrunning.Operation)`
+- `OnboardUserBackgroundTasks(.google.internal.cloud.code.v1internal.OnboardUserBackgroundTasksRequest) -> (.google.protobuf.Empty)`
+- `RecordClientEvent(.google.internal.cloud.code.v1internal.RecordClientEventRequest) -> (.google.protobuf.Empty)`
+- `RecordCodeAssistMetrics(.google.internal.cloud.code.v1internal.RecordCodeAssistMetricsRequest) -> (.google.protobuf.Empty)`
+- `RecordSmartchoicesFeedback(.google.internal.cloud.code.v1internal.RecordSmartchoicesFeedbackRequest) -> (.google.internal.cloud.code.v1internal.RecordSmartchoicesFeedbackResponse)`
+- `SearchSnippets(.google.internal.cloud.code.v1internal.SearchSnippetsRequest) -> (.google.internal.cloud.code.v1internal.SearchSnippetsResponse)`
+- `SetCodeAssistGlobalUserSetting(.google.internal.cloud.code.v1internal.SetCodeAssistGlobalUserSettingRequest) -> (.google.internal.cloud.code.v1internal.CodeAssistGlobalUserSettingResponse)`
+- `StreamGenerateChat(.google.internal.cloud.code.v1internal.GenerateChatRequest) -> (stream .google.internal.cloud.code.v1internal.GenerateChatResponse)`
+- `TransformCode(.google.internal.cloud.code.v1internal.TransformCodeRequest) -> (.google.internal.cloud.code.v1internal.TransformCodeResponse)`
+
+### `google.longrunning.Operations` (5 methods)
+- Source descriptor: `google/longrunning/operations.proto`
+
+- `CancelOperation(.google.longrunning.CancelOperationRequest) -> (.google.protobuf.Empty)`
+- `DeleteOperation(.google.longrunning.DeleteOperationRequest) -> (.google.protobuf.Empty)`
+- `GetOperation(.google.longrunning.GetOperationRequest) -> (.google.longrunning.Operation)`
+- `ListOperations(.google.longrunning.ListOperationsRequest) -> (.google.longrunning.ListOperationsResponse)`
+- `WaitOperation(.google.longrunning.WaitOperationRequest) -> (.google.longrunning.Operation)`
+
+### `s2a.proto.S2AService` (1 methods)
+- Source descriptor: `security/zatar/s2a/proto/s2a.proto`
+
+- `SetUpSession(stream .s2a.proto.SessionReq) -> (stream .s2a.proto.SessionResp)`
+
+### `s2a.proto.v2.S2AService` (1 methods)
+- Source descriptor: `third_party/s2a_proto/s2a/proto/v2/s2a.proto`
+
+- `SetUpSession(stream .s2a.proto.v2.SessionReq) -> (stream .s2a.proto.v2.SessionResp)`

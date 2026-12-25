@@ -1,29 +1,22 @@
-## AntigravityFlow v2.2.0
+## AntigravityFlow v2.2.1
 
-**Major Feature Release: Default Hinglish / Devanagari / English Translation for Hindi Speech, Built-In Dashboard AI Chat, Draggable Live-Caption Equalizer Pill, Instant Hybrid TTS, Unlimited Vault Retention & Accessibility Polish.**
+**Hotfix & Stability Release: Zero-Drop Long Dictation Streaming, Unified Login Auth Protection, Toggle Hotkey Recovery, Word-Boundary Live Captions & Upgraded Antigravity API Catalog.**
 
 ---
 
-### ✨ Highlights & New Features in v2.2.0
+### 🔧 Stability, Streaming & Bug Fixes in v2.2.1
 
-- **🗣️ Hindi Speech Output Modes — Hinglish Default, Devanagari & English Translation (`prompts.py`, `formatter.py`, `llm_refiner.py`, `daemon.py`, `retranscribe.py`)**:
-  - When speaking Hindi, Google Antigravity listens in Devanagari and AntigravityFlow now automatically outputs casual conversational **Hinglish** by default (`dictation_hindi_mode: "hinglish"`), while preserving English terms and technical vocabulary cleanly.
-  - Switch anytime between **Hinglish (Default)**, **Devanagari Script (देवनागरी)**, and **Translate to English** across **Dictation & Voice Studio**, **AI Policy**, **Quick Setup Step 4**, and the **Floating AI Panel**, backed by a deterministic offline Devanagari-to-Hinglish transliterator fallback (`transliterate_devanagari_to_hinglish()`).
-- **💬 Full In-App AI Chat Workspace & Decluttered Floating Panel (`ui/index.html`, `ui/assistant.html`)**:
-  - Added a persistent **AI Chat & Conversations** tab directly inside the main Dashboard, synced with the floating AI panel's SQLite threads.
-  - Simplified the floating AI composer (`Ctrl+V` clipboard image paste, voice dictation button next to Send, automatic web search, dynamic per-model thinking effort levels, and dynamic Gemini Flash Lite default model selection).
-- **🎙️ Dictation & Voice Studio + Instant Hybrid TTS (`edge_tts_service.py`, `offline_fallback.py`, `ui/index.html`, `ui/assistant.html`)**:
-  - Removed artificial token-streaming UI delays so AI answers render immediately, paired with Microsoft Edge Neural character voices and an instant (~30ms) on-device Windows `System.Speech` SAPI option + fallback with automatic playback previews on selection.
-- **✨ Draggable Auto-Orient Indicator Pill & Subtle Live Caption (`pill.py`, `daemon.py`)**:
-  - Drag the floating equalizer indicator anywhere along screen edges with automatic horizontal/vertical re-orientation and an optional subtle translucent real-time transcription caption beside the bar.
-- **♾️ Unlimited Dictation History, Retention Rules & 8-Step Quick Setup (`db.py`, `ui/index.html`)**:
-  - Removed the 500-item history cap cleanly, added chronological date dividers, introduced **History & Storage** age/count pruning controls and on-device encrypted vault usage metrics, added **Quiet / Standard / Noisy Room** mic noise presets, clarified DPAPI SQLite Text Vault behavior, set command timeout to unlimited (`0` default), added monitor-aware `720p`-default screenshot resolution presets, and expanded First-Launch onboarding to 8 fast guided steps.
-- **🎨 In-App Toasts, Text Scale & Keyboard/ARIA Polish (`ui/index.html`, `ui/assistant.html`)**:
-  - Replaced native `alert()` / `confirm()` popups with translucent toasts and themed confirmation dialogs, added instant `Saved` / copy checkmark / `150ms` row deletion transitions, floating `↓ Latest` scroll buttons, 3-level Dashboard Text Scale (`Ctrl` + `+`/`-`/`0`), `@media (prefers-reduced-motion: reduce)`, consistent `:focus-visible` focus rings, keyboard shortcuts (`Esc`, `Ctrl+F`, `Ctrl+1..8`), and ARIA tablist/live-region support.
-
-### 🔧 Stability, Security & UI Fixes
-
-- **Startup, Auth & Deletion Polish (`ui/main.js`, `daemon.py`)**: Implemented daemon-first instant startup handling, eliminated false Google Antigravity sign-out alerts on transient connection glitches, added 1-click Antigravity desktop launch from auth notices, enabled instant 1-click dictation deletion, fixed corner shadow and caption overlap glitches on transparent overlays, unified `AryansDevStudios` About branding, and resolved `Tcl_AsyncDelete` multi-threaded Tkinter cleanup in `tests/run_all_checks.py`.
+- **Fixed Mid-Dictation Stream Cutoffs & Auth Reset Crash (`daemon.py`)**:
+  - Resolved `ValueError: unknown url type: '/StreamAudioTranscription'` crashes in `connect_and_listen()` caused when background `/status` polling ran `reconcile_auth_state()` against legacy `state.vscdb` entries while Antigravity Desktop Hub was signed in via Unified Login (`_connected_is_hub`), wiping `self.base_url` and `self.port` mid-recording.
+  - Snapshotted immutable per-session server connection details (`_session_port`, `_session_csrf`, `_session_headers`, `_session_base_url`) inside `start_session()`, moved `urllib.request.Request()` inside the guarded `try` block, and skipped destructive connection resets while `is_recording` is active.
+  - Switched live `StreamAudioTranscription` requests to `"continuous": true` with `"silenceDurationMs": 10000` and a `25.0s` socket read timeout (matching Antigravity Hub), added explicit `goAway` handling, atomically cleared stale `session_id` during rollover without dropping buffered chunks, and improved `needs_recovery` voice-vs-ASR gap detection so `batch_transcriber` reliably recovers any missed tail segments.
+- **Unstuck Toggle Hotkeys & Improved Live Pill Captions (`daemon.py`, `pill.py`)**:
+  - Added Win32 `GetAsyncKeyState` synchronization for `toggle_active_press` and `ai_toggle_active_press` inside `HotkeyManager.handle_event()` so a missed `WM_KEYUP` event no longer leaves Hands-Free Toggle hotkeys stuck active.
+  - Widened Floating Pill live captions up to `260` characters (`3` compact lines) with word-boundary trimming (`set_live_text()`, `_wrap_caption_lines()`) so the beginning of ongoing dictation stays legible without mid-word truncation.
+- **Upgraded Antigravity API & Voice Transport Catalog (`tools/dump_api_catalog.py`, `docs/API_CATALOG.md`)**:
+  - Replaced binary regex string scanning with direct protobuf `FileDescriptorProto` table extraction anchored on `0x0A` descriptor headers, cleanly cataloging `38` services (`1,123` RPCs) alongside verified Antigravity Desktop runtime notes for `/voice/health`, `/voice/ws` (`jetski-voice-proto`), and externally stubbed `StartNarration`.
+- **Regression Coverage (`tests/run_all_checks.py`)**:
+  - Added `test_streaming_stability_auth_and_caption_trimming()` covering Unified Login Hub auth preservation during active recording, word-boundary live caption trimming, and toggle hotkey latch recovery.
 
 ---
 
@@ -31,7 +24,7 @@
 
 Each installer below is an **all-in-one standalone installer & updater** bundling the Electron UI, native daemon, Edge TTS voices, and Antigravity bridges (no Python installation required):
 
-- **[AntigravityFlow-Installer-2.2.0-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.2.0/AntigravityFlow-Installer-2.2.0-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
-- **[AntigravityFlow-Setup-2.2.0-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.2.0/AntigravityFlow-Setup-2.2.0-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
-- **[AntigravityFlow-Setup-2.2.0-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.2.0/AntigravityFlow-Setup-2.2.0-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
-- **[AntigravityFlow-Setup-2.2.0-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.2.0/AntigravityFlow-Setup-2.2.0-x32.exe)**: Windows 32-bit (x86 PCs)
+- **[AntigravityFlow-Installer-2.2.1-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.2.1/AntigravityFlow-Installer-2.2.1-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
+- **[AntigravityFlow-Setup-2.2.1-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.2.1/AntigravityFlow-Setup-2.2.1-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
+- **[AntigravityFlow-Setup-2.2.1-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.2.1/AntigravityFlow-Setup-2.2.1-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
+- **[AntigravityFlow-Setup-2.2.1-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v2.2.1/AntigravityFlow-Setup-2.2.1-x32.exe)**: Windows 32-bit (x86 PCs)

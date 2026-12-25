@@ -4,12 +4,12 @@
 
 **Real-Time Voice Dictation, Encrypted Local Audio Vault & Multimodal AI Copilot for Google Antigravity on Windows**
 
-[![Version](https://img.shields.io/badge/version-v2.2.0-amber?style=for-the-badge)](https://github.com/AryansDevStudios/AntigravityFlow/releases/tag/v2.2.0)
+[![Version](https://img.shields.io/badge/version-v2.2.1-amber?style=for-the-badge)](https://github.com/AryansDevStudios/AntigravityFlow/releases/tag/v2.2.1)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20ARM64%20%7C%20x86-0078D6?style=for-the-badge&logo=windows)](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/AryansDevStudios/AntigravityFlow/build-windows.yml?branch=master&style=for-the-badge&label=Windows%20Build)](https://github.com/AryansDevStudios/AntigravityFlow/actions/workflows/build-windows.yml)
 [![License](https://img.shields.io/badge/license-MIT-emerald?style=for-the-badge)](LICENSE)
 
-[Download Latest Release](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest) · [Release Notes (v2.2.0)](RELEASE_NOTES.md) · [Technical Architecture & Dataflow](docs/ARCHITECTURE_AND_DATAFLOW.md) · [Changelog](CHANGELOG.md) · [API Catalog](docs/API_CATALOG.md)
+[Download Latest Release](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest) · [Release Notes (v2.2.1)](RELEASE_NOTES.md) · [Technical Architecture & Dataflow](docs/ARCHITECTURE_AND_DATAFLOW.md) · [Changelog](CHANGELOG.md) · [API Catalog](docs/API_CATALOG.md)
 
 </div>
 
@@ -68,9 +68,9 @@ No Python or Node.js installation is required. Download the installer matching y
 
 | Architecture | Installer Asset |
 |---|---|
-| **Windows x64 (Standard)** | `AntigravityFlow-Installer-2.2.0-x64.exe` / `AntigravityFlow-Setup-2.2.0-x64.exe` |
-| **Windows ARM64 (Snapdragon / Surface)** | `AntigravityFlow-Setup-2.2.0-arm.exe` |
-| **Windows x86 (32-bit)** | `AntigravityFlow-Setup-2.2.0-x32.exe` |
+| **Windows x64 (Standard)** | `AntigravityFlow-Installer-2.2.1-x64.exe` / `AntigravityFlow-Setup-2.2.1-x64.exe` |
+| **Windows ARM64 (Snapdragon / Surface)** | `AntigravityFlow-Setup-2.2.1-arm.exe` |
+| **Windows x86 (32-bit)** | `AntigravityFlow-Setup-2.2.1-x32.exe` |
 
 > Running a newer installer updates existing installations in-place while preserving your local settings, vocabulary, macros, and encrypted recordings vault under `%APPDATA%\AntigravityFlow`.
 

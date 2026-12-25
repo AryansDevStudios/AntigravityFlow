@@ -805,11 +805,19 @@ class FloatingPill:
     def set_live_text(self, text: str = ""):
         """Updates trailing live caption shown both inside the badge (if enabled) and as faint side overlay."""
         full_clean = " ".join(str(text or "").strip().split())
-        if len(full_clean) > 130:
-            full_clean = "..." + full_clean[-127:].lstrip()
+        if len(full_clean) > 260:
+            tail = full_clean[-255:]
+            sp = tail.find(" ")
+            if 0 < sp < 40:
+                tail = tail[sp + 1:]
+            full_clean = "..." + tail.lstrip()
         compact = full_clean
         if len(compact) > 24:
-            compact = "..." + compact[-21:].lstrip()
+            ctail = compact[-21:]
+            csp = ctail.find(" ")
+            if 0 < csp <= 8:
+                ctail = ctail[csp + 1:]
+            compact = "..." + ctail.lstrip()
 
         def _do():
             changed_compact = (compact != self.live_caption)
@@ -1031,9 +1039,9 @@ class FloatingPill:
                 cur = cand
         if cur:
             lines.append(cur)
-        # Keep only the latest 2 compact lines so it never covers the underlying screen
-        if len(lines) > 2:
-            lines = lines[-2:]
+        # Keep up to the latest 3 compact lines so multi-sentence dictation stays readable without covering the screen
+        if len(lines) > 3:
+            lines = lines[-3:]
             if not lines[0].startswith("..."):
                 lines[0] = "..." + lines[0].lstrip()
         return lines

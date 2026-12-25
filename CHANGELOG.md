@@ -2,6 +2,13 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [2.2.1] - 2026-12-25
+
+### Fixed
+- **Dictation Streaming Stability & Unified Login Auth Protection (`daemon.py`)**: Prevented background `/status` auth reconciliation against stale legacy `state.vscdb` entries from wiping `self.base_url`/`self.port` during live Hub sessions or active recording (`ValueError: unknown url type: '/StreamAudioTranscription'`); snapshotted immutable per-session server credentials; switched live ASR streaming to `continuous: true` with `silenceDurationMs: 10000`, `25.0s` read timeout, `goAway` handling, rollover chunk preservation, and enhanced voice-vs-ASR gap detection for automatic lossless `batch_transcriber` recovery.
+- **Sticky Toggle Hotkeys & Floating Caption Word-Boundary Trimming (`daemon.py`, `pill.py`)**: Reset latched `toggle_active_press` / `ai_toggle_active_press` via Win32 `GetAsyncKeyState` sync when a prior `WM_KEYUP` is dropped, and expanded live captions up to `260` characters (`3` compact lines) trimmed cleanly at word boundaries.
+- **Protobuf API Catalog Extraction (`tools/dump_api_catalog.py`, `docs/API_CATALOG.md`)**: Switched extraction to binary `FileDescriptorProto` decoding (`38` services, `1,123` RPCs) and documented verified local `/voice/health`, `/voice/ws`, and stubbed `StartNarration` transports.
+
 ## [2.2.0] - 2026-12-25
 
 ### Added

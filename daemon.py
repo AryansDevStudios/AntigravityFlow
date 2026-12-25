@@ -1390,10 +1390,15 @@ def start_daemon_control_server(daemon_instance, port=48198):
                 llm_mod = _ensure_symbol("llm_refiner")
                 ag_info = get_antigravity_status()
                 local_auth = llm_mod.get_antigravity_local_auth_state()
-                daemon_instance.reconcile_auth_state(local_auth)
+                if not getattr(daemon_instance, "is_recording", False):
+                    daemon_instance.reconcile_auth_state(local_auth)
                 ag_logged_out = bool(getattr(daemon_instance, "_auth_logged_out", False))
-                ag_email = (getattr(daemon_instance, "_auth_email", "") or local_auth.get("email") or "").strip()
-                ag_name = (getattr(daemon_instance, "_auth_name", "") or local_auth.get("name") or "").strip()
+                if getattr(daemon_instance, "_connected_is_hub", False) and getattr(daemon_instance, "_auth_authenticated", False) and getattr(daemon_instance, "_auth_email", ""):
+                    ag_email = (getattr(daemon_instance, "_auth_email", "") or "").strip()
+                    ag_name = (getattr(daemon_instance, "_auth_name", "") or local_auth.get("name") or "").strip()
+                else:
+                    ag_email = (getattr(daemon_instance, "_auth_email", "") or local_auth.get("email") or "").strip()
+                    ag_name = (getattr(daemon_instance, "_auth_name", "") or local_auth.get("name") or "").strip()
                 ag_authenticated = bool(
                     not ag_logged_out
                     and (
@@ -2229,6 +2234,11 @@ class HotkeyManager:
                         self.currently_pressed.discard("ctrl")
                     if not (u32.GetAsyncKeyState(0x10) & 0x8000):
                         self.currently_pressed.discard("shift")
+                    # Reset latched toggle-press guards if Windows dropped a prior WM_KEYUP
+                    if self.toggle_active_press and (not self.dictate_toggle_keys or not self.is_combo_physically_down(self.dictate_toggle_keys)):
+                        self.toggle_active_press = False
+                    if self.ai_toggle_active_press and (not self.ai_toggle_keys or not self.is_combo_physically_down(self.ai_toggle_keys)):
+                        self.ai_toggle_active_press = False
                 except Exception:
                     pass
 
@@ -2447,6 +2457,7 @@ class DictationDaemon:
         self.headers = {}
         self.base_url = ""
         self._auth_fingerprint = ""
+        self._local_vscdb_fp = ""
         self._auth_email = ""
         self._auth_name = ""
         self._auth_authenticated = False
@@ -2951,13 +2962,17 @@ class DictationDaemon:
             pass
 
     def reconcile_auth_state(self, local_auth: dict = None):
-        """Detects Antigravity logouts or account switches and clears stale caches immediately."""
+        """Detects Antigravity logouts or account switches and clears stale caches immediately.
+        Never disrupts an active recording session and respects Unified Login live Hub authority."""
+        if getattr(self, "is_recording", False):
+            return not bool(getattr(self, "_auth_logged_out", False))
         llm_mod = _ensure_symbol("llm_refiner")
         local_auth = local_auth if local_auth is not None else llm_mod.get_antigravity_local_auth_state()
         local_fp = local_auth.get("fingerprint") or ""
         local_email = (local_auth.get("email") or "").strip()
         local_name = (local_auth.get("name") or "").strip()
         signed_out_local = bool(local_auth.get("vscdb_present") and local_auth.get("signed_in") is False)
+        is_hub_live = bool(getattr(self, "_connected_is_hub", False) and self.port and self.csrf_token and self._auth_authenticated)
 
         # If signed out locally and no live authenticated host-bridge Hub is active, lock cleanly
         if signed_out_local:
@@ -2986,8 +3001,15 @@ class DictationDaemon:
                     self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
                 return False
 
-        # Detect account switch (fingerprint or email mismatch)
-        if local_fp and self._auth_fingerprint and local_fp != self._auth_fingerprint:
+        # Modern Antigravity Desktop Hub uses Unified Login; legacy state.vscdb rows must not drop a live Hub
+        if is_hub_live:
+            if local_fp:
+                self._local_vscdb_fp = local_fp
+            return True
+
+        # Detect account switch (fingerprint or email mismatch) for non-Hub / standalone connections
+        prev_local_fp = getattr(self, "_local_vscdb_fp", "") or self._auth_fingerprint
+        if local_fp and prev_local_fp and local_fp != prev_local_fp:
             self._reset_ls_connection()
             llm_refiner.terminate_spawned_language_server()
             llm_refiner._clear_server_caches()
@@ -3005,6 +3027,7 @@ class DictationDaemon:
             self._auth_logged_out = False
         if local_fp:
             self._auth_fingerprint = local_fp
+            self._local_vscdb_fp = local_fp
         return True
 
     def is_server_alive(self):
@@ -3109,6 +3132,7 @@ class DictationDaemon:
             self._auth_email = new_email
             self._auth_name = new_name
             self._auth_fingerprint = local_auth.get("fingerprint") or self._auth_fingerprint
+            self._local_vscdb_fp = local_auth.get("fingerprint") or getattr(self, "_local_vscdb_fp", "")
             self._last_alive_check_ts = time.monotonic()
 
             self.headers = {
@@ -3217,7 +3241,7 @@ class DictationDaemon:
             now_mono = time.monotonic()
             vscdb_sig = self._get_vscdb_watch_sig()
             fast_ready = (
-                bool(self.port and self.csrf_token and self._auth_authenticated and not self._auth_logged_out)
+                bool(self.port and self.csrf_token and self.base_url and self.headers and self._auth_authenticated and not self._auth_logged_out)
                 and (vscdb_sig == self._last_vscdb_stat_sig or self._last_vscdb_stat_sig is None)
                 and (now_mono - self._last_alive_check_ts) < 3.0
             )
@@ -3307,6 +3331,23 @@ class DictationDaemon:
             self._voice_bands_norm = [0.0] * 7
             self._last_live_text_sent = ""
             self._last_live_text_ts = 0.0
+            self._session_last_voiced_sec = 0.0
+            self._session_last_asr_sec = 0.0
+            self._session_stream_had_gap = False
+            self._session_port = int(self.port or 0) if not offline_capture else 0
+            self._session_csrf = str(self.csrf_token or "") if not offline_capture else ""
+            self._session_headers = dict(self.headers or {}) if not offline_capture else {}
+            self._session_base_url = str(self.base_url or "") if not offline_capture else ""
+            if not offline_capture and self._session_port and not self._session_base_url:
+                self._session_base_url = f"https://127.0.0.1:{self._session_port}/exa.language_server_pb.LanguageServerService"
+            if not offline_capture and self._session_csrf and not self._session_headers:
+                self._session_headers = {
+                    "content-type": "application/grpc-web+json",
+                    "x-codeium-csrf-token": self._session_csrf,
+                    "x-grpc-web": "1",
+                }
+            if not offline_capture and (not self._session_port or not self._session_csrf or not self._session_base_url):
+                offline_capture = True
 
             # Sub-millisecond Win32 foreground lookup so microphone opens immediately before slow COM UIA!
             fast_app, fast_title = system_context.get_fast_foreground_app_info()
@@ -3340,6 +3381,8 @@ class DictationDaemon:
                     level, bands = self._compute_voice_bands(mono, self.active_input_rate, noise_floor=self.mic_noise_floor)
                     self._voice_level_norm = level
                     self._voice_bands_norm = bands
+                    if level > 0.0:
+                        self._session_last_voiced_sec = max(self._session_last_voiced_sec, time.time() - self.start_time)
                     if self.pill:
                         self.pill.set_audio_levels(level, bands)
                     now_m = time.monotonic()
@@ -3445,29 +3488,63 @@ class DictationDaemon:
                 parts = [p for p in (fast_app if fast_app != "Desktop" else "", clean_title) if p]
                 pre_ctx = " | ".join(parts)[:120]
 
+            sess_port = int(getattr(self, "_session_port", 0) or 0)
+            sess_csrf = str(getattr(self, "_session_csrf", "") or "")
+            sess_headers = dict(getattr(self, "_session_headers", None) or {})
+            sess_base_url = str(getattr(self, "_session_base_url", "") or "")
+
+            def _emit_live_text(live_txt: str, force: bool = False):
+                if self.active_session_type != "ai" and getattr(self, "dictation_hindi_mode", "hinglish") == "hinglish":
+                    fmt_mod = _ensure_symbol("formatter")
+                    if fmt_mod.contains_devanagari(live_txt):
+                        live_txt = fmt_mod.transliterate_devanagari_to_hinglish(live_txt)
+                now_lt = time.monotonic()
+                if live_txt != self._last_live_text_sent and (force or (now_lt - self._last_live_text_ts) >= 0.08):
+                    self._last_live_text_sent = live_txt
+                    self._last_live_text_ts = now_lt
+                    if self.pill and self.active_session_type != "ai":
+                        self.pill.set_live_text(live_txt)
+                    self._broadcast_voice_event({
+                        "type": "voice",
+                        "recording": True,
+                        "session_type": self.active_session_type,
+                        "level": round(self._voice_level_norm, 4),
+                        "bands": [round(x, 4) for x in self._voice_bands_norm],
+                        "partial_text": live_txt,
+                    })
+
             # Connect live StreamAudioTranscription with seamless auto-renewal across speech pauses
             def connect_and_listen():
                 try:
+                    if not sess_base_url or not sess_port:
+                        self._session_stream_had_gap = True
+                        return
                     while not self.stop_requested.is_set():
+                        with self._stream_state_lock:
+                            self.session_id = None
+                            self.session_seq = 0
                         self.session_ready_event.clear()
-                        current_context = self.accumulator.get_full_text() or pre_ctx or ""
-                        init_json = json.dumps({
-                            "mimeType": "audio/pcm;rate=16000",
-                            "preCursorText": current_context,
-                            "postCursorText": "",
-                            "cascadeId": cascade_id or "",
-                            "continuous": False
-                        }).encode("utf-8")
 
-                        stream_req = urllib.request.Request(
-                            f"{self.base_url}/StreamAudioTranscription",
-                            data=make_grpc_web_frame(init_json),
-                            headers=self.headers,
-                            method="POST"
-                        )
                         resp_obj = None
+                        clean_stream_end = False
                         try:
-                            resp_obj = urllib.request.urlopen(stream_req, context=ctx, timeout=6.0)
+                            current_context = self.accumulator.get_full_text() or pre_ctx or ""
+                            init_json = json.dumps({
+                                "mimeType": "audio/pcm;rate=16000",
+                                "preCursorText": current_context,
+                                "postCursorText": "",
+                                "cascadeId": cascade_id or "",
+                                "continuous": True,
+                                "silenceDurationMs": 10000,
+                            }).encode("utf-8")
+
+                            stream_req = urllib.request.Request(
+                                f"{sess_base_url}/StreamAudioTranscription",
+                                data=make_grpc_web_frame(init_json),
+                                headers=sess_headers,
+                                method="POST"
+                            )
+                            resp_obj = urllib.request.urlopen(stream_req, context=ctx, timeout=25.0)
                             self.stream_response = resp_obj
                             for msg in parse_grpc_web_stream(resp_obj):
                                 if isinstance(msg, dict):
@@ -3477,51 +3554,33 @@ class DictationDaemon:
                                             self.session_seq = 0
                                         self.session_ready_event.set()
                                     elif "transcription" in msg:
+                                        self._session_last_asr_sec = max(
+                                            self._session_last_asr_sec,
+                                            time.time() - self.start_time,
+                                        )
                                         self.accumulator.process_message(msg)
-                                        live_txt = self.accumulator.get_full_text()
-                                        if self.active_session_type != "ai" and getattr(self, "dictation_hindi_mode", "hinglish") == "hinglish":
-                                            fmt_mod = _ensure_symbol("formatter")
-                                            if fmt_mod.contains_devanagari(live_txt):
-                                                live_txt = fmt_mod.transliterate_devanagari_to_hinglish(live_txt)
-                                        now_lt = time.monotonic()
-                                        if live_txt != self._last_live_text_sent and (now_lt - self._last_live_text_ts) >= 0.08:
-                                            self._last_live_text_sent = live_txt
-                                            self._last_live_text_ts = now_lt
-                                            if self.pill and self.active_session_type != "ai":
-                                                self.pill.set_live_text(live_txt)
-                                            self._broadcast_voice_event({
-                                                "type": "voice",
-                                                "recording": True,
-                                                "session_type": self.active_session_type,
-                                                "level": round(self._voice_level_norm, 4),
-                                                "bands": [round(x, 4) for x in self._voice_bands_norm],
-                                                "partial_text": live_txt,
-                                            })
-                                    elif "complete" in msg:
-                                        # Google Conformer endpointed silence segment; finalize text accumulated so far
+                                        _emit_live_text(self.accumulator.get_full_text(), force=False)
+                                    elif "complete" in msg or "goAway" in msg:
+                                        clean_stream_end = True
+                                        with self._stream_state_lock:
+                                            self.session_id = None
+                                        if not self.stop_requested.is_set():
+                                            self.session_ready_event.clear()
                                         self.accumulator.finalize_current()
-                                        live_txt = self.accumulator.get_full_text()
-                                        if self.active_session_type != "ai" and getattr(self, "dictation_hindi_mode", "hinglish") == "hinglish":
-                                            fmt_mod = _ensure_symbol("formatter")
-                                            if fmt_mod.contains_devanagari(live_txt):
-                                                live_txt = fmt_mod.transliterate_devanagari_to_hinglish(live_txt)
-                                        if live_txt != self._last_live_text_sent:
-                                            self._last_live_text_sent = live_txt
-                                            if self.pill and self.active_session_type != "ai":
-                                                self.pill.set_live_text(live_txt)
-                                            self._broadcast_voice_event({
-                                                "type": "voice",
-                                                "recording": True,
-                                                "session_type": self.active_session_type,
-                                                "level": round(self._voice_level_norm, 4),
-                                                "bands": [round(x, 4) for x in self._voice_bands_norm],
-                                                "partial_text": live_txt,
-                                            })
+                                        _emit_live_text(self.accumulator.get_full_text(), force=True)
                                         break
-                        except Exception:
+                            if not clean_stream_end and not self.stop_requested.is_set():
+                                self._session_stream_had_gap = True
+                        except Exception as stream_err:
+                            self.accumulator.finalize_current()
                             if not self.stop_requested.is_set():
-                                time.sleep(0.04)
+                                self._session_stream_had_gap = True
+                                time.sleep(0.06)
                         finally:
+                            if not clean_stream_end:
+                                with self._stream_state_lock:
+                                    self.session_id = None
+                                self.accumulator.finalize_current()
                             if resp_obj is not None:
                                 try:
                                     resp_obj.close()
@@ -3538,21 +3597,23 @@ class DictationDaemon:
                 self.stream_done_event.set()
                 self.sender_done_event.set()
             else:
-                threading.Thread(target=connect_and_listen, daemon=True).start()
+                threading.Thread(target=connect_and_listen, daemon=True, name="StreamListen").start()
 
             # Worker that streams audio chunks with persistent pooled TLS & queue coalescing
             def sender_worker():
-                if offline_capture:
+                if offline_capture or not sess_port:
                     self.sender_done_event.set()
                     return
                 chunk_path = "/exa.language_server_pb.LanguageServerService/SendAudioChunk"
+                chunk_headers = dict(sess_headers)
+                chunk_headers["Connection"] = "keep-alive"
                 stop_after_batch = False
 
                 with self._sender_conn_lock:
                     conn = self._sender_tls_conn
                     self._sender_tls_conn = None
-                if conn is None and self.port:
-                    conn = http.client.HTTPSConnection('127.0.0.1', self.port, context=ctx, timeout=4.0)
+                if conn is None:
+                    conn = http.client.HTTPSConnection('127.0.0.1', sess_port, context=ctx, timeout=4.0)
 
                 try:
                     while True:
@@ -3586,13 +3647,27 @@ class DictationDaemon:
 
                         with self._stream_state_lock:
                             current_session = self.session_id
-                            seq = self.session_seq
-                            self.session_seq += 1
+                            if current_session:
+                                seq = self.session_seq
+                                self.session_seq += 1
+                            else:
+                                seq = 0
 
                         if not current_session:
-                            if stop_after_batch:
-                                break
-                            continue
+                            # Wait briefly in case stream is mid-rollover after complete/goAway before dropping
+                            if self.is_recording and not self.stop_requested.is_set():
+                                self.session_ready_event.wait(timeout=0.6)
+                                with self._stream_state_lock:
+                                    current_session = self.session_id
+                                    if current_session:
+                                        seq = self.session_seq
+                                        self.session_seq += 1
+                            if not current_session:
+                                if self.is_recording and not self.stop_requested.is_set():
+                                    self._session_stream_had_gap = True
+                                if stop_after_batch:
+                                    break
+                                continue
 
                         body_dict = {
                             "sessionId": current_session,
@@ -3604,19 +3679,26 @@ class DictationDaemon:
                         chunk_bytes = make_grpc_web_frame(json.dumps(body_dict).encode("utf-8"))
                         try:
                             if conn is None:
-                                conn = http.client.HTTPSConnection('127.0.0.1', self.port, context=ctx, timeout=4.0)
-                            conn.request("POST", chunk_path, body=chunk_bytes, headers=self.headers)
+                                conn = http.client.HTTPSConnection('127.0.0.1', sess_port, context=ctx, timeout=4.0)
+                            conn.request("POST", chunk_path, body=chunk_bytes, headers=chunk_headers)
                             res = conn.getresponse()
                             res.read()
+                            gs = res.getheader("grpc-status")
+                            if gs not in (None, "0", ""):
+                                self._session_stream_had_gap = True
                         except Exception:
                             try:
                                 if conn is not None:
                                     conn.close()
-                                conn = http.client.HTTPSConnection('127.0.0.1', self.port, context=ctx, timeout=4.0)
-                                conn.request("POST", chunk_path, body=chunk_bytes, headers=self.headers)
+                                conn = http.client.HTTPSConnection('127.0.0.1', sess_port, context=ctx, timeout=4.0)
+                                conn.request("POST", chunk_path, body=chunk_bytes, headers=chunk_headers)
                                 res = conn.getresponse()
                                 res.read()
+                                gs = res.getheader("grpc-status")
+                                if gs not in (None, "0", ""):
+                                    self._session_stream_had_gap = True
                             except Exception:
+                                self._session_stream_had_gap = True
                                 try:
                                     if conn is not None:
                                         conn.close()
@@ -3627,7 +3709,7 @@ class DictationDaemon:
                             break
                 finally:
                     # Keep clean socket pooled for instant next session unless shutting down/disconnected
-                    if conn is not None and self.port and not self._shutting_down:
+                    if conn is not None and self.port == sess_port and not self._shutting_down:
                         with self._sender_conn_lock:
                             old_c = self._sender_tls_conn
                             self._sender_tls_conn = conn
@@ -3698,13 +3780,17 @@ class DictationDaemon:
                 self.sender_done_event.wait(timeout=1.2)
 
                 # 7. Dispatch /EndAudioSession over pooled TLS keep-alive
-                if self.session_id and self.port and self.csrf_token:
+                end_port = int(getattr(self, "_session_port", 0) or self.port or 0)
+                end_csrf = str(getattr(self, "_session_csrf", "") or self.csrf_token or "")
+                with self._stream_state_lock:
+                    active_sid = self.session_id
+                if active_sid and end_port and end_csrf:
                     try:
                         llm_refiner._post_grpc_json(
-                            self.port,
-                            self.csrf_token,
+                            end_port,
+                            end_csrf,
                             "EndAudioSession",
-                            {"sessionId": self.session_id},
+                            {"sessionId": active_sid},
                             timeout=2.0,
                         )
                     except Exception as e:
@@ -3728,29 +3814,48 @@ class DictationDaemon:
                 raw_words = len(raw_text.split()) if raw_text else 0
 
                 # 9. Intelligent Zero-Loss Fallback & Discrepancy Recovery:
+                last_voiced_sec = float(getattr(self, "_session_last_voiced_sec", 0.0) or 0.0)
+                last_asr_sec = float(getattr(self, "_session_last_asr_sec", 0.0) or 0.0)
+                stream_had_gap = bool(getattr(self, "_session_stream_had_gap", False))
                 needs_recovery = False
                 if not raw_text and len(recorded_pcm) > 8000:
                     needs_recovery = True
+                elif stream_had_gap and len(recorded_pcm) > 16000:
+                    needs_recovery = True
+                elif duration >= 3.0 and len(recorded_pcm) > 96000 and (last_voiced_sec - last_asr_sec) >= 2.2:
+                    needs_recovery = True
                 elif duration >= 4.5 and len(recorded_pcm) > 144000:
-                    expected_min_words = int(duration * 0.7)
+                    expected_min_words = int(duration * 0.85)
                     if raw_words < expected_min_words:
                         needs_recovery = True
 
-                if needs_recovery and ((self.port and self.csrf_token) or self.cfg.get("enable_offline_fallback", True)):
-                    print(f"[Daemon] Activating zero-loss recovery (duration: {duration:.1f}s, streamed words: {raw_words})...")
+                rec_port = end_port
+                rec_csrf = end_csrf
+                if needs_recovery and (not rec_port or not rec_csrf):
+                    try:
+                        rec_port, rec_csrf = llm_refiner.discover_server(raise_on_error=False, auto_start=False)
+                    except Exception:
+                        rec_port, rec_csrf = None, None
+
+                if needs_recovery and ((rec_port and rec_csrf) or self.cfg.get("enable_offline_fallback", True)):
+                    print(f"[Daemon] Activating zero-loss recovery (duration: {duration:.1f}s, streamed words: {raw_words}, gap={stream_had_gap})...")
                     cascade_id = self.cached_cascade_id if self.enable_context_cascade else ""
                     pre_ctx = get_precursor_context()
+                    rec_timeout = max(8.0, min(20.0, duration * 0.5 + 5.0))
                     recovered_text = batch_transcriber.transcribe_audio_batch(
                         pcm_data=recorded_pcm,
-                        port=self.port,
-                        csrf_token=self.csrf_token,
+                        port=rec_port,
+                        csrf_token=rec_csrf,
                         cascade_id=cascade_id,
                         pre_cursor_text=pre_ctx,
                         category=category,
-                        timeout=5.0
+                        timeout=rec_timeout
                     )
                     recovered_words = len(recovered_text.split()) if recovered_text else 0
-                    if recovered_text and recovered_words >= raw_words:
+                    if recovered_text and (
+                        recovered_words >= raw_words
+                        or ((stream_had_gap or (last_voiced_sec - last_asr_sec) >= 2.2) and len(recovered_text) > len(raw_text))
+                    ):
                         raw_text = recovered_text
 
                 final_text = raw_text.strip() if raw_text else ""
@@ -3921,13 +4026,18 @@ class DictationDaemon:
                 pass
 
             llm_mod = globals().get("llm_refiner")
-            if self.session_id and self.port and self.csrf_token and llm_mod:
+            end_port = int(getattr(self, "_session_port", 0) or self.port or 0)
+            end_csrf = str(getattr(self, "_session_csrf", "") or self.csrf_token or "")
+            with self._stream_state_lock:
+                active_sid = self.session_id
+                self.session_id = None
+            if active_sid and end_port and end_csrf and llm_mod:
                 try:
                     llm_mod._post_grpc_json(
-                        self.port,
-                        self.csrf_token,
+                        end_port,
+                        end_csrf,
                         "EndAudioSession",
-                        {"sessionId": self.session_id},
+                        {"sessionId": active_sid},
                         timeout=1.0,
                     )
                 except Exception:
