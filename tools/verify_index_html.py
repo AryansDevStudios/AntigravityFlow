@@ -38,7 +38,8 @@ for btn_id in [
     "ob-conv-retention", "ob-conv-max", "ob-audio-retention", "ob-auto-check-updates",
     "macros-mirror-voice-commands", "gen-mirror-app-profiles", "ai-mirror-secret-redaction",
     "ai-pinned-prompts-list", "ai-new-pinned-input", "btn-ai-add-pinned", "about-ag-credit",
-    "cfg-tts-service", "badge-tts-engine",
+    "cfg-tts-service", "badge-tts-engine", "cfg-dashboard-scale",
+    "af-toast-container", "af-confirm-modal", "af-sr-live", "btn-dash-scroll-latest",
     "btn-stab-history", "card-history-storage",
     "cfg-dictation-retention-days", "cfg-dictation-max-count",
     "cfg-conversation-retention-days", "cfg-conversation-max-count",
@@ -59,7 +60,7 @@ for asst_id in [
     "pill-cust-visibility", "pill-cust-layout", "pill-cust-scale", "pill-cust-text-size",
     "pill-cust-opacity", "pill-cust-blur", "pill-cust-sensitivity", "btn-preview-pill",
     "pill-cust-show-transcript", "pill-cust-auto-orient", "pill-cust-transcript-opacity", "pill-cust-transcript-size",
-    "btn-voice-finish", "btn-voice-cancel", "btn-prompt-mic",
+    "btn-voice-finish", "btn-voice-cancel", "btn-prompt-mic", "btn-asst-scroll-latest",
     "ptab-btn-dictation", "ptab-dictation", "policy-tts-voice",
     "policy-secret-redaction", "policy-screen-res",
     "policy-tts-service", "asst-powered-ag"

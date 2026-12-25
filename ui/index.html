@@ -25,6 +25,38 @@
       color: #f1f5f9;
     }
 
+    html.scale-compact { font-size: 14px; }
+    html.scale-standard { font-size: 16px; }
+    html.scale-large { font-size: 17.5px; }
+
+    button:focus-visible,
+    select:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    a:focus-visible {
+      outline: 2px solid rgba(16, 185, 129, 0.75);
+      outline-offset: 2px;
+    }
+    button:focus:not(:focus-visible),
+    select:focus:not(:focus-visible),
+    a:focus:not(:focus-visible) {
+      outline: none;
+    }
+    .row-removing {
+      opacity: 0 !important;
+      transform: translateX(8px) scale(0.99) !important;
+      transition: opacity 0.15s ease, transform 0.15s ease !important;
+      pointer-events: none;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+
     /* Modern Pill Toggle Switches for All Setting Checkboxes */
     input[type="checkbox"] {
       -webkit-appearance: none;
@@ -581,10 +613,10 @@
             <div class="flex items-center space-x-2.5 flex-wrap gap-y-1.5">
               <span class="text-xs font-semibold tracking-wider text-slate-300 uppercase">Recent Activity</span>
               <span id="dictations-count-badge" class="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">0</span>
-              <div id="dictation-lane-filters" class="flex items-center space-x-1 pl-1">
-                <button type="button" data-lane="all" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition">All</button>
-                <button type="button" data-lane="dictation" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-slate-200 cursor-pointer transition">Dictations</button>
-                <button type="button" data-lane="ai" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-purple-300 cursor-pointer transition inline-flex items-center gap-1"><span data-icon="sparkles" data-icon-class="w-2.5 h-2.5"></span><span>AI Queries</span></button>
+              <div id="dictation-lane-filters" role="tablist" aria-label="Activity lane filter" class="flex items-center space-x-1 pl-1">
+                <button type="button" role="tab" aria-selected="true" data-lane="all" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition">All</button>
+                <button type="button" role="tab" aria-selected="false" data-lane="dictation" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-slate-200 cursor-pointer transition">Dictations</button>
+                <button type="button" role="tab" aria-selected="false" data-lane="ai" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-purple-300 cursor-pointer transition inline-flex items-center gap-1"><span data-icon="sparkles" data-icon-class="w-2.5 h-2.5"></span><span>AI Queries</span></button>
               </div>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
@@ -1130,6 +1162,12 @@
                 <button type="button" data-dash-starter="Check my system resource usage and top running processes." class="dash-starter-chip px-3 py-1.5 rounded-xl bg-[#14151c] hover:bg-[#1c1e28] border border-[#242836] text-[11px] text-slate-300 cursor-pointer transition">Check system diagnostics</button>
               </div>
             </div>
+          </div>
+
+          <div class="relative h-0 pointer-events-none z-20">
+            <button id="btn-dash-scroll-latest" type="button" aria-label="Jump to latest message" class="hidden pointer-events-auto absolute right-6 bottom-3 px-3 py-1 rounded-full bg-[#191c26]/95 hover:bg-[#232736] border border-amber-500/40 text-amber-300 text-[11px] font-semibold shadow-lg inline-flex items-center gap-1 cursor-pointer transition">
+              <span>↓</span><span>Latest</span>
+            </button>
           </div>
 
           <!-- Composer Area -->
@@ -2339,13 +2377,13 @@
         </div>
 
         <!-- Settings Section Filter Tabs -->
-        <div id="settings-subtabs" class="flex items-center gap-1.5 flex-wrap pb-1">
-          <button type="button" data-stab="all" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1.5">All Sections</button>
-          <button type="button" data-stab="ai" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>AI &amp; Permissions</span></button>
-          <button type="button" data-stab="privacy" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="lock" data-icon-class="w-3.5 h-3.5"></span><span>Privacy &amp; Vault</span></button>
-          <button type="button" id="btn-stab-history" data-stab="history" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="clock" data-icon-class="w-3.5 h-3.5"></span><span>History &amp; Storage</span></button>
-          <button type="button" data-stab="updates" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Software Updates</span></button>
-          <button type="button" data-stab="system" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>System &amp; Backup</span></button>
+        <div id="settings-subtabs" role="tablist" aria-label="Settings sections" class="flex items-center gap-1.5 flex-wrap pb-1">
+          <button type="button" role="tab" aria-selected="true" data-stab="all" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1.5">All Sections</button>
+          <button type="button" role="tab" aria-selected="false" data-stab="ai" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>AI &amp; Permissions</span></button>
+          <button type="button" role="tab" aria-selected="false" data-stab="privacy" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="lock" data-icon-class="w-3.5 h-3.5"></span><span>Privacy &amp; Vault</span></button>
+          <button type="button" role="tab" aria-selected="false" id="btn-stab-history" data-stab="history" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="clock" data-icon-class="w-3.5 h-3.5"></span><span>History &amp; Storage</span></button>
+          <button type="button" role="tab" aria-selected="false" data-stab="updates" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Software Updates</span></button>
+          <button type="button" role="tab" aria-selected="false" data-stab="system" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>System &amp; Backup</span></button>
           <button type="button" id="btn-jump-dictation-tab" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 cursor-pointer transition inline-flex items-center gap-1.5 ml-auto"><span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Dictation &amp; Voice →</span></button>
         </div>
 
@@ -2574,13 +2612,22 @@
             <span class="text-amber-400 inline-flex items-center" data-icon="sliders" data-icon-class="w-4 h-4"></span> Appearance, Startup, Backup &amp; Diagnostics
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733]">
               <label for="cfg-theme" class="flex items-center gap-1.5 text-slate-200 font-medium mb-1.5"><span class="text-amber-400 inline-flex items-center" data-icon="palette" data-icon-class="w-3.5 h-3.5"></span><span>Color Theme Mode</span></label>
               <select id="cfg-theme" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-amber-500 cursor-pointer">
                 <option value="auto">System Auto (Follows Windows)</option>
                 <option value="dark">Warm Studio Dark</option>
                 <option value="light">Crisp Paper Light</option>
+              </select>
+            </div>
+
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733]">
+              <label for="cfg-dashboard-scale" class="flex items-center gap-1.5 text-slate-200 font-medium mb-1.5"><span class="text-emerald-400 inline-flex items-center" data-icon="type" data-icon-class="w-3.5 h-3.5"></span><span>Dashboard Text Scale <span class="text-[10px] font-mono text-slate-500">(Ctrl +/-)</span></span></label>
+              <select id="cfg-dashboard-scale" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="compact">Compact (14px)</option>
+                <option value="standard">Standard (Default · 16px)</option>
+                <option value="large">Comfortable Large (18px)</option>
               </select>
             </div>
 
@@ -3470,6 +3517,24 @@
     </div>
   </div>
 
+  <!-- Accessible Screen Reader Status Live Region, Toast Stack & In-App Confirmation Modal -->
+  <div id="af-sr-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="af-toast-container" class="fixed bottom-5 right-5 z-[60] flex flex-col gap-2 max-w-sm pointer-events-none" aria-live="polite"></div>
+
+  <div id="af-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="af-confirm-title" class="fixed inset-0 z-[70] hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-md bg-[#13141b] border border-[#282b3a] rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[#1f222d] bg-[#161822] flex items-center gap-2.5">
+        <span class="text-amber-400 inline-flex items-center" data-icon="alert-triangle" data-icon-class="w-4 h-4"></span>
+        <h3 id="af-confirm-title" class="text-sm font-bold text-white">Confirm Action</h3>
+      </div>
+      <div id="af-confirm-msg" class="p-5 text-xs text-slate-300 leading-relaxed">Are you sure?</div>
+      <div class="px-5 py-3 border-t border-[#1f222d] bg-[#161822] flex items-center justify-end gap-2">
+        <button id="btn-af-confirm-cancel" type="button" class="px-3.5 py-1.5 rounded-xl bg-[#1c1f2b] hover:bg-[#252938] border border-[#2c3040] text-slate-200 text-xs font-medium cursor-pointer transition">Cancel</button>
+        <button id="btn-af-confirm-ok" type="button" class="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer transition">Confirm</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Audio Player Instance (In-memory playback) -->
   <audio id="global-audio-player" class="hidden"></audio>
 
@@ -3480,6 +3545,96 @@
     let currentPlayingId = null;
 
     const audioPlayer = document.getElementById('global-audio-player');
+
+    // Screen-reader live region announcer, non-blocking toasts & themed confirm dialog
+    function announceSr(text) {
+      const el = document.getElementById('af-sr-live');
+      if (!el) return;
+      el.textContent = '';
+      setTimeout(() => { el.textContent = String(text || ''); }, 20);
+    }
+
+    function showToast(message, variant = 'info', durationMs = 3200) {
+      const wrap = document.getElementById('af-toast-container');
+      const msgStr = String(message || '').trim();
+      if (!msgStr) return;
+      announceSr(msgStr);
+      if (!wrap) return;
+      const palette = variant === 'error'
+        ? 'bg-[#1f1318]/95 border-rose-500/45 text-rose-200'
+        : (variant === 'success'
+          ? 'bg-[#111c18]/95 border-emerald-500/45 text-emerald-200'
+          : 'bg-[#171923]/95 border-slate-500/40 text-slate-200');
+      const iconName = variant === 'error' ? 'alert-triangle' : (variant === 'success' ? 'check-circle' : 'info');
+      const iconColor = variant === 'error' ? 'text-rose-400' : (variant === 'success' ? 'text-emerald-400' : 'text-cyan-400');
+      const el = document.createElement('div');
+      el.setAttribute('role', 'status');
+      el.className = `pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border shadow-2xl text-xs leading-snug backdrop-blur-md transition-all duration-200 opacity-0 translate-y-1.5 ${palette}`;
+      el.innerHTML = `<span class="mt-0.5 shrink-0 inline-flex items-center ${iconColor}">${typeof uiIcon === 'function' ? uiIcon(iconName, 'w-4 h-4') : ''}</span><span class="flex-1 min-w-0 break-words">${escapeHtml(msgStr)}</span>`;
+      wrap.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-1.5'));
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-1.5');
+        setTimeout(() => el.remove(), 200);
+      }, Math.max(1500, durationMs));
+    }
+
+    let _confirmResolver = null;
+    function closeConfirmModal(accepted = false) {
+      const modal = document.getElementById('af-confirm-modal');
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+      const res = _confirmResolver;
+      _confirmResolver = null;
+      if (typeof res === 'function') res(Boolean(accepted));
+    }
+    function showConfirmDialog({ title = 'Confirm Action', message = '', confirmText = 'Confirm', danger = true } = {}) {
+      const modal = document.getElementById('af-confirm-modal');
+      if (!modal) return Promise.resolve(false);
+      if (_confirmResolver) closeConfirmModal(false);
+      const tEl = document.getElementById('af-confirm-title');
+      const mEl = document.getElementById('af-confirm-msg');
+      const okBtn = document.getElementById('btn-af-confirm-ok');
+      const cancelBtn = document.getElementById('btn-af-confirm-cancel');
+      if (tEl) tEl.textContent = title;
+      if (mEl) mEl.textContent = message;
+      if (okBtn) {
+        okBtn.textContent = confirmText;
+        okBtn.className = danger
+          ? 'px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer transition'
+          : 'px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer transition';
+      }
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      setTimeout(() => cancelBtn?.focus(), 20);
+      return new Promise((resolve) => {
+        _confirmResolver = resolve;
+      });
+    }
+    document.getElementById('btn-af-confirm-cancel')?.addEventListener('click', () => closeConfirmModal(false));
+    document.getElementById('btn-af-confirm-ok')?.addEventListener('click', () => closeConfirmModal(true));
+    document.getElementById('af-confirm-modal')?.addEventListener('click', (e) => {
+      if (e.target && e.target.id === 'af-confirm-modal') closeConfirmModal(false);
+    });
+
+    function applyDashboardTextScale(scaleName) {
+      const norm = (scaleName === 'compact' || scaleName === 'large') ? scaleName : 'standard';
+      document.documentElement.classList.remove('scale-compact', 'scale-standard', 'scale-large');
+      document.documentElement.classList.add(`scale-${norm}`);
+    }
+
+    let _savedPillTimer = null;
+    function flashSavedPills() {
+      const targets = ['general-status-msg', 'dictation-status-msg', 'ai-status-msg'];
+      targets.forEach((id) => document.getElementById(id)?.classList.remove('hidden'));
+      announceSr('Settings saved');
+      if (_savedPillTimer) clearTimeout(_savedPillTimer);
+      _savedPillTimer = setTimeout(() => {
+        targets.forEach((id) => document.getElementById(id)?.classList.add('hidden'));
+      }, 1800);
+    }
 
     // Navigation Views Manager (5 Dedicated Tabs + Floating Assistant)
     const views = {
@@ -4368,6 +4523,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const themeChoice = cfg.theme || 'auto';
       setVal('cfg-theme', themeChoice);
       syncDashboardTheme(themeChoice);
+      const scaleChoice = (cfg.dashboard_text_scale === 'compact' || cfg.dashboard_text_scale === 'large') ? cfg.dashboard_text_scale : 'standard';
+      setVal('cfg-dashboard-scale', scaleChoice);
+      applyDashboardTextScale(scaleChoice);
       syncAllScreenResolutionSelectors(String(cfg.screen_capture_resolution || '720p').trim().toLowerCase() || '720p');
 
       // AI Floating Window & Flow Indicator Customization
@@ -4698,6 +4856,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       const themeEl = document.getElementById('cfg-theme');
       const themeVal = themeEl?.value || currentConfig.theme || 'auto';
+      const scaleValRaw = document.getElementById('cfg-dashboard-scale')?.value || currentConfig.dashboard_text_scale || 'standard';
+      const dashScaleVal = (scaleValRaw === 'compact' || scaleValRaw === 'large') ? scaleValRaw : 'standard';
 
       const screenCapResEl = document.getElementById('cfg-screen-capture-res');
       const screenCapRes = (screenCapResEl && screenCapResEl.value) ? screenCapResEl.value : (currentConfig.screen_capture_resolution || '720p');
@@ -4831,6 +4991,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         tts_auto_speak_voice: ttsAutoSpeak,
         tts_rate: ttsRate,
         theme: themeVal,
+        dashboard_text_scale: dashScaleVal,
         screen_capture_resolution: screenCapRes,
         screen_native_resolution: screenNativeRes,
         assistant_font_size: parseInt(document.getElementById('cfg-asst-font-size')?.value || '13', 10) || 13,
@@ -4874,11 +5035,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
       currentConfig = cfg;
       syncDashboardTheme(cfg.theme);
+      applyDashboardTextScale(cfg.dashboard_text_scale);
       const greetingEl = document.getElementById('user-greeting');
       if (greetingEl) {
         greetingEl.textContent = cfg.user_name && cfg.user_name.trim() ? `Welcome back, ${cfg.user_name.trim()}` : 'Welcome back';
       }
       updateHeaderBadges(cfg);
+      flashSavedPills();
       return cfg;
     }
 
@@ -5027,7 +5190,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     // Instant real-time auto-save listeners on all settings toggles
-    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-smart-cursor-formatting', 'cfg-offline-fallback', 'cfg-app-profiles-enabled', 'cfg-paste-insertion-mode', 'cfg-voice-commands', 'cfg-secret-redaction', 'cfg-encrypt-text-history', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-service', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
+    ['cfg-dictation-mode', 'cfg-sound', 'cfg-auto-mute-media', 'cfg-keep-dashboard-memory', 'cfg-auto-paste', 'cfg-smart-cursor-formatting', 'cfg-offline-fallback', 'cfg-app-profiles-enabled', 'cfg-paste-insertion-mode', 'cfg-voice-commands', 'cfg-secret-redaction', 'cfg-encrypt-text-history', 'cfg-mic-device', 'cfg-stop-trailing-ms', 'cfg-start-login', 'cfg-cascade-enabled', 'cfg-ai-hotkey-enabled', 'cfg-ai-hotkey-mode', 'cfg-tts-service', 'cfg-tts-voice', 'cfg-tts-enabled', 'cfg-tts-auto-speak-voice', 'cfg-theme', 'cfg-dashboard-scale', 'cfg-enable-system-commands', 'cfg-enable-screen-vision', 'cfg-command-timeout', 'cfg-update-channel', 'cfg-update-interval', 'cfg-auto-check-updates', 'cfg-update-notifications', 'cfg-auto-download-updates', 'cfg-auto-install-on-quit', 'cfg-asst-accent', 'cfg-asst-density', 'cfg-asst-always-on-top', 'cfg-asst-hide-capture', 'cfg-asst-auto-grow'].forEach(id => {
       const el = document.getElementById(id);
       if (el) {
         el.addEventListener('change', async () => {
@@ -5205,6 +5368,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       activeSettingsTab = tabName || 'all';
       document.querySelectorAll('.btn-settings-tab').forEach((btn) => {
         const isOn = btn.dataset.stab === activeSettingsTab;
+        btn.setAttribute('aria-selected', isOn ? 'true' : 'false');
         btn.className = isOn
           ? 'btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1.5'
           : 'btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5';
@@ -5363,13 +5527,19 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     });
 
     document.getElementById('btn-delete-recordings')?.addEventListener('click', async () => {
-      if (!confirm('Delete all DPAPI encrypted .enc voice recording files from disk? Your searchable text dictation transcripts will remain intact.')) {
-        return;
-      }
+      const ok = await showConfirmDialog({
+        title: 'Delete Encrypted Recordings?',
+        message: 'Delete all DPAPI encrypted .enc voice recording files from disk? Your searchable text dictation transcripts will remain intact.',
+        confirmText: 'Delete Recordings',
+        danger: true,
+      });
+      if (!ok) return;
       setHistoryRetentionNotice('Deleting encrypted voice recordings and compacting database...');
       const res = await window.api?.deleteAllRecordings?.({ vacuum: true });
       if (res && res.success) {
-        setHistoryRetentionNotice(`Deleted ${res.deleted_files || 0} encrypted voice recording(s) (${formatStorageBytes(res.freed_bytes)} freed).`);
+        const freed = formatStorageBytes(res.freed_bytes);
+        setHistoryRetentionNotice(`Deleted ${res.deleted_files || 0} encrypted voice recording(s) (${freed} freed).`);
+        showToast(`Deleted ${res.deleted_files || 0} encrypted recording(s) (${freed} freed).`, 'success');
         loadStorageStats();
         loadData();
       } else {
@@ -5378,13 +5548,19 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     });
 
     document.getElementById('btn-delete-chat-media')?.addEventListener('click', async () => {
-      if (!confirm('Delete all saved AI chat screenshots & pasted image attachments from disk? Conversation text remains intact.')) {
-        return;
-      }
+      const ok = await showConfirmDialog({
+        title: 'Delete AI Chat Media?',
+        message: 'Delete all saved AI chat screenshots & pasted image attachments from disk? Conversation text remains intact.',
+        confirmText: 'Delete Media',
+        danger: true,
+      });
+      if (!ok) return;
       setHistoryRetentionNotice('Removing stored AI chat media files...');
       const res = await window.api?.deleteAllAssistantMedia?.();
       if (res && res.success) {
-        setHistoryRetentionNotice(`Removed ${res.deleted_files || 0} AI media file(s) (${formatStorageBytes(res.freed_bytes)} freed).`);
+        const freed = formatStorageBytes(res.freed_bytes);
+        setHistoryRetentionNotice(`Removed ${res.deleted_files || 0} AI media file(s) (${freed} freed).`);
+        showToast(`Removed ${res.deleted_files || 0} AI media file(s) (${freed} freed).`, 'success');
         loadStorageStats();
       } else {
         setHistoryRetentionNotice(`Failed to delete chat media: ${res?.error || 'Unknown error'}`, true);
@@ -5780,7 +5956,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const macroId = (editMacroId && editMacroId.value) ? Number(editMacroId.value) : null;
 
         if (!trigger || !exp) {
-          alert('Please enter both a trigger phrase and an expansion snippet.');
+          showToast('Please enter both a trigger phrase and an expansion snippet.', 'error');
           return;
         }
 
@@ -5881,8 +6057,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
         container.querySelectorAll('.btn-del-macro').forEach(btn => {
           btn.addEventListener('click', async () => {
-            if (confirm('Delete this speech macro?')) {
+            const ok = await showConfirmDialog({
+              title: 'Delete Speech Macro?',
+              message: 'Permanently delete this speech macro shortcut?',
+              confirmText: 'Delete Macro',
+              danger: true,
+            });
+            if (ok) {
               await window.api.deleteMacro(Number(btn.dataset.id));
+              showToast('Speech macro deleted.', 'success');
               loadMacros();
             }
           });
@@ -5926,6 +6109,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         activeLaneFilter = btn.dataset.lane || 'all';
         document.querySelectorAll('.btn-lane-filter').forEach(b => {
           const isActive = (b.dataset.lane === activeLaneFilter);
+          b.setAttribute('aria-selected', isActive ? 'true' : 'false');
           if (isActive) {
             b.className = activeLaneFilter === 'ai'
               ? 'btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/40 cursor-pointer transition inline-flex items-center gap-1'
@@ -6225,13 +6409,21 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const btnClearHistory = document.getElementById('btn-clear-history');
     if (btnClearHistory) {
       btnClearHistory.addEventListener('click', async () => {
-        if (confirm('Clear all dictation history and securely delete encrypted recordings?')) {
+        const ok = await showConfirmDialog({
+          title: 'Clear All Dictations & Audio Vault?',
+          message: 'Permanently erase all saved dictation transcripts and delete every encrypted audio file? This cannot be undone.',
+          confirmText: 'Clear All History',
+          danger: true,
+        });
+        if (ok) {
           await window.api.clearHistory();
           allHistory = [];
           renderFilteredDictations();
           updateTopStats([]);
           renderInsightsMetrics();
           loadData();
+          if (typeof loadStorageStats === 'function') loadStorageStats();
+          showToast('All dictation history and encrypted audio cleared.', 'success');
         }
       });
     }
@@ -6451,6 +6643,21 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       document.getElementById('hero-streak-days').textContent = streak.current;
     }
 
+    function getDictationDateGroupLabel(item) {
+      const dStr = (item.date_str || (item.timestamp ? String(item.timestamp).split(' ')[0] : '')).trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dStr)) return 'Older';
+      const now = new Date();
+      const fmtYmd = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      if (dStr === fmtYmd(now)) return 'Today';
+      const yest = new Date(now);
+      yest.setDate(yest.getDate() - 1);
+      if (dStr === fmtYmd(yest)) return 'Yesterday';
+      const parsed = new Date(`${dStr}T00:00:00`);
+      const diffDays = Math.floor((new Date(fmtYmd(now) + 'T00:00:00') - parsed) / 86400000);
+      if (diffDays >= 0 && diffDays < 7) return 'This Week';
+      return parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
     // Render Dictation Rows
     function renderDictations(items) {
       const container = document.getElementById('dictations-list');
@@ -6471,14 +6678,23 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       const visibleItems = items.slice(0, dictationRenderLimit);
       const hasMoreItems = items.length > visibleItems.length;
+      let lastGroupLabel = null;
       const rowsHtml = visibleItems.map(item => {
+        const grpLabel = getDictationDateGroupLabel(item);
+        const dividerHtml = (grpLabel !== lastGroupLabel)
+          ? `<div class="pt-2 pb-1 flex items-center gap-2 select-none">
+               <span class="text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-400">${escapeHtml(grpLabel)}</span>
+               <div class="flex-1 h-px bg-[#1f222d]"></div>
+             </div>`
+          : '';
+        lastGroupLabel = grpLabel;
         const timeDisplay = item.time_str || (item.timestamp ? item.timestamp.split(' ')[1] : '');
         const isPlaying = currentPlayingId === item.id;
         const appLabel = (item.app_name || '').replace('.exe', '');
         const isAiLane = item.session_type === 'ai';
         const _icon = (n, c) => (typeof uiIcon === 'function' ? uiIcon(n, c) : '');
 
-        return `
+        return dividerHtml + `
           <div data-dictation-id="${item.id}" class="group relative rounded-xl bg-[#14151b]/65 hover:bg-[#171922] border border-[#1d202b] hover:border-[#2a2e3d] transition px-4 py-3.5 flex items-start space-x-4 shadow-sm" style="box-shadow: inset 3px 0 0 ${isAiLane ? 'rgba(168, 85, 247, 0.55)' : 'rgba(16, 185, 129, 0.45)'};">
             
             <!-- Left: Time, Lane & App Badge -->
@@ -6570,7 +6786,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       const res = await window.api.getAudioUrl(id);
       if (!res.success) {
-        alert(res.error || 'Audio not found');
+        showToast(res.error || 'Audio recording not found on disk.', 'error');
         return;
       }
 
@@ -6597,21 +6813,23 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const target = allHistory.find(i => i.id === id);
       if (!target) return;
       await navigator.clipboard.writeText(target.text);
-      
-      const origHtml = btnElem.innerHTML;
-      btnElem.innerHTML = `<span class="text-emerald-400 inline-flex items-center">${typeof uiIcon === 'function' ? uiIcon('check', 'w-3 h-3') : ''}</span>`;
-      setTimeout(() => {
-        btnElem.innerHTML = origHtml;
-      }, 1200);
+      announceSr('Copied dictation to clipboard');
+      if (btnElem) {
+        const origHtml = btnElem.innerHTML;
+        btnElem.innerHTML = `<span class="text-emerald-400 scale-110 transition-transform inline-flex items-center">${typeof uiIcon === 'function' ? uiIcon('check', 'w-3.5 h-3.5') : ''}</span>`;
+        setTimeout(() => {
+          btnElem.innerHTML = origHtml;
+        }, 1200);
+      }
     }
 
     // Extract Audio to WAV
     async function extractDictationAudio(id) {
       const res = await window.api.extractAudio(id);
       if (res.success && res.filePath) {
-        alert(`Extracted audio successfully saved to:\n${res.filePath}`);
+        showToast(`WAV saved to ${res.filePath}`, 'success');
       } else if (!res.canceled && res.error) {
-        alert(`Extraction failed: ${res.error}`);
+        showToast(`Extraction failed: ${res.error}`, 'error');
       }
     }
 
@@ -6635,14 +6853,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           renderFilteredDictations();
           updateTopStats(allHistory);
         }
+        showToast('Audio re-transcribed cleanly.', 'success');
       } else {
-        alert(`Retry failed: ${res.error || 'Unknown error'}`);
+        showToast(`Retry failed: ${res.error || 'Unknown error'}`, 'error');
         renderFilteredDictations();
       }
     }
 
     let _deleteStatsTimer = null;
-    // Instant single-click permanent deletion (zero confirmation dialog, optimistic DOM removal)
+    // Instant single-click permanent deletion with smooth 150ms fade/collapse
     function deleteDictationItem(id, btnElem = null) {
       if (currentPlayingId === id) {
         try { audioPlayer.pause(); } catch (_) {}
@@ -6652,15 +6871,17 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const card = (btnElem && typeof btnElem.closest === 'function')
         ? btnElem.closest('[data-dictation-id]')
         : document.querySelector(`[data-dictation-id="${id}"]`);
-      if (card) {
-        card.remove();
-      }
-      const container = document.getElementById('dictations-list');
       const badge = document.getElementById('dictations-count-badge');
-      if (container) {
-        const remaining = container.querySelectorAll('[data-dictation-id]').length;
-        if (badge) badge.textContent = remaining;
-        if (remaining === 0) renderFilteredDictations();
+      if (badge) badge.textContent = getFilteredHistory().length;
+      if (card) {
+        card.classList.add('row-removing');
+        setTimeout(() => {
+          card.remove();
+          const container = document.getElementById('dictations-list');
+          if (container && container.querySelectorAll('[data-dictation-id]').length === 0) {
+            renderFilteredDictations();
+          }
+        }, 150);
       } else {
         renderFilteredDictations();
       }
@@ -7678,7 +7899,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (window.api && window.api.installUpdate) {
         const res = await window.api.installUpdate({ interactive });
         if (res && !res.success && res.error) {
-          alert(`Update installation error: ${res.error}`);
+          showToast(`Update installation error: ${res.error}`, 'error');
         } else if (res && res.message) {
           const msg = document.getElementById('upd-error-box');
           if (msg) {
@@ -7773,9 +7994,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
     });
     document.getElementById('btn-reset-settings')?.addEventListener('click', async () => {
-      if (!confirm('Reset all hotkeys, update preferences, and general settings back to factory defaults? (Your dictation history & recordings are kept safely.)')) {
-        return;
-      }
+      const ok = await showConfirmDialog({
+        title: 'Reset Settings to Factory Defaults?',
+        message: 'Reset all hotkeys, update preferences, and general settings back to factory defaults? (Your dictation history & recordings are kept safely.)',
+        confirmText: 'Reset Preferences',
+        danger: true,
+      });
+      if (!ok) return;
       const res = await window.api?.resetDefaultSettings();
       if (res && res.success && res.data) {
         currentConfig = res.data;
@@ -7783,8 +8008,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         populateConfigUI(res.data);
         updateHeaderBadges(res.data);
         showMaintenanceMessage('Preferences restored to factory defaults.');
+        showToast('Preferences restored to factory defaults.', 'success');
       } else {
         showMaintenanceMessage(`Failed to reset settings: ${res?.error || 'Unknown error'}`, true);
+        showToast(`Failed to reset settings: ${res?.error || 'Unknown error'}`, 'error');
       }
     });
 
@@ -8266,9 +8493,25 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (emp) emp.classList.add('hidden');
     }
 
+    const btnDashScrollLatest = document.getElementById('btn-dash-scroll-latest');
+    function syncDashScrollLatestBtn() {
+      const feed = document.getElementById('dash-chat-feed');
+      if (!feed || !btnDashScrollLatest) return;
+      const dist = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+      btnDashScrollLatest.classList.toggle('hidden', dist <= 120);
+    }
+    document.getElementById('dash-chat-feed')?.addEventListener('scroll', syncDashScrollLatestBtn, { passive: true });
+    btnDashScrollLatest?.addEventListener('click', () => {
+      const feed = document.getElementById('dash-chat-feed');
+      if (feed) feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+    });
+
     function dashScrollToBottom() {
       const feed = document.getElementById('dash-chat-feed');
-      if (feed) feed.scrollTop = feed.scrollHeight;
+      if (feed) {
+        feed.scrollTop = feed.scrollHeight;
+        syncDashScrollLatestBtn();
+      }
     }
 
     function dashAppendUserBubble(text, attachments = null) {
@@ -8470,6 +8713,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             const cid = btn.dataset.dconvId;
+            const row = btn.closest('[data-dconv-id]');
+            if (row) row.classList.add('row-removing');
+            await new Promise(r => setTimeout(r, 150));
             await window.api?.deleteAssistantConversation?.({ conversation_id: cid });
             if (cid === dashChatConvId) dashStartNewChat();
             dashRefreshConversations();
@@ -8479,6 +8725,76 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         console.error('dashRefreshConversations error:', e);
       }
     }
+
+    // Global Dashboard Keyboard Shortcuts (Esc modals, Ctrl+F search, Ctrl+1..8 rail tabs, Ctrl +/-/0 readability scale)
+    const _SHORTCUT_VIEW_ORDER = ['dictations', 'insights', 'dictation', 'aiChat', 'vocab', 'macros', 'ai', 'general'];
+    const _SCALE_STEPS = ['compact', 'standard', 'large'];
+    window.addEventListener('keydown', (e) => {
+      if (isRecordingKeyShortcut) return;
+      if (e.key === 'Escape') {
+        const confirmModal = document.getElementById('af-confirm-modal');
+        if (confirmModal && !confirmModal.classList.contains('hidden')) {
+          e.preventDefault();
+          closeConfirmModal(false);
+          return;
+        }
+        const updModal = document.getElementById('update-release-modal');
+        if (updModal && !updModal.classList.contains('hidden')) {
+          e.preventDefault();
+          closeUpdateReleaseModal?.();
+          return;
+        }
+        const agModal = document.getElementById('antigravity-required-modal');
+        if (agModal && !agModal.classList.contains('hidden')) {
+          e.preventDefault();
+          closeAntigravityRequiredModal?.();
+          return;
+        }
+        if (isOnboardingModalOpen()) {
+          e.preventDefault();
+          completeOnboardingModal(false);
+          return;
+        }
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const keyLow = String(e.key || '').toLowerCase();
+      if (keyLow === 'f') {
+        const targetSearch = activeViewName === 'aiChat'
+          ? document.getElementById('dash-chat-search')
+          : document.getElementById('search-input');
+        if (targetSearch) {
+          e.preventDefault();
+          targetSearch.focus();
+          targetSearch.select();
+        }
+        return;
+      }
+      if (/^[1-8]$/.test(keyLow)) {
+        const idx = parseInt(keyLow, 10) - 1;
+        if (_SHORTCUT_VIEW_ORDER[idx]) {
+          e.preventDefault();
+          switchView(_SHORTCUT_VIEW_ORDER[idx]);
+        }
+        return;
+      }
+      if (keyLow === '=' || keyLow === '+' || keyLow === '-' || keyLow === '0') {
+        e.preventDefault();
+        const scaleSel = document.getElementById('cfg-dashboard-scale');
+        const cur = (currentConfig.dashboard_text_scale === 'compact' || currentConfig.dashboard_text_scale === 'large') ? currentConfig.dashboard_text_scale : 'standard';
+        let next = 'standard';
+        if (keyLow === '=' || keyLow === '+') {
+          next = _SCALE_STEPS[Math.min(2, _SCALE_STEPS.indexOf(cur) + 1)];
+        } else if (keyLow === '-') {
+          next = _SCALE_STEPS[Math.max(0, _SCALE_STEPS.indexOf(cur) - 1)];
+        }
+        if (scaleSel) scaleSel.value = next;
+        applyDashboardTextScale(next);
+        currentConfig.dashboard_text_scale = next;
+        saveAllConfig();
+        const labels = { compact: 'Compact (14px)', standard: 'Standard (16px)', large: 'Large (18px)' };
+        showToast(`Dashboard text scale: ${labels[next]}`, 'info', 2000);
+      }
+    });
 
     function dashStartNewChat() {
       dashChatGen++;

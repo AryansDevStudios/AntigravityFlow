@@ -119,6 +119,7 @@ DEFAULT_CONFIG = {
     "tts_rate": "+0%",
     "tts_auto_speak_voice": True,
     "theme": "auto",
+    "dashboard_text_scale": "standard",
     "screen_capture_resolution": "720p",
     "screen_native_resolution": False,
     "keep_dashboard_in_memory": True,

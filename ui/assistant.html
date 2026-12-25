@@ -665,6 +665,29 @@
       height: 100%;
       color: #9e9ea4;
     }
+
+    button:focus-visible,
+    select:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    a:focus-visible {
+      outline: 2px solid rgba(245, 158, 11, 0.72);
+      outline-offset: 2px;
+    }
+    .row-removing {
+      opacity: 0 !important;
+      transform: translateX(8px) scale(0.98) !important;
+      transition: opacity 0.15s ease, transform 0.15s ease !important;
+      pointer-events: none;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
   </style>
 </head>
 <body class="flex flex-col justify-end">
@@ -677,7 +700,7 @@
       
       <!-- Left: Sidebar Toggle & Responsive Branding -->
       <div class="no-drag flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-        <button id="btn-toggle-history" type="button" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0 hover:opacity-90" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Conversation History (Ctrl+H)">
+        <button id="btn-toggle-history" type="button" aria-label="Conversation History" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0 hover:opacity-90" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Conversation History (Ctrl+H)">
           <span data-icon="sidebar" data-icon-class="w-3.5 h-3.5"></span>
         </button>
         <div class="branding-icon w-6 h-6 rounded-lg bg-gradient-to-tr from-amber-600 to-amber-500 flex items-center justify-center leading-none text-white shrink-0 shadow-sm">
@@ -704,17 +727,17 @@
         </button>
 
         <!-- Unified 5-Tab Customization & Settings Drawer -->
-        <button id="btn-toggle-appearance" type="button" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Customize Dictation, Voice, Prompt, Policy &amp; Window">
+        <button id="btn-toggle-appearance" type="button" aria-label="Customize Panel" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Customize Dictation, Voice, Prompt, Policy &amp; Window">
           <span data-icon="sliders" data-icon-class="w-3.5 h-3.5"></span>
         </button>
 
         <!-- Start New Chat -->
-        <button id="btn-clear-chat" type="button" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="New Conversation">
+        <button id="btn-clear-chat" type="button" aria-label="New Conversation" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="New Conversation">
           <span data-icon="plus" data-icon-class="w-3.5 h-3.5"></span>
         </button>
 
         <!-- Close / Hide Window -->
-        <button id="btn-close-assistant" type="button" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition cursor-pointer shrink-0" title="Hide Panel (Escape)">
+        <button id="btn-close-assistant" type="button" aria-label="Hide AI Panel" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition cursor-pointer shrink-0" title="Hide Panel (Escape)">
           <span data-icon="x" data-icon-class="w-3.5 h-3.5"></span>
         </button>
       </div>
@@ -1252,6 +1275,13 @@
         <div id="empty-recent-chats" class="hidden w-full max-w-[330px] pt-1 space-y-1 text-left"></div>
       </div>
 
+      <!-- Bottom Floating Jump-to-Latest Button -->
+    </div>
+
+    <div class="relative h-0 pointer-events-none z-20">
+      <button id="btn-asst-scroll-latest" type="button" aria-label="Jump to latest message" class="hidden pointer-events-auto absolute right-3 bottom-2 px-2.5 py-1 rounded-full border shadow-lg text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer transition hover:opacity-95" style="background: var(--surface-elevated); border-color: var(--accent-warm-border); color: var(--text-main);">
+        <span>↓</span><span>Latest</span>
+      </button>
     </div>
 
     <!-- Screenshot Preview Tray (when attached) -->
@@ -1325,12 +1355,12 @@
         </div>
 
         <!-- 2. Speak / Stop Button (right side next to Send) -->
-        <button id="btn-prompt-mic" type="button" class="w-7 h-7 rounded-xl border flex items-center justify-center leading-none transition shadow-sm cursor-pointer shrink-0 select-none bg-amber-500/15 border-amber-500/35 text-amber-400 hover:bg-amber-500/25" title="Hold to speak (release to send) or tap to toggle">
+        <button id="btn-prompt-mic" type="button" aria-label="Dictate or stop voice prompt" class="w-7 h-7 rounded-xl border flex items-center justify-center leading-none transition shadow-sm cursor-pointer shrink-0 select-none bg-amber-500/15 border-amber-500/35 text-amber-400 hover:bg-amber-500/25" title="Hold to speak (release to send) or tap to toggle">
           <span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span>
         </button>
 
         <!-- 3. Send Button -->
-        <button id="btn-send-assistant" type="button" class="w-7 h-7 rounded-xl asst-accent-btn flex items-center justify-center leading-none shadow-sm transition cursor-pointer shrink-0" title="Submit message (Enter)">
+        <button id="btn-send-assistant" type="button" aria-label="Submit message" class="w-7 h-7 rounded-xl asst-accent-btn flex items-center justify-center leading-none shadow-sm transition cursor-pointer shrink-0" title="Submit message (Enter)">
           <span data-icon="send" data-icon-class="w-3.5 h-3.5"></span>
         </button>
       </div>
@@ -1855,9 +1885,26 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       ttsQueue.cancel();
     });
 
+    const btnAsstScrollLatest = document.getElementById('btn-asst-scroll-latest');
+    function syncScrollLatestBtn() {
+      if (!chatStream || !btnAsstScrollLatest) return;
+      const dist = chatStream.scrollHeight - chatStream.scrollTop - chatStream.clientHeight;
+      btnAsstScrollLatest.classList.toggle('hidden', dist <= 90);
+    }
+    if (chatStream) {
+      chatStream.addEventListener('scroll', syncScrollLatestBtn, { passive: true });
+    }
+    if (btnAsstScrollLatest) {
+      btnAsstScrollLatest.addEventListener('click', () => {
+        if (chatStream) {
+          chatStream.scrollTo({ top: chatStream.scrollHeight, behavior: 'smooth' });
+        }
+      });
+    }
     function scrollToBottom() {
       if (chatStream) {
         chatStream.scrollTop = chatStream.scrollHeight;
+        syncScrollLatestBtn();
       }
     }
 
@@ -3285,6 +3332,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         btn.addEventListener('click', async (e) => {
           e.stopPropagation();
           const id = btn.dataset.convId;
+          const rowEl = btn.closest('.history-item-row');
+          if (rowEl) rowEl.classList.add('row-removing');
+          await new Promise(r => setTimeout(r, 150));
           if (window.api && window.api.deleteAssistantConversation) {
             await window.api.deleteAssistantConversation({ conversation_id: id });
             if (id === assistantConversationId) {

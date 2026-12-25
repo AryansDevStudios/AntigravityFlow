@@ -712,6 +712,7 @@ const DEFAULT_APP_CONFIG = {
   tts_rate: '+0%',
   tts_auto_speak_voice: true,
   theme: 'auto',
+  dashboard_text_scale: 'standard',
   screen_capture_resolution: '720p',
   screen_native_resolution: false,
   enable_system_commands: true,
