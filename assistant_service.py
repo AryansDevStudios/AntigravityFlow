@@ -486,14 +486,17 @@ def execute_system_command(
                 "shell": shell_norm,
             }
 
+    raw_to = timeout if timeout is not None else cfg.get("command_timeout_seconds")
     try:
-        eff_timeout = float(timeout or cfg.get("command_timeout_seconds") or 30.0)
+        eff_timeout = float(raw_to if raw_to is not None else 0.0)
     except Exception:
-        eff_timeout = 30.0
-    eff_timeout = max(5.0, min(120.0, eff_timeout))
+        eff_timeout = 0.0
+    # 0 = Unlimited (for long builds/scripts); otherwise allow up to 24 hours cleanly
+    eff_timeout = None if eff_timeout <= 0 else max(5.0, min(86400.0, eff_timeout))
 
     run_kwargs = _hidden_subprocess_kwargs()
-    run_kwargs["timeout"] = eff_timeout
+    if eff_timeout is not None:
+        run_kwargs["timeout"] = eff_timeout
     if cwd and os.path.isdir(cwd):
         run_kwargs["cwd"] = cwd
 
@@ -531,12 +534,13 @@ def execute_system_command(
                 "shell": "python",
             }
         except subprocess.TimeoutExpired:
+            to_sec = int(eff_timeout or 0)
             return {
                 "success": False,
                 "stdout": "",
-                "stderr": f"Python execution timed out after {int(eff_timeout)} seconds.",
+                "stderr": f"Python execution timed out after {to_sec} seconds.",
                 "exit_code": -1,
-                "duration": round(eff_timeout, 2),
+                "duration": round(float(eff_timeout or 0.0), 2),
                 "command": clean_cmd,
                 "shell": "python",
             }
@@ -623,12 +627,13 @@ def execute_system_command(
             "shell": "cmd" if use_cmd_shell else "powershell",
         }
     except subprocess.TimeoutExpired:
+        to_sec = int(eff_timeout or 0)
         return {
             "success": False,
             "stdout": "",
-            "stderr": f"Command timed out after {int(eff_timeout)} seconds.",
+            "stderr": f"Command timed out after {to_sec} seconds.",
             "exit_code": -1,
-            "duration": round(eff_timeout, 2),
+            "duration": round(float(eff_timeout or 0.0), 2),
             "command": clean_cmd,
             "shell": "cmd" if use_cmd_shell else "powershell",
         }

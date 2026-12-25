@@ -716,7 +716,7 @@ const DEFAULT_APP_CONFIG = {
   screen_native_resolution: false,
   enable_system_commands: true,
   ai_execution_mode: 'review_dangerous',
-  command_timeout_seconds: 30,
+  command_timeout_seconds: 0,
   enable_screen_vision: true,
   start_on_login: true,
   keep_dashboard_in_memory: true,
@@ -2572,7 +2572,7 @@ function callDirectGrpcModel(port, csrfToken, prompt, model = 'MODEL_GOOGLE_GEMI
 function callDaemonControl(endpoint, payload, timeoutMs = 25000, _retriedAuth = false) {
   return new Promise((resolve, reject) => {
     const postData = JSON.stringify(payload || {});
-    const req = http.request({
+    const reqOpts = {
       hostname: '127.0.0.1',
       port: 48198,
       path: endpoint,
@@ -2580,9 +2580,10 @@ function callDaemonControl(endpoint, payload, timeoutMs = 25000, _retriedAuth = 
       headers: daemonRequestHeaders({
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(postData)
-      }),
-      timeout: timeoutMs
-    }, (res) => {
+      })
+    };
+    if (timeoutMs && timeoutMs > 0) reqOpts.timeout = timeoutMs;
+    const req = http.request(reqOpts, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);
       res.on('end', () => {
@@ -2597,6 +2598,7 @@ function callDaemonControl(endpoint, payload, timeoutMs = 25000, _retriedAuth = 
         }
       });
     });
+    if (!timeoutMs || timeoutMs <= 0) req.setTimeout(0);
     req.on('error', reject);
     req.on('timeout', () => {
       req.destroy();
@@ -2625,7 +2627,7 @@ function callDaemonStream(endpoint, payload, onEvent, timeoutMs = 120000, _retri
       resolve(res);
     };
 
-    const req = http.request({
+    const streamOpts = {
       hostname: '127.0.0.1',
       port: 48198,
       path: endpoint,
@@ -2633,9 +2635,10 @@ function callDaemonStream(endpoint, payload, onEvent, timeoutMs = 120000, _retri
       headers: daemonRequestHeaders({
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(postData)
-      }),
-      timeout: timeoutMs
-    }, (res) => {
+      })
+    };
+    if (timeoutMs && timeoutMs > 0) streamOpts.timeout = timeoutMs;
+    const req = http.request(streamOpts, (res) => {
       if ((res.statusCode === 401 || res.statusCode === 403) && !_retriedAuth) {
         res.resume();
         settled = true;
@@ -2680,6 +2683,7 @@ function callDaemonStream(endpoint, payload, onEvent, timeoutMs = 120000, _retri
         }
       });
     });
+    if (!timeoutMs || timeoutMs <= 0) req.setTimeout(0);
     req.on('error', finishErr);
     req.on('timeout', () => {
       req.destroy();
@@ -3028,34 +3032,49 @@ async function callDaemonOrCli(daemonEndpoint, cliSubcmd, params = {}, timeoutMs
   });
 }
 
+function resolveConfiguredCommandTimeoutMs() {
+  try {
+    const cfg = readMainConfigSync();
+    const rawSec = Number(cfg && cfg.command_timeout_seconds !== undefined ? cfg.command_timeout_seconds : 0);
+    if (!Number.isFinite(rawSec) || rawSec <= 0) return 0; // 0 = Unlimited (no timeout)
+    return Math.max(5000, rawSec * 1000);
+  } catch (_) {
+    return 0;
+  }
+}
+
 ipcMain.handle('query-assistant', async (event, params) => {
   const { streamId, ...cleanParams } = params || {};
+  const cmdMs = resolveConfiguredCommandTimeoutMs();
+  const streamTimeoutMs = cmdMs > 0 ? cmdMs + 60000 : 0;
   if (streamId) {
     try {
       const streamed = await callDaemonStream('/assistant/query-stream', cleanParams, (evt) => {
         try { event.sender.send('assistant-stream-event', { streamId, ...evt }); } catch (_) {}
-      }, 120000);
+      }, streamTimeoutMs);
       if (streamed && typeof streamed === 'object' && ('success' in streamed)) {
         return streamed;
       }
     } catch (_) {}
   }
-  return await callDaemonOrCli('/assistant/query', 'query', cleanParams, 120000);
+  return await callDaemonOrCli('/assistant/query', 'query', cleanParams, streamTimeoutMs);
 });
 
 ipcMain.handle('resolve-assistant-approval', async (event, params) => {
   const { streamId, ...cleanParams } = params || {};
+  const cmdMs = resolveConfiguredCommandTimeoutMs();
+  const streamTimeoutMs = cmdMs > 0 ? cmdMs + 60000 : 0;
   if (streamId) {
     try {
       const streamed = await callDaemonStream('/assistant/approval/resolve-stream', cleanParams, (evt) => {
         try { event.sender.send('assistant-stream-event', { streamId, ...evt }); } catch (_) {}
-      }, 120000);
+      }, streamTimeoutMs);
       if (streamed && typeof streamed === 'object' && ('success' in streamed)) {
         return streamed;
       }
     } catch (_) {}
   }
-  return await callDaemonOrCli('/assistant/approval/resolve', 'approval-resolve', cleanParams, 120000);
+  return await callDaemonOrCli('/assistant/approval/resolve', 'approval-resolve', cleanParams, streamTimeoutMs);
 });
 
 ipcMain.handle('get-assistant-conversations', async (event, params) => {
@@ -3121,8 +3140,9 @@ ipcMain.handle('execute-system-command', async (event, payload) => {
   if (!cleanCmd) {
     return { success: false, stdout: '', stderr: 'Empty command', exit_code: 1, duration: '0.00', command: '', shell: shellType };
   }
+  const execTimeoutMs = resolveConfiguredCommandTimeoutMs();
   try {
-    const daemonRes = await callDaemonControl('/assistant/exec', { command: cleanCmd, shell: shellType }, 35000);
+    const daemonRes = await callDaemonControl('/assistant/exec', { command: cleanCmd, shell: shellType }, execTimeoutMs > 0 ? execTimeoutMs + 5000 : 0);
     if (daemonRes && typeof daemonRes === 'object' && ('success' in daemonRes)) {
       return daemonRes;
     }
@@ -3157,7 +3177,9 @@ ipcMain.handle('execute-system-command', async (event, payload) => {
       bin = getPythonExecutable(true);
       args = ['-c', cleanCmd];
     }
-    execFile(bin, args, { windowsHide: true, timeout: 30000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+    const execOpts = { windowsHide: true, maxBuffer: 15 * 1024 * 1024 };
+    if (execTimeoutMs > 0) execOpts.timeout = execTimeoutMs;
+    execFile(bin, args, execOpts, (error, stdout, stderr) => {
       const dur = ((Date.now() - start) / 1000).toFixed(2);
       resolve({
         success: !error,

@@ -2380,14 +2380,16 @@
                   <span>Command Timeout Limit</span>
                 </div>
                 <p class="text-[11px] text-slate-400 mt-0.5">
-                  Maximum wait before terminating long background commands.
+                  Optional cutoff for long background commands (default: Unlimited so 20+ minute tasks complete uninterrupted).
                 </p>
               </div>
               <select id="cfg-command-timeout" class="bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-xs focus:outline-none focus:border-cyan-500 cursor-pointer shrink-0">
-                <option value="15">15s</option>
-                <option value="30">30s</option>
-                <option value="60">60s</option>
-                <option value="120">120s</option>
+                <option value="0">Unlimited (No Limit)</option>
+                <option value="60">1 min</option>
+                <option value="300">5 min</option>
+                <option value="900">15 min</option>
+                <option value="1800">30 min</option>
+                <option value="3600">1 hour</option>
               </select>
             </div>
           </div>
@@ -4272,7 +4274,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const cmdsEnabled = cfg.enable_system_commands !== false;
       setCheck('ai-mirror-system-commands', cmdsEnabled);
       setVal('ai-mirror-exec-mode', execModeVal);
-      setVal('cfg-command-timeout', String(cfg.command_timeout_seconds || 30));
+      const rawTimeoutCfg = cfg.command_timeout_seconds !== undefined && cfg.command_timeout_seconds !== null ? Number(cfg.command_timeout_seconds) : 0;
+      const mappedTimeout = (Number.isFinite(rawTimeoutCfg) && [0, 60, 300, 900, 1800, 3600].includes(rawTimeoutCfg)) ? rawTimeoutCfg : 0;
+      setVal('cfg-command-timeout', String(mappedTimeout));
       applyExecutionModeUI(execModeVal, cmdsEnabled);
       setCheck('ai-mirror-screen-vision', cfg.enable_screen_vision !== false);
       const screenCaptureRes = String(cfg.screen_capture_resolution || '720p').trim().toLowerCase() || '720p';
@@ -4639,7 +4643,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const execMode = currentConfig.ai_execution_mode || (mirrorExecEl ? mirrorExecEl.value : 'review_dangerous') || 'review_dangerous';
 
       const cmdTimeoutEl = document.getElementById('cfg-command-timeout');
-      const cmdTimeout = cmdTimeoutEl ? (parseInt(cmdTimeoutEl.value, 10) || 30) : (currentConfig.command_timeout_seconds || 30);
+      const parsedCmdTimeout = cmdTimeoutEl ? parseInt(cmdTimeoutEl.value, 10) : (currentConfig.command_timeout_seconds !== undefined ? Number(currentConfig.command_timeout_seconds) : 0);
+      const cmdTimeout = (Number.isFinite(parsedCmdTimeout) && parsedCmdTimeout >= 0) ? parsedCmdTimeout : 0;
 
       const screenVisionEl = document.getElementById('cfg-enable-screen-vision');
       const screenVision = screenVisionEl ? screenVisionEl.checked : (currentConfig.enable_screen_vision !== false);

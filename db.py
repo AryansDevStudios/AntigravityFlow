@@ -105,7 +105,7 @@ DEFAULT_CONFIG = {
     "ai_hotkey_mode": "both",
     "enable_system_commands": True,
     "ai_execution_mode": "review_dangerous",
-    "command_timeout_seconds": 30,
+    "command_timeout_seconds": 0,
     "enable_screen_vision": True,
     "ai_assistant_model": "MODEL_PLACEHOLDER_M198",
     "ai_assistant_thinking_level": "high",
@@ -493,6 +493,29 @@ def init_db(force: bool = False):
                         )
                 except Exception:
                     pass
+
+            # One-time migration: replace legacy short 15s/30s/60s/120s default command cap with 0 (Unlimited)
+            try:
+                cursor.execute("SELECT value FROM app_meta WHERE key = 'cmd_timeout_unlimited_migrated'")
+                if cursor.fetchone() is None:
+                    if os.path.exists(CONFIG_PATH):
+                        try:
+                            with open(CONFIG_PATH, "r", encoding="utf-8") as cf:
+                                cur_cfg = json.load(cf)
+                            if isinstance(cur_cfg, dict) and cur_cfg.get("command_timeout_seconds") in (15, 30, 60, 120):
+                                cur_cfg["command_timeout_seconds"] = 0
+                                tmp_c = f"{CONFIG_PATH}.{os.getpid()}.tmp"
+                                with open(tmp_c, "w", encoding="utf-8") as wf:
+                                    json.dump(cur_cfg, wf, indent=2)
+                                os.replace(tmp_c, CONFIG_PATH)
+                        except Exception:
+                            pass
+                    with conn:
+                        conn.execute(
+                            "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('cmd_timeout_unlimited_migrated', '1')"
+                        )
+            except Exception:
+                pass
             _DB_INITIALIZED = True
         finally:
             conn.close()
