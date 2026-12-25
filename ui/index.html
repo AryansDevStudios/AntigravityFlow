@@ -1975,13 +1975,29 @@
                   </button>
                 </div>
               </div>
-              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-1.5">
-                <div class="flex items-center justify-between">
-                  <label for="cfg-mic-noise-floor" class="text-slate-300 font-medium">Voice Noise-Gate Threshold (RMS Floor)</label>
-                  <span id="badge-mic-noise-floor" class="font-mono text-emerald-400">0.0065</span>
+              <div class="p-2.5 rounded-lg bg-[#14151b] border border-[#242733] space-y-2.5">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button type="button" data-cfg-noise="0.0040" class="cfg-noise-preset p-2 rounded-xl border border-[#262936] bg-[#181a22] text-left cursor-pointer hover:border-emerald-500/40 transition">
+                    <div class="font-semibold text-white">Quiet Room</div>
+                    <div class="text-[10px] text-slate-400 font-mono">Gate 0.0040</div>
+                  </button>
+                  <button type="button" data-cfg-noise="0.0065" class="cfg-noise-preset p-2 rounded-xl border border-emerald-500/50 bg-emerald-500/10 text-left cursor-pointer transition">
+                    <div class="font-semibold text-emerald-300">Standard (Default)</div>
+                    <div class="text-[10px] text-slate-400 font-mono">Gate 0.0065</div>
+                  </button>
+                  <button type="button" data-cfg-noise="0.0120" class="cfg-noise-preset p-2 rounded-xl border border-[#262936] bg-[#181a22] text-left cursor-pointer hover:border-amber-500/40 transition">
+                    <div class="font-semibold text-white">Noisy / Fan</div>
+                    <div class="text-[10px] text-slate-400 font-mono">Gate 0.0120</div>
+                  </button>
                 </div>
-                <input id="cfg-mic-noise-floor" type="range" min="0.002" max="0.025" step="0.0005" value="0.0065" class="w-full accent-emerald-500 cursor-pointer">
-                <div class="text-[10px] text-slate-500 flex justify-between"><span>0.0020 (Whisper / Quiet Room)</span><span>0.0250 (Fan / Mechanical Keyboard Filter)</span></div>
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between">
+                    <label for="cfg-mic-noise-floor" class="text-slate-300 font-medium">Voice Noise-Gate Threshold (RMS Floor)</label>
+                    <span id="badge-mic-noise-floor" class="font-mono text-emerald-400">0.0065</span>
+                  </div>
+                  <input id="cfg-mic-noise-floor" type="range" min="0.002" max="0.025" step="0.0005" value="0.0065" class="w-full accent-emerald-500 cursor-pointer">
+                  <div class="text-[10px] text-slate-500 flex justify-between"><span>0.0020 (Whisper / Quiet Room)</span><span>0.0250 (Fan / Mechanical Keyboard Filter)</span></div>
+                </div>
               </div>
             </div>
 
@@ -3138,6 +3154,13 @@
                   <div class="text-[10px] text-slate-400">Gate 0.0120</div>
                 </button>
               </div>
+              <div class="p-2.5 rounded-xl bg-[#111218] border border-[#252836] space-y-1">
+                <div class="flex items-center justify-between text-[11px]">
+                  <label for="ob-mic-noise-floor" class="text-slate-300 font-medium">Fine-Tune Threshold Manually (RMS Floor)</label>
+                  <span id="badge-ob-mic-noise-floor" class="font-mono text-emerald-400">0.0065</span>
+                </div>
+                <input id="ob-mic-noise-floor" type="range" min="0.002" max="0.025" step="0.0005" value="0.0065" class="w-full accent-emerald-500 cursor-pointer">
+              </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
@@ -4234,6 +4257,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setVal('cfg-mic-noise-floor', String(micNoiseFloor));
       const badgeMicNoiseFloor = document.getElementById('badge-mic-noise-floor');
       if (badgeMicNoiseFloor) badgeMicNoiseFloor.textContent = micNoiseFloor.toFixed(4);
+      if (typeof syncCfgNoiseSelection === 'function') syncCfgNoiseSelection(micNoiseFloor);
       setCheck('cfg-secret-redaction', cfg.enable_secret_redaction !== false);
       setCheck('ai-mirror-secret-redaction', cfg.enable_secret_redaction !== false);
       setCheck('cfg-encrypt-text-history', cfg.encrypt_text_history !== false);
@@ -5057,6 +5081,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (!el) return;
       el.addEventListener('input', () => {
         if (badge) badge.textContent = fmt(el.value);
+        if (id === 'cfg-mic-noise-floor' && typeof syncCfgNoiseSelection === 'function') {
+          syncCfgNoiseSelection(parseFloat(el.value));
+        }
         if (id === 'cfg-asst-window-opacity' || id === 'cfg-asst-always-on-top' || id === 'cfg-asst-hide-capture') {
           window.api?.setAssistantAppearance?.({ assistant_window_opacity: parseInt(el.value, 10) || 100 });
         }
@@ -7785,14 +7812,43 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     }
 
-    function syncOnboardingNoiseSelection() {
-      document.querySelectorAll('.ob-noise-preset').forEach((btn) => {
-        const val = parseFloat(btn.dataset.obNoise || '0.0065');
-        const active = Math.abs(val - obSelectedNoise) < 0.0012;
+    function syncNoisePresetGroup(selector, dataKey, noiseVal, inactiveBg) {
+      document.querySelectorAll(selector).forEach((btn) => {
+        const val = parseFloat(btn.dataset[dataKey] || '0.0065');
+        const active = Number.isFinite(noiseVal) && Math.abs(val - noiseVal) < 0.0004;
+        const baseCls = selector.replace('.', '');
         btn.className = active
-          ? 'ob-noise-preset p-2 rounded-xl border border-emerald-500/50 bg-emerald-500/10 text-left cursor-pointer'
-          : 'ob-noise-preset p-2 rounded-xl border border-[#262936] bg-[#14151b] text-left cursor-pointer hover:border-slate-500/50';
+          ? `${baseCls} p-2 rounded-xl border border-emerald-500/50 bg-emerald-500/10 text-left cursor-pointer transition`
+          : `${baseCls} p-2 rounded-xl border border-[#262936] ${inactiveBg} text-left cursor-pointer hover:border-slate-500/50 transition`;
+        const titleDiv = btn.firstElementChild;
+        if (titleDiv) {
+          titleDiv.className = active ? 'font-semibold text-emerald-300' : 'font-semibold text-white';
+        }
       });
+    }
+
+    function syncCfgNoiseSelection(noiseVal) {
+      syncNoisePresetGroup('.cfg-noise-preset', 'cfgNoise', noiseVal, 'bg-[#181a22]');
+    }
+
+    document.querySelectorAll('.cfg-noise-preset').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const val = parseFloat(btn.dataset.cfgNoise || '0.0065') || 0.0065;
+        const slider = document.getElementById('cfg-mic-noise-floor');
+        const badge = document.getElementById('badge-mic-noise-floor');
+        if (slider) slider.value = String(val);
+        if (badge) badge.textContent = val.toFixed(4);
+        syncCfgNoiseSelection(val);
+        await saveAllConfig();
+      });
+    });
+
+    function syncOnboardingNoiseSelection() {
+      syncNoisePresetGroup('.ob-noise-preset', 'obNoise', obSelectedNoise, 'bg-[#14151b]');
+      const obSlider = document.getElementById('ob-mic-noise-floor');
+      const obBadge = document.getElementById('badge-ob-mic-noise-floor');
+      if (obSlider) obSlider.value = String(obSelectedNoise);
+      if (obBadge) obBadge.textContent = Number(obSelectedNoise || 0.0065).toFixed(4);
     }
 
     function syncOnboardingExecSelection() {
@@ -7977,6 +8033,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         obSelectedNoise = parseFloat(btn.dataset.obNoise || '0.0065') || 0.0065;
         syncOnboardingNoiseSelection();
       });
+    });
+    document.getElementById('ob-mic-noise-floor')?.addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value || '0.0065');
+      if (Number.isFinite(val)) {
+        obSelectedNoise = val;
+        syncNoisePresetGroup('.ob-noise-preset', 'obNoise', val, 'bg-[#14151b]');
+        const obBadge = document.getElementById('badge-ob-mic-noise-floor');
+        if (obBadge) obBadge.textContent = val.toFixed(4);
+      }
     });
     document.querySelectorAll('.ob-style-card').forEach((btn) => {
       btn.addEventListener('click', () => {
