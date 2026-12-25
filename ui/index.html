@@ -3037,7 +3037,7 @@
     </div>
   </div>
 
-  <!-- First-Launch 6-Step Quick Setup Wizard Modal -->
+  <!-- First-Launch 8-Step Quick Setup Wizard Modal -->
   <div id="onboarding-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
     <div class="w-full max-w-2xl bg-[#13141b] border border-[#282b3a] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
       <div class="px-6 py-4 border-b border-[#1f222d] bg-[#161822] flex items-center justify-between gap-3">
@@ -3048,7 +3048,7 @@
           <div class="min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
               <h2 id="ob-step-title" class="text-sm font-bold text-white tracking-tight">Quick Setup — Welcome to AntigravityFlow</h2>
-              <span id="ob-step-pill" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">STEP 1 OF 6</span>
+              <span id="ob-step-pill" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">STEP 1 OF 8</span>
             </div>
             <p id="ob-step-subtitle" class="text-[11px] text-slate-400 mt-0.5">Configure the essentials in under 5 minutes. Everything else is tuned to smart defaults.</p>
           </div>
@@ -3057,7 +3057,7 @@
       </div>
 
       <div class="h-1 w-full bg-[#191b24]">
-        <div id="ob-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-amber-400 transition-all duration-200" style="width: 16.7%;"></div>
+        <div id="ob-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-amber-400 transition-all duration-200" style="width: 12.5%;"></div>
       </div>
 
       <div class="p-6 overflow-y-auto custom-scroll flex-1 space-y-4 text-xs">
@@ -3194,6 +3194,24 @@
                 <div class="text-slate-200 font-medium">Spoken Directives (<span class="font-mono text-emerald-300">new line</span>, <span class="font-mono text-emerald-300">bullet point</span>, <span class="font-mono text-amber-300">scratch that</span>)</div>
               </div>
             </label>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div class="p-2.5 rounded-xl bg-[#111218] border border-[#252836] space-y-1">
+                <label for="ob-pill-visibility" class="block text-[10px] font-semibold uppercase text-slate-400">Floating Indicator Bar</label>
+                <select id="ob-pill-visibility" class="w-full bg-[#161822] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-white text-xs cursor-pointer">
+                  <option value="active_only">Show While Speaking (Recommended)</option>
+                  <option value="always">Always Visible</option>
+                  <option value="hidden">Hidden (Stealth)</option>
+                </select>
+              </div>
+              <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
+                <input id="ob-pill-show-transcript" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" checked>
+                <div>
+                  <div class="text-slate-200 font-medium">Live Caption Beside Indicator</div>
+                  <div class="text-[10px] text-slate-500">Subtle translucent live words while dictating</div>
+                </div>
+              </label>
+            </div>
           </div>
         </div>
 
@@ -3229,22 +3247,62 @@
           </div>
         </div>
 
-        <!-- Step 5: AI Assistant & Command Safety Policy -->
+        <!-- Step 5: Voice Replies & Character Voice Selection -->
         <div data-ob-step="5" class="ob-pane hidden space-y-4">
           <div class="p-4 rounded-xl bg-[#181a24] border border-[#252836] space-y-3">
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label for="ob-tts-service" class="block text-slate-200 font-semibold mb-1">Which voice speech engine would you like for AI spoken replies?</label>
+              <select id="ob-tts-service" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
+                <option value="edge-tts">Microsoft Edge Neural Voices + Offline Fallback (Natural &amp; Expressive)</option>
+                <option value="windows-native">Windows On-Device SAPI Speech (Instant · 100% Offline)</option>
+              </select>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <label for="ob-tts-voice" class="text-slate-200 font-semibold">Pick a Character Voice <span class="text-[10px] font-normal text-slate-400">(plays preview automatically)</span></label>
+                <button id="btn-ob-tts-preview" type="button" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1">
+                  <span data-icon="volume-2" data-icon-class="w-3 h-3"></span><span>Preview Voice</span>
+                </button>
+              </div>
+              <select id="ob-tts-voice" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
+                <option value="en-IN-NeerjaNeural">Neerja (Indian English — Expressive Female)</option>
+              </select>
+              <div id="ob-tts-demo-status" class="hidden text-[11px] text-rose-400"></div>
+            </div>
+
+            <label class="flex items-center gap-2.5 p-3 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
+              <input id="ob-tts-autospeak" type="checkbox" class="w-4 h-4 accent-amber-500 rounded cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Automatically speak AI answers aloud when using voice prompts</div>
+                <div class="text-[10.5px] text-slate-500">Great for hands-free workflows; you can mute or stop playback anytime.</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Step 6: AI Assistant, Vision & Command Safety Policy -->
+        <div data-ob-step="6" class="ob-pane hidden space-y-4">
+          <div class="p-4 rounded-xl bg-[#181a24] border border-[#252836] space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label class="flex items-center gap-2 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
                 <input id="ob-ai-hotkey-enabled" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer" checked>
                 <span class="text-slate-200 font-medium">Enable AI Hotkey (Win+Ctrl)</span>
               </label>
               <label class="flex items-center gap-2 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
-                <input id="ob-tts-autospeak" type="checkbox" class="w-4 h-4 accent-amber-500 rounded cursor-pointer" checked>
-                <span class="text-slate-200 font-medium">Speak Voice Replies Aloud</span>
-              </label>
-              <label class="flex items-center gap-2 p-2.5 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
                 <input id="ob-screen-vision" type="checkbox" class="w-4 h-4 accent-purple-500 rounded cursor-pointer" checked>
-                <span class="text-slate-200 font-medium">Allow Screen Snapshots</span>
+                <span class="text-slate-200 font-medium">Allow AI Screen Vision Context</span>
               </label>
+            </div>
+
+            <div>
+              <label for="ob-screen-res" class="block text-slate-200 font-semibold mb-1">Screen Capture Clarity (when AI inspects your screen)</label>
+              <select id="ob-screen-res" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
+                <option value="720p">720p Balanced HD — Fastest response time (Recommended)</option>
+                <option value="1080p">1080p Crisp HD — Sharper small code &amp; UI text</option>
+                <option value="1440p">1440p QHD — High-DPI display detail</option>
+                <option value="native">Native Display Resolution — Full 1:1 fidelity</option>
+              </select>
             </div>
 
             <div class="space-y-1.5">
@@ -3267,8 +3325,59 @@
           </div>
         </div>
 
-        <!-- Step 6: Theme, Privacy Vault & Ready to Launch -->
-        <div data-ob-step="6" class="ob-pane hidden space-y-4">
+        <!-- Step 7: History Retention & On-Device Vault Storage Rules -->
+        <div data-ob-step="7" class="ob-pane hidden space-y-4">
+          <div class="p-4 rounded-xl bg-[#181a24] border border-[#252836] space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="ob-dictation-retention" class="block text-slate-200 font-semibold mb-1">Dictation History Auto-Delete</label>
+                <select id="ob-dictation-retention" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
+                  <option value="0">Unlimited — Keep full past year &amp; beyond (Default)</option>
+                  <option value="7">Delete after 1 Week</option>
+                  <option value="30">Delete after 1 Month</option>
+                  <option value="180">Delete after 6 Months</option>
+                  <option value="365">Delete after 1 Year</option>
+                </select>
+              </div>
+              <div>
+                <label for="ob-audio-retention" class="block text-slate-200 font-semibold mb-1">Encrypted Voice Recordings (.enc)</label>
+                <select id="ob-audio-retention" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
+                  <option value="0">Keep Forever (Manual Cleanup)</option>
+                  <option value="7">Auto-delete audio after 7 Days</option>
+                  <option value="30">Auto-delete audio after 30 Days</option>
+                  <option value="90">Auto-delete audio after 90 Days</option>
+                  <option value="180">Auto-delete audio after 6 Months</option>
+                </select>
+              </div>
+              <div>
+                <label for="ob-conv-retention" class="block text-slate-200 font-semibold mb-1">AI Conversation Age Limit</label>
+                <select id="ob-conv-retention" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
+                  <option value="180">Delete after 6 Months (Default)</option>
+                  <option value="1">Delete after 1 Day</option>
+                  <option value="7">Delete after 1 Week</option>
+                  <option value="30">Delete after 1 Month</option>
+                  <option value="365">Delete after 1 Year</option>
+                  <option value="0">Unlimited (Keep Forever)</option>
+                </select>
+              </div>
+              <div>
+                <label for="ob-conv-max" class="block text-slate-200 font-semibold mb-1">Max Saved AI Conversations</label>
+                <select id="ob-conv-max" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
+                  <option value="1000">Keep Last 1,000 Conversations (Default)</option>
+                  <option value="10">Keep Last 10</option>
+                  <option value="20">Keep Last 20</option>
+                  <option value="100">Keep Last 100</option>
+                  <option value="500">Keep Last 500</option>
+                  <option value="0">Unlimited</option>
+                </select>
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-400">Pinned AI conversations are preserved automatically. You can inspect exact disk space usage or delete recordings anytime in <strong>Settings → History &amp; Storage</strong>.</p>
+          </div>
+        </div>
+
+        <!-- Step 8: Theme, Privacy Vault & Updates -->
+        <div data-ob-step="8" class="ob-pane hidden space-y-4">
           <div class="p-4 rounded-xl bg-[#181a24] border border-[#252836] space-y-3">
             <div>
               <label for="ob-theme" class="block text-slate-200 font-semibold mb-1">Appearance Theme</label>
@@ -3294,10 +3403,18 @@
                 <div class="text-[11px] text-slate-500 mt-0.5">Stores transcripts and voice vault files encrypted at rest under your Windows account.</div>
               </div>
             </label>
+
+            <label class="flex items-start gap-2.5 p-3 rounded-xl bg-[#111218] border border-[#252836] cursor-pointer">
+              <input id="ob-auto-check-updates" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Automatic Update Checks</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Checks quietly for new SHA-256 verified AntigravityFlow releases.</div>
+              </div>
+            </label>
           </div>
 
           <div class="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-200 leading-relaxed">
-            All remaining power features — Edge Neural TTS voice, Live Floating Equalizer Pill styling, Deep Context sensors, Speech Macros, and Auto-Updates — are pre-tuned to balanced defaults and ready in <strong>Settings</strong> whenever you want them.
+            You're all set! Power controls like custom retention days, floating panel transparency, Deep Context sensors, and Speech Macros remain customizable anytime in <strong>Settings</strong>.
           </div>
         </div>
       </div>
@@ -3306,6 +3423,8 @@
         <button id="btn-ob-prev" type="button" class="px-4 py-2 rounded-xl bg-[#1c1f2b] hover:bg-[#252938] border border-[#2c3040] text-slate-200 text-xs font-medium cursor-pointer invisible">← Back</button>
         <div class="flex items-center gap-1.5" aria-hidden="true">
           <span class="ob-dot w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span class="ob-dot w-2 h-2 rounded-full bg-slate-600"></span>
+          <span class="ob-dot w-2 h-2 rounded-full bg-slate-600"></span>
           <span class="ob-dot w-2 h-2 rounded-full bg-slate-600"></span>
           <span class="ob-dot w-2 h-2 rounded-full bg-slate-600"></span>
           <span class="ob-dot w-2 h-2 rounded-full bg-slate-600"></span>
@@ -3932,8 +4051,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     let loadedTtsVoices = null;
     let loadedLocalTtsVoices = null;
 
-    async function loadTtsVoicesToUI(selectedVoice, service = null) {
-      const voiceSel = document.getElementById('cfg-tts-voice');
+    async function loadTtsVoicesToUI(selectedVoice, service = null, targetSelectId = 'cfg-tts-voice') {
+      const voiceSel = document.getElementById(targetSelectId);
       if (!voiceSel) return;
       const activeSvc = (service || document.getElementById('cfg-tts-service')?.value || currentConfig?.tts_service || 'edge-tts') === 'windows-native'
         ? 'windows-native'
@@ -4724,13 +4843,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       return cfg;
     }
 
-    // Play Voice Demo / Auto-Preview on Character Change in Settings
+    // Shared Voice Demo Playback (reused in Settings & Onboarding Step 5)
     const btnPlayVoiceDemoSettings = document.getElementById('btn-play-voice-demo-settings');
-    async function playSettingsVoiceDemo() {
-      const s = document.getElementById('cfg-tts-service')?.value || 'edge-tts';
-      const v = document.getElementById('cfg-tts-voice')?.value || '';
-      const r = normalizeTtsRate(document.getElementById('cfg-tts-rate')?.value || '+0%');
-      const statusEl = document.getElementById('tts-demo-status');
+    async function playVoiceDemoSample({ service, voice, rate = '+0%', buttonEl = null, statusEl = null } = {}) {
+      const s = service || 'edge-tts';
+      const v = voice || '';
+      const r = normalizeTtsRate(rate || '+0%');
       if (statusEl) {
         statusEl.textContent = '';
         statusEl.classList.add('hidden');
@@ -4739,11 +4857,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         audioPlayer.pause();
         audioPlayer.removeAttribute('src');
       } catch (_) {}
-      const origText = btnPlayVoiceDemoSettings ? btnPlayVoiceDemoSettings.innerHTML : '';
-      if (btnPlayVoiceDemoSettings) {
-        btnPlayVoiceDemoSettings.disabled = true;
+      const origText = buttonEl ? buttonEl.innerHTML : '';
+      if (buttonEl) {
+        buttonEl.disabled = true;
         const _icon = (name, cls) => (typeof uiIcon === 'function' ? uiIcon(name, cls) : '');
-        btnPlayVoiceDemoSettings.innerHTML = `<span class="inline-flex items-center gap-1.5">${_icon('loader', 'w-3.5 h-3.5 animate-spin')}<span>Playing...</span></span>`;
+        buttonEl.innerHTML = `<span class="inline-flex items-center gap-1.5">${_icon('loader', 'w-3.5 h-3.5 animate-spin')}<span>Playing...</span></span>`;
       }
       try {
         if (window.api && window.api.playTtsDemo) {
@@ -4775,11 +4893,29 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           statusEl.classList.remove('hidden');
         }
       } finally {
-        if (btnPlayVoiceDemoSettings) {
-          btnPlayVoiceDemoSettings.disabled = false;
-          btnPlayVoiceDemoSettings.innerHTML = origText;
+        if (buttonEl) {
+          buttonEl.disabled = false;
+          buttonEl.innerHTML = origText;
         }
       }
+    }
+    function playSettingsVoiceDemo() {
+      return playVoiceDemoSample({
+        service: document.getElementById('cfg-tts-service')?.value || 'edge-tts',
+        voice: document.getElementById('cfg-tts-voice')?.value || '',
+        rate: document.getElementById('cfg-tts-rate')?.value || '+0%',
+        buttonEl: btnPlayVoiceDemoSettings,
+        statusEl: document.getElementById('tts-demo-status'),
+      });
+    }
+    function playOnboardingVoiceDemo() {
+      return playVoiceDemoSample({
+        service: document.getElementById('ob-tts-service')?.value || 'edge-tts',
+        voice: document.getElementById('ob-tts-voice')?.value || '',
+        rate: currentConfig?.tts_rate || '+0%',
+        buttonEl: document.getElementById('btn-ob-tts-preview'),
+        statusEl: document.getElementById('ob-tts-demo-status'),
+      });
     }
     if (btnPlayVoiceDemoSettings) {
       btnPlayVoiceDemoSettings.addEventListener('click', playSettingsVoiceDemo);
@@ -7593,16 +7729,19 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     });
 
     // ---------------------------------------------------------------
-    // First-Launch 6-Step Quick Setup Wizard Controller
+    // First-Launch 8-Step Quick Setup Wizard Controller
     // ---------------------------------------------------------------
     const OB_STEPS_META = [
       { title: 'Quick Setup — Welcome & Antigravity', subtitle: 'Personalize startup and confirm Antigravity backend status (~30s).' },
       { title: 'Quick Setup — Microphone & Room Noise', subtitle: 'Pick your microphone, run a quick live test, and tune noise filtering.' },
-      { title: 'Quick Setup — Shortcuts & Safe Pasting', subtitle: 'Choose push-to-talk style, clipboard preservation, and voice cues.' },
+      { title: 'Quick Setup — Shortcuts & Floating Bar', subtitle: 'Choose push-to-talk style, safe pasting, and live captions.' },
       { title: 'Quick Setup — Dictation Refinement Style', subtitle: 'Pick instant local cleanup or AI phrasing polish with offline safety.' },
-      { title: 'Quick Setup — AI Assistant & Command Guard', subtitle: 'Set floating AI voice replies and shell command approval safety.' },
-      { title: 'Quick Setup — Privacy Vault & Theme', subtitle: 'Select your visual theme, DPAPI encryption, and finish in one click.' }
+      { title: 'Quick Setup — Voice Replies & Character', subtitle: 'Select Neural or On-Device speech and audition your assistant voice.' },
+      { title: 'Quick Setup — AI Assistant & Command Guard', subtitle: 'Configure AI screen vision clarity and shell command approval safety.' },
+      { title: 'Quick Setup — History & Vault Retention', subtitle: 'Set unlimited or timed auto-deletion rules for dictations, chats & audio.' },
+      { title: 'Quick Setup — Privacy Vault, Theme & Updates', subtitle: 'Select your visual theme, DPAPI encryption, updates, and launch.' }
     ];
+    const OB_TOTAL_STEPS = OB_STEPS_META.length;
     let onboardingStep = 1;
     let obSelectedNoise = 0.0065;
     let obSelectedStyle = 'raw';
@@ -7666,7 +7805,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     function renderOnboardingStep(stepNum) {
-      onboardingStep = Math.max(1, Math.min(6, stepNum));
+      onboardingStep = Math.max(1, Math.min(OB_TOTAL_STEPS, stepNum));
       const meta = OB_STEPS_META[onboardingStep - 1];
       const titleEl = document.getElementById('ob-step-title');
       const subEl = document.getElementById('ob-step-subtitle');
@@ -7676,8 +7815,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const nextBtn = document.getElementById('btn-ob-next');
       if (titleEl) titleEl.textContent = meta.title;
       if (subEl) subEl.textContent = meta.subtitle;
-      if (pillEl) pillEl.textContent = `STEP ${onboardingStep} OF 6`;
-      if (barEl) barEl.style.width = `${Math.round((onboardingStep / 6) * 100)}%`;
+      if (pillEl) pillEl.textContent = `STEP ${onboardingStep} OF ${OB_TOTAL_STEPS}`;
+      if (barEl) barEl.style.width = `${Math.round((onboardingStep / OB_TOTAL_STEPS) * 100)}%`;
       document.querySelectorAll('.ob-pane').forEach((pane) => {
         pane.classList.toggle('hidden', parseInt(pane.dataset.obStep || '0', 10) !== onboardingStep);
       });
@@ -7689,9 +7828,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           : (isDone ? 'ob-dot w-2 h-2 rounded-full bg-emerald-500/60' : 'ob-dot w-2 h-2 rounded-full bg-slate-600');
       });
       if (prevBtn) prevBtn.classList.toggle('invisible', onboardingStep <= 1);
-      if (nextBtn) nextBtn.textContent = onboardingStep === 6 ? 'Finish & Start Using' : 'Next →';
+      if (nextBtn) nextBtn.textContent = onboardingStep === OB_TOTAL_STEPS ? 'Finish & Start Using' : 'Next →';
       if (onboardingStep === 2) {
         loadAudioDevicesToUI(document.getElementById('ob-mic-device')?.value || currentConfig.mic_device || '');
+      }
+      if (onboardingStep === 5) {
+        const svc = document.getElementById('ob-tts-service')?.value || currentConfig.tts_service || 'edge-tts';
+        const curV = svc === 'windows-native'
+          ? (currentConfig.tts_local_voice || '')
+          : (currentConfig.tts_voice || 'en-IN-NeerjaNeural');
+        loadTtsVoicesToUI(document.getElementById('ob-tts-voice')?.value || curV, svc, 'ob-tts-voice');
       }
       if (isMicTestRunning && onboardingStep !== 2) {
         window.api?.stopMicTest?.().catch(() => {});
@@ -7715,16 +7861,33 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setV('ob-ptt-hotkey', cfg.push_to_talk_hotkey || 'windows+alt');
       setV('ob-paste-mode', cfg.paste_insertion_mode || 'auto');
       setC('ob-voice-commands', cfg.enable_voice_commands !== false);
+      setV('ob-pill-visibility', cfg.pill_visibility || 'active_only');
+      setC('ob-pill-show-transcript', cfg.pill_show_transcript !== false);
       obSelectedStyle = cfg.enable_ai_polish === true ? (cfg.ai_preset_mode === 'generative' ? 'generative' : 'flow') : 'raw';
       setC('ob-app-profiles', cfg.enable_app_profiles !== false);
       setC('ob-offline-fallback', cfg.enable_offline_fallback !== false);
+      const obTtsSvc = cfg.tts_service === 'windows-native' ? 'windows-native' : 'edge-tts';
+      setV('ob-tts-service', obTtsSvc);
+      loadTtsVoicesToUI(obTtsSvc === 'windows-native' ? (cfg.tts_local_voice || '') : (cfg.tts_voice || 'en-IN-NeerjaNeural'), obTtsSvc, 'ob-tts-voice');
       setC('ob-ai-hotkey-enabled', cfg.enable_ai_hotkey !== false);
       setC('ob-tts-autospeak', cfg.tts_auto_speak_voice !== false);
       setC('ob-screen-vision', cfg.enable_screen_vision !== false);
+      setV('ob-screen-res', String(cfg.screen_capture_resolution || '720p').toLowerCase());
       obSelectedExecMode = cfg.ai_execution_mode || 'review_dangerous';
+      const setSelectClosest = (id, numVal, fallback) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const s = String(numVal !== undefined && numVal !== null ? numVal : fallback);
+        el.value = Array.from(el.options).some(o => o.value === s) ? s : String(fallback);
+      };
+      setSelectClosest('ob-dictation-retention', cfg.dictation_retention_days, 0);
+      setSelectClosest('ob-audio-retention', cfg.audio_retention_days, 0);
+      setSelectClosest('ob-conv-retention', cfg.conversation_retention_days, 180);
+      setSelectClosest('ob-conv-max', cfg.conversation_max_count, 1000);
       setV('ob-theme', cfg.theme || 'auto');
       setC('ob-secret-redaction', cfg.enable_secret_redaction !== false);
       setC('ob-encrypt-text', cfg.encrypt_text_history !== false);
+      setC('ob-auto-check-updates', cfg.auto_check_updates !== false);
       syncOnboardingNoiseSelection();
       syncOnboardingStyleSelection();
       syncOnboardingExecSelection();
@@ -7753,19 +7916,39 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         nextCfg.push_to_talk_hotkey = document.getElementById('ob-ptt-hotkey')?.value || currentConfig.push_to_talk_hotkey || 'windows+alt';
         nextCfg.paste_insertion_mode = document.getElementById('ob-paste-mode')?.value || 'auto';
         nextCfg.enable_voice_commands = document.getElementById('ob-voice-commands')?.checked !== false;
+        nextCfg.pill_visibility = document.getElementById('ob-pill-visibility')?.value || 'active_only';
+        nextCfg.pill_show_transcript = document.getElementById('ob-pill-show-transcript')?.checked !== false;
         nextCfg.enable_ai_polish = obSelectedStyle !== 'raw';
         if (obSelectedStyle === 'generative' || obSelectedStyle === 'flow') {
           nextCfg.ai_preset_mode = obSelectedStyle;
         }
         nextCfg.enable_app_profiles = document.getElementById('ob-app-profiles')?.checked !== false;
         nextCfg.enable_offline_fallback = document.getElementById('ob-offline-fallback')?.checked !== false;
+        const obTtsSvc = document.getElementById('ob-tts-service')?.value === 'windows-native' ? 'windows-native' : 'edge-tts';
+        nextCfg.tts_service = obTtsSvc;
+        const obVoice = document.getElementById('ob-tts-voice')?.value || '';
+        if (obTtsSvc === 'windows-native') {
+          nextCfg.tts_local_voice = obVoice;
+        } else if (obVoice) {
+          nextCfg.tts_voice = obVoice;
+        }
         nextCfg.enable_ai_hotkey = document.getElementById('ob-ai-hotkey-enabled')?.checked !== false;
         nextCfg.tts_auto_speak_voice = document.getElementById('ob-tts-autospeak')?.checked !== false;
         nextCfg.enable_screen_vision = document.getElementById('ob-screen-vision')?.checked !== false;
+        nextCfg.screen_capture_resolution = document.getElementById('ob-screen-res')?.value || '720p';
         nextCfg.ai_execution_mode = obSelectedExecMode || 'review_dangerous';
+        const intOr = (id, fb) => {
+          const n = parseInt(document.getElementById(id)?.value || '', 10);
+          return Number.isFinite(n) && n >= 0 ? n : fb;
+        };
+        nextCfg.dictation_retention_days = intOr('ob-dictation-retention', 0);
+        nextCfg.audio_retention_days = intOr('ob-audio-retention', 0);
+        nextCfg.conversation_retention_days = intOr('ob-conv-retention', 180);
+        nextCfg.conversation_max_count = intOr('ob-conv-max', 1000);
         nextCfg.theme = document.getElementById('ob-theme')?.value || 'auto';
         nextCfg.enable_secret_redaction = document.getElementById('ob-secret-redaction')?.checked !== false;
         nextCfg.encrypt_text_history = document.getElementById('ob-encrypt-text')?.checked !== false;
+        nextCfg.auto_check_updates = document.getElementById('ob-auto-check-updates')?.checked !== false;
       }
       currentConfig = nextCfg;
       lastConfigJson = JSON.stringify(nextCfg);
@@ -7812,9 +7995,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     });
     document.getElementById('btn-ob-ag-download')?.addEventListener('click', () => openAntigravityInstallWebsite());
     document.getElementById('btn-ob-ag-recheck')?.addEventListener('click', () => recheckAntigravityInstallation());
+    document.getElementById('btn-ob-tts-preview')?.addEventListener('click', playOnboardingVoiceDemo);
+    document.getElementById('ob-tts-service')?.addEventListener('change', async (e) => {
+      const svc = e.target.value === 'windows-native' ? 'windows-native' : 'edge-tts';
+      const targetV = svc === 'windows-native' ? (currentConfig?.tts_local_voice || '') : (currentConfig?.tts_voice || 'en-IN-NeerjaNeural');
+      await loadTtsVoicesToUI(targetV, svc, 'ob-tts-voice');
+    });
+    document.getElementById('ob-tts-voice')?.addEventListener('change', () => playOnboardingVoiceDemo());
     document.getElementById('btn-ob-prev')?.addEventListener('click', () => renderOnboardingStep(onboardingStep - 1));
     document.getElementById('btn-ob-next')?.addEventListener('click', () => {
-      if (onboardingStep >= 6) {
+      if (onboardingStep >= OB_TOTAL_STEPS) {
         completeOnboardingModal(true);
       } else {
         renderOnboardingStep(onboardingStep + 1);

@@ -34,6 +34,8 @@ for btn_id in [
     "btn-open-onboarding", "btn-open-onboarding-maint", "onboarding-modal",
     "ob-user-name", "ob-mic-device", "btn-ob-refresh-mics", "ob-mic-perm-banner",
     "btn-ob-open-mic-privacy", "ob-btn-test-mic", "ob-ptt-hotkey", "ob-paste-mode",
+    "ob-pill-visibility", "ob-tts-service", "ob-tts-voice", "ob-dictation-retention",
+    "ob-conv-retention", "ob-conv-max", "ob-audio-retention", "ob-auto-check-updates",
     "macros-mirror-voice-commands", "gen-mirror-app-profiles", "ai-mirror-secret-redaction",
     "ai-pinned-prompts-list", "ai-new-pinned-input", "btn-ai-add-pinned", "about-ag-credit",
     "cfg-tts-service", "badge-tts-engine",
