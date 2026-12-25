@@ -1384,7 +1384,14 @@ def parse_grpc_web_stream(stream):
         elif flag == 0x80:
             yield f"TRAILER: {payload.decode('utf-8', errors='replace')}"
 
-from prompts import get_preset_prompt, build_context_envelope, PROMPT_AUTHENTIC_FLOW
+from prompts import (
+    get_preset_prompt,
+    build_context_envelope,
+    PROMPT_AUTHENTIC_FLOW,
+    normalize_hindi_output_mode,
+    get_hindi_mode_instruction,
+    build_hindi_polish_instruction,
+)
 import db
 import formatter
 
@@ -1775,14 +1782,76 @@ def _invoke_get_model_response(port: int, csrf_token: str, full_prompt: str, mod
     return (res.get("response") or "") if res.get("ok") else ""
 
 
-def _fallback_cleanup(clean_input: str, app_name: str = "", window_title: str = "") -> str:
+def _fallback_cleanup(clean_input: str, app_name: str = "", window_title: str = "", hindi_mode: str = "hinglish") -> str:
     """Deterministic cleanup fallback when AI refinement fails or is skipped."""
     try:
+        mode = normalize_hindi_output_mode(hindi_mode)
         category = db.categorize_app(app_name, window_title) if (app_name or window_title) else "Other Tasks"
         cleaned = formatter.cleanup_transcript(clean_input, category=category)
-        return cleaned if (cleaned and cleaned.strip()) else clean_input
+        out = cleaned if (cleaned and cleaned.strip()) else clean_input
+        if mode == "hinglish" and formatter.contains_devanagari(out):
+            out = formatter.transliterate_devanagari_to_hinglish(out)
+        return out
     except Exception:
+        if normalize_hindi_output_mode(hindi_mode) == "hinglish" and formatter.contains_devanagari(clean_input):
+            return formatter.transliterate_devanagari_to_hinglish(clean_input)
         return clean_input
+
+
+def convert_hindi_script(
+    raw_text: str,
+    hindi_mode: str = "hinglish",
+    model: str = PRIMARY_MODEL,
+    app_name: str = "",
+    window_title: str = "",
+    config: dict = None,
+) -> str:
+    """Converts spoken Hindi/Devanagari transcript to Hinglish or English via fast Antigravity model (with offline Hinglish fallback)."""
+    if not raw_text or not raw_text.strip():
+        return raw_text
+
+    mode = normalize_hindi_output_mode(hindi_mode)
+    clean_input = raw_text.strip()
+    if mode == "devanagari":
+        return clean_input
+
+    has_dev = formatter.contains_devanagari(clean_input)
+    should_run = has_dev or (mode == "english" and formatter.looks_like_hinglish(clean_input))
+    if not should_run:
+        return clean_input
+
+    instruction = get_hindi_mode_instruction(mode)
+    try:
+        port, csrf_token = discover_server()
+    except Exception:
+        port, csrf_token = None, None
+
+    if port and csrf_token:
+        target_model = resolve_model_id(model, PRIMARY_MODEL)
+        attempt_models = [target_model] + get_live_fallback_models(exclude=target_model, prefer_fast=True)[:2]
+        user_payload = build_context_envelope(
+            clean_input=clean_input,
+            system_instruction="",
+            app_name=app_name,
+            window_title=window_title,
+            recent_history=[],
+            system_ctx=None,
+            config=config or {},
+        )
+        for candidate_model in attempt_models:
+            resp_text = _invoke_get_model_response(
+                port, csrf_token, user_payload, candidate_model, timeout=7.0, system_prompt=instruction
+            )
+            if resp_text and resp_text.strip():
+                out = resp_text.strip()
+                if mode == "hinglish" and formatter.contains_devanagari(out):
+                    out = formatter.transliterate_devanagari_to_hinglish(out)
+                return out
+
+    # Offline / failure fallback
+    if mode == "hinglish" and has_dev:
+        return formatter.transliterate_devanagari_to_hinglish(clean_input)
+    return clean_input
 
 
 def polish_with_gemini(
@@ -1804,21 +1873,25 @@ def polish_with_gemini(
     if not raw_text or not raw_text.strip():
         return raw_text
 
+    cfg = config or {}
+    hindi_mode = normalize_hindi_output_mode(cfg.get("dictation_hindi_mode", "hinglish"))
     clean_input = raw_text.strip()
-    # Don't waste an LLM call on tiny 1-2 word utterances in regular flow mode — still apply local cleanup!
-    if preset_mode not in ("generative", "custom") and len(clean_input.split()) < 3:
-        return _fallback_cleanup(clean_input, app_name, window_title)
+    has_dev = formatter.contains_devanagari(clean_input)
+    needs_script_conversion = (has_dev and hindi_mode != "devanagari") or (hindi_mode == "english" and formatter.looks_like_hinglish(clean_input))
+
+    # Don't waste an LLM call on tiny 1-2 word utterances in regular flow mode unless Hindi script/translation conversion is needed
+    if preset_mode not in ("generative", "custom") and len(clean_input.split()) < 3 and not needs_script_conversion:
+        return _fallback_cleanup(clean_input, app_name, window_title, hindi_mode=hindi_mode)
 
     try:
         port, csrf_token = discover_server()
     except Exception as e:
         _log(f"[LLM Refiner] Discovery error: {e}; using deterministic cleanup fallback.")
-        return _fallback_cleanup(clean_input, app_name, window_title)
+        return _fallback_cleanup(clean_input, app_name, window_title, hindi_mode=hindi_mode)
 
     target_model = resolve_model_id(model, PRIMARY_MODEL)
 
     # 1. Resolve instruction: explicit system_prompt > mode preset prompt
-    cfg = config or {}
     saved_flow_presets = cfg.get("ai_flow_presets") if isinstance(cfg.get("ai_flow_presets"), dict) else {}
     if system_prompt and system_prompt.strip():
         instruction = system_prompt.strip()
@@ -1827,6 +1900,10 @@ def polish_with_gemini(
     else:
         custom_prompt = cfg.get("ai_custom_prompt", "")
         instruction = get_preset_prompt(preset_mode, custom_prompt)
+
+    attach_hindi_rule = has_dev or hindi_mode in ("hinglish", "english", "devanagari")
+    if attach_hindi_rule and (has_dev or needs_script_conversion or preset_mode == "custom" or hindi_mode == "english"):
+        instruction = build_hindi_polish_instruction(instruction, hindi_mode, force_attach=True)
 
     # 2. Fetch past conversation/dictations context (~1,000 - 2,000 words memory)
     recent_history = []
@@ -1855,7 +1932,76 @@ def polish_with_gemini(
             port, csrf_token, user_payload, candidate_model, timeout=12.0, system_prompt=instruction
         )
         if resp_text:
-            return resp_text
+            out = resp_text.strip()
+            if hindi_mode == "hinglish" and formatter.contains_devanagari(out):
+                out = formatter.transliterate_devanagari_to_hinglish(out)
+            return out
 
     _log("[LLM Refiner] All AI refinement models failed; falling back to deterministic cleanup version.")
-    return _fallback_cleanup(clean_input, app_name, window_title)
+    return _fallback_cleanup(clean_input, app_name, window_title, hindi_mode=hindi_mode)
+
+
+def process_dictation_output(
+    text: str,
+    cfg: dict = None,
+    model: str = PRIMARY_MODEL,
+    preset_mode: str = "flow",
+    system_prompt: str = "",
+    app_name: str = "",
+    window_title: str = "",
+    system_ctx: dict = None,
+    category: str = "Other Tasks",
+    use_polish: bool = False,
+    use_voice_cmds: bool = True,
+) -> str:
+    """Unified dictation post-processor applying AI polish and/or Hinglish/Devanagari/English conversion."""
+    raw = str(text or "").strip()
+    if not raw:
+        return raw
+
+    config = cfg if isinstance(cfg, dict) else {}
+    hindi_mode = normalize_hindi_output_mode(config.get("dictation_hindi_mode", "hinglish"))
+
+    if use_polish:
+        try:
+            polished = polish_with_gemini(
+                raw,
+                model=model,
+                preset_mode=preset_mode,
+                system_prompt=system_prompt,
+                app_name=app_name,
+                window_title=window_title,
+                system_ctx=system_ctx,
+                config=config,
+            )
+            if polished and polished.strip():
+                out = polished.strip()
+            else:
+                out = _fallback_cleanup(raw, app_name, window_title, hindi_mode=hindi_mode)
+        except Exception:
+            out = _fallback_cleanup(raw, app_name, window_title, hindi_mode=hindi_mode)
+        if hindi_mode == "hinglish" and formatter.contains_devanagari(out):
+            out = formatter.transliterate_devanagari_to_hinglish(out)
+        return out
+
+    # Fast mode (AI polish disabled): convert/translate spoken Hindi automatically according to setting
+    has_dev = formatter.contains_devanagari(raw)
+    if hindi_mode == "hinglish" and has_dev:
+        return convert_hindi_script(
+            raw,
+            hindi_mode="hinglish",
+            model=model,
+            app_name=app_name,
+            window_title=window_title,
+            config=config,
+        )
+    if hindi_mode == "english" and (has_dev or formatter.looks_like_hinglish(raw)):
+        return convert_hindi_script(
+            raw,
+            hindi_mode="english",
+            model=model,
+            app_name=app_name,
+            window_title=window_title,
+            config=config,
+        )
+    return raw

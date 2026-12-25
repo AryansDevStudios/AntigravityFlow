@@ -321,6 +321,11 @@ def _import_system_context():
     return system_context
 
 
+def _import_formatter():
+    import formatter
+    return formatter
+
+
 def _import_prompts():
     import prompts
     return prompts
@@ -344,6 +349,7 @@ _LAZY_LOADERS = {
     "llm_refiner": _import_llm,
     "audio_focus": _import_audio_focus,
     "system_context": _import_system_context,
+    "formatter": _import_formatter,
     "prompts": _import_prompts,
 }
 
@@ -3473,6 +3479,10 @@ class DictationDaemon:
                                     elif "transcription" in msg:
                                         self.accumulator.process_message(msg)
                                         live_txt = self.accumulator.get_full_text()
+                                        if self.active_session_type != "ai" and getattr(self, "dictation_hindi_mode", "hinglish") == "hinglish":
+                                            fmt_mod = _ensure_symbol("formatter")
+                                            if fmt_mod.contains_devanagari(live_txt):
+                                                live_txt = fmt_mod.transliterate_devanagari_to_hinglish(live_txt)
                                         now_lt = time.monotonic()
                                         if live_txt != self._last_live_text_sent and (now_lt - self._last_live_text_ts) >= 0.08:
                                             self._last_live_text_sent = live_txt
@@ -3491,6 +3501,10 @@ class DictationDaemon:
                                         # Google Conformer endpointed silence segment; finalize text accumulated so far
                                         self.accumulator.finalize_current()
                                         live_txt = self.accumulator.get_full_text()
+                                        if self.active_session_type != "ai" and getattr(self, "dictation_hindi_mode", "hinglish") == "hinglish":
+                                            fmt_mod = _ensure_symbol("formatter")
+                                            if fmt_mod.contains_devanagari(live_txt):
+                                                live_txt = fmt_mod.transliterate_devanagari_to_hinglish(live_txt)
                                         if live_txt != self._last_live_text_sent:
                                             self._last_live_text_sent = live_txt
                                             if self.pill and self.active_session_type != "ai":
@@ -3781,32 +3795,29 @@ class DictationDaemon:
                         )
                         use_polish = bool(app_profile.get("enable_ai_polish", self.enable_ai_polish))
                         preset = app_profile.get("ai_preset_mode") or getattr(self, "ai_preset_mode", "flow")
+                        saved_flow_presets = self.cfg.get("ai_flow_presets") if isinstance(self.cfg.get("ai_flow_presets"), dict) else {}
+                        prompt = saved_flow_presets.get(preset) or (self.ai_system_prompt if preset == "custom" else "")
 
                         if use_polish:
-                            try:
-                                saved_flow_presets = self.cfg.get("ai_flow_presets") if isinstance(self.cfg.get("ai_flow_presets"), dict) else {}
-                                prompt = saved_flow_presets.get(preset) or (self.ai_system_prompt if preset == "custom" else "")
+                            self.update_tray_tooltip("AntigravityFlow: AI Polishing...")
 
-                                tooltip_text = "AntigravityFlow: AI Polishing..."
-                                self.update_tray_tooltip(tooltip_text)
-
-                                polished = llm_refiner.polish_with_gemini(
-                                    final_text,
-                                    model=self.ai_model,
-                                    preset_mode=preset,
-                                    system_prompt=prompt,
-                                    app_name=self.active_app_at_start,
-                                    window_title=getattr(self, "active_window_title", ""),
-                                    system_ctx=getattr(self, "active_system_ctx", None),
-                                    config=self.cfg
-                                )
-                                if polished and polished.strip():
-                                    final_text = polished.strip()
-                                else:
-                                    final_text = cleanup_transcript(final_text, category, voice_commands=use_voice_cmds)
-                            except Exception as err:
-                                print(f"[Daemon] AI Polish/Execution fallback to cleanup version: {err}")
-                                final_text = cleanup_transcript(final_text, category, voice_commands=use_voice_cmds)
+                        try:
+                            final_text = llm_refiner.process_dictation_output(
+                                final_text,
+                                cfg=self.cfg,
+                                model=self.ai_model,
+                                preset_mode=preset,
+                                system_prompt=prompt,
+                                app_name=self.active_app_at_start,
+                                window_title=getattr(self, "active_window_title", ""),
+                                system_ctx=getattr(self, "active_system_ctx", None),
+                                category=category,
+                                use_polish=use_polish,
+                                use_voice_cmds=use_voice_cmds,
+                            )
+                        except Exception as err:
+                            print(f"[Daemon] AI Polish/Execution fallback to cleanup version: {err}")
+                            final_text = cleanup_transcript(final_text, category, voice_commands=use_voice_cmds)
 
                         if self.cfg.get("smart_cursor_formatting", True):
                             final_text = system_context.adjust_text_for_cursor_context(
@@ -4063,6 +4074,7 @@ class DictationDaemon:
                 self.mic_noise_floor = 0.0065
             self.stop_trailing_ms = max(100, min(1000, int(self.cfg.get("stop_trailing_ms") or 250)))
             self.enable_ai_polish = self.cfg.get("enable_ai_polish", False)
+            self.dictation_hindi_mode = _ensure_symbol("prompts").normalize_hindi_output_mode(self.cfg.get("dictation_hindi_mode", "hinglish"))
             self.ai_model = self.cfg.get("ai_model", "MODEL_PLACEHOLDER_M198")
             self.ai_assistant_model = self.cfg.get("ai_assistant_model", "MODEL_PLACEHOLDER_M198")
             self.ai_preset_mode = self.cfg.get("ai_preset_mode", "flow")

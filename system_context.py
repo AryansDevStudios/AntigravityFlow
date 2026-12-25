@@ -633,7 +633,7 @@ def adjust_text_for_cursor_context(text: str, system_ctx: dict = None, enabled: 
     trimmed_end = pre.rstrip(" \t")
     has_trailing_space = len(pre) > len(trimmed_end)
 
-    if trimmed_end and trimmed_end[-1] not in ".!?\n\r:":
+    if trimmed_end and trimmed_end[-1] not in ".!?\n\r:\u0964":
         m = re.match(r"^([A-Z][a-z]{1,})\b", out)
         if m:
             first_word = m.group(1)

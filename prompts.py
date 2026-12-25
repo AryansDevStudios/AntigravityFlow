@@ -99,6 +99,63 @@ PRESET_PROMPTS = {
     "custom": PROMPT_DEFAULT_CUSTOM
 }
 
+HINDI_OUTPUT_MODES = ("hinglish", "devanagari", "english")
+
+
+def normalize_hindi_output_mode(mode: str) -> str:
+    """Normalizes the Hindi dictation output preference ('hinglish', 'devanagari', or 'english')."""
+    raw = str(mode or "").strip().lower()
+    if raw in ("devanagari", "devnagari", "devnagri", "hindi", "native"):
+        return "devanagari"
+    if raw in ("english", "en", "translate", "translate_english", "english_translation"):
+        return "english"
+    return "hinglish"
+
+
+def get_hindi_mode_instruction(hindi_mode: str) -> str:
+    """Returns script/language output rules for spoken Hindi / code-switched Hindi speech."""
+    mode = normalize_hindi_output_mode(hindi_mode)
+    if mode == "devanagari":
+        return (
+            "ACTIVE LANGUAGE & SCRIPT MODE — NATIVE DEVANAGARI (देवनागरी):\n"
+            "- Keep and write Hindi words strictly in native Devanagari script (e.g., 'मैं आज थोड़ा लेट आऊंगा').\n"
+            "- Do NOT romanize Hindi words into Hinglish/Latin letters.\n"
+            "- Keep English technical terms, code identifiers, and English sentences as spoken with clean punctuation.\n"
+            "- Return ONLY the final text with no commentary or quotes."
+        )
+    if mode == "english":
+        return (
+            "ACTIVE LANGUAGE & SCRIPT MODE — TRANSLATE HINDI TO ENGLISH:\n"
+            "- If the spoken input contains Hindi (Devanagari or Hinglish/Roman Hindi) or code-switched Hindi-English, "
+            "translate it cleanly into natural, fluent, idiomatic English while preserving the speaker's intent, tone, names, numbers, and technical terms.\n"
+            "- If the input is already purely English, clean and polish it normally in English.\n"
+            "- NEVER output Devanagari characters in the result. Return ONLY the final English text."
+        )
+    return (
+        "ACTIVE LANGUAGE & SCRIPT MODE — HINGLISH (ROMAN HINDI DEFAULT):\n"
+        "- Whenever the speaker uses Hindi or mixes Hindi with English (often heard in Devanagari script by ASR), "
+        "write all Hindi words naturally in casual conversational Hinglish using the English/Latin alphabet "
+        "(e.g., 'मैं आज थोड़ा लेट आऊंगा' -> 'Main aaj thoda late aaunga', 'अभी मीटिंग चल रही है' -> 'Abhi meeting chal rahi hai').\n"
+        "- STRICT RULE: NEVER output any Devanagari script characters (अ-ह, ा-ौ) in the final text.\n"
+        "- Keep genuine English loanwords and technical terms (office, meeting, phone, app, code) in standard English spelling, "
+        "and keep spoken Hindi words in natural everyday Hinglish without translating Hindi sentences into pure English.\n"
+        "- Return ONLY the final Hinglish text with no quotes or explanations."
+    )
+
+
+def build_hindi_polish_instruction(base_instruction: str, hindi_mode: str, force_attach: bool = True) -> str:
+    """Appends high-priority Hindi/script output directive to a dictation system instruction."""
+    base = (base_instruction or "").strip()
+    mode = normalize_hindi_output_mode(hindi_mode)
+    if not force_attach:
+        return base
+    rule = get_hindi_mode_instruction(mode)
+    override_hdr = (
+        "\n\n[LANGUAGE & SCRIPT OUTPUT SETTING — OVERRIDES ANY CONFLICTING SCRIPT DEFAULT ABOVE]\n"
+        + rule
+    )
+    return f"{base}{override_hdr}".strip() if base else rule
+
 # ==============================================================================
 # AI Desktop Assistant System Prompts & Presets
 # ==============================================================================

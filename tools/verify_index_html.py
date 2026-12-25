@@ -39,6 +39,7 @@ for btn_id in [
     "macros-mirror-voice-commands", "gen-mirror-app-profiles", "ai-mirror-secret-redaction",
     "ai-pinned-prompts-list", "ai-new-pinned-input", "btn-ai-add-pinned", "about-ag-credit",
     "cfg-tts-service", "badge-tts-engine", "cfg-dashboard-scale",
+    "cfg-dictation-hindi-mode", "ai-mirror-hindi-mode", "ob-dictation-hindi-mode",
     "af-toast-container", "af-confirm-modal", "af-sr-live", "btn-dash-scroll-latest",
     "btn-stab-history", "card-history-storage",
     "cfg-dictation-retention-days", "cfg-dictation-max-count",
@@ -63,7 +64,7 @@ for asst_id in [
     "btn-voice-finish", "btn-voice-cancel", "btn-prompt-mic", "btn-asst-scroll-latest",
     "ptab-btn-dictation", "ptab-dictation", "policy-tts-voice",
     "policy-secret-redaction", "policy-screen-res",
-    "policy-tts-service", "asst-powered-ag"
+    "policy-tts-service", "policy-dictation-hindi-mode", "asst-powered-ag"
 ]:
     assert f'id="{asst_id}"' in asst_html, f"Missing assistant element #{asst_id}"
 assert 'http-equiv="Content-Security-Policy"' in asst_html, "Missing Content-Security-Policy meta tag in assistant.html"

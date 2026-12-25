@@ -67,28 +67,22 @@ def retranscribe(item_id: int):
     final_text = formatter.format_transcript(final_text.strip(), category)
     final_text = db.expand_macro_text(final_text)
 
-    # AI Polish pass if enabled
-    if cfg.get("enable_ai_polish", False):
-        try:
-            preset_mode = cfg.get("ai_preset_mode", "flow")
-            saved_flow_presets = cfg.get("ai_flow_presets") if isinstance(cfg.get("ai_flow_presets"), dict) else {}
-            sys_prompt = saved_flow_presets.get(preset_mode) or cfg.get("ai_system_prompt", "")
-            polished = llm_refiner.polish_with_gemini(
-                final_text,
-                model=cfg.get("ai_model", "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE"),
-                preset_mode=preset_mode,
-                system_prompt=sys_prompt,
-                app_name=app_name,
-                window_title=window_title,
-                config=cfg
-            )
-            if polished and polished.strip():
-                final_text = polished.strip()
-            else:
-                final_text = formatter.cleanup_transcript(final_text, category)
-        except Exception as err:
-            print(f"[Retranscribe] AI Polish fallback to cleanup version: {err}")
-            final_text = formatter.cleanup_transcript(final_text, category)
+    # AI Polish + Hindi/Hinglish/English mode conversion
+    preset_mode = cfg.get("ai_preset_mode", "flow")
+    saved_flow_presets = cfg.get("ai_flow_presets") if isinstance(cfg.get("ai_flow_presets"), dict) else {}
+    sys_prompt = saved_flow_presets.get(preset_mode) or cfg.get("ai_system_prompt", "")
+    final_text = llm_refiner.process_dictation_output(
+        final_text,
+        cfg=cfg,
+        model=cfg.get("ai_model", "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE"),
+        preset_mode=preset_mode,
+        system_prompt=sys_prompt,
+        app_name=app_name,
+        window_title=window_title,
+        category=category,
+        use_polish=bool(cfg.get("enable_ai_polish", False)),
+        use_voice_cmds=bool(cfg.get("enable_voice_commands", True)),
+    )
 
     # Update database and return full updated row
     updated = db.update_dictation_text(item_id, final_text)

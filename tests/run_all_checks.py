@@ -1136,6 +1136,102 @@ def test_unlimited_history_and_retention():
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def test_hindi_script_modes_and_hinglish_default():
+    """Verify Hinglish default, Devanagari/English settings parity, transliteration fallback, and routing."""
+    import db
+    import prompts
+    import formatter
+    import llm_refiner
+
+    assert db.DEFAULT_CONFIG.get("dictation_hindi_mode") == "hinglish", (
+        f"Expected default dictation_hindi_mode='hinglish', got {db.DEFAULT_CONFIG.get('dictation_hindi_mode')!r}"
+    )
+    with open(os.path.join(ROOT_DIR, "ui", "main.js"), "r", encoding="utf-8") as f:
+        main_js = f.read()
+    assert "dictation_hindi_mode: 'hinglish'" in main_js, "Missing dictation_hindi_mode default in ui/main.js"
+
+    assert prompts.normalize_hindi_output_mode("") == "hinglish"
+    assert prompts.normalize_hindi_output_mode("Devnagri") == "devanagari"
+    assert prompts.normalize_hindi_output_mode("english") == "english"
+    assert "HINGLISH" in prompts.get_hindi_mode_instruction("hinglish")
+    assert "DEVANAGARI" in prompts.get_hindi_mode_instruction("devanagari")
+    assert "ENGLISH" in prompts.get_hindi_mode_instruction("english")
+
+    sample_hi = "मैं आज ऑफिस में coding कर रहा हूँ।"
+    assert formatter.contains_devanagari(sample_hi) is True
+    assert formatter.contains_devanagari("Pure English sentence.") is False
+
+    hinglish_fb = formatter.transliterate_devanagari_to_hinglish(sample_hi)
+    assert not formatter.contains_devanagari(hinglish_fb), f"Fallback leaked Devanagari: {hinglish_fb!r}"
+    assert "office" in hinglish_fb.lower() and "coding" in hinglish_fb.lower(), f"Expected preserved words: {hinglish_fb!r}"
+    assert formatter.transliterate_devanagari_to_hinglish("Keep English exact.") == "Keep English exact."
+
+    orig_discover = llm_refiner.discover_server
+    orig_invoke = llm_refiner._invoke_get_model_response
+    try:
+        calls = []
+
+        def fake_discover():
+            return 59999, "tok"
+
+        def fake_invoke(_port, _tok, _payload, _model, timeout=7.0, system_prompt=""):
+            calls.append(system_prompt)
+            if "TRANSLATE HINDI TO ENGLISH" in system_prompt:
+                return "I am coding at the office today."
+            return "Main aaj office mein coding kar raha hoon."
+
+        llm_refiner.discover_server = fake_discover
+        llm_refiner._invoke_get_model_response = fake_invoke
+
+        # 1. Hinglish default converts Devanagari even when enable_ai_polish is False
+        out_hi = llm_refiner.process_dictation_output(
+            sample_hi,
+            cfg={"dictation_hindi_mode": "hinglish"},
+            use_polish=False,
+        )
+        assert out_hi == "Main aaj office mein coding kar raha hoon.", f"Unexpected Hinglish output: {out_hi!r}"
+        assert len(calls) == 1
+
+        # 2. Pure English skips LLM calls completely when enable_ai_polish is False
+        calls.clear()
+        out_en_raw = llm_refiner.process_dictation_output(
+            "Check the pull request diff.",
+            cfg={"dictation_hindi_mode": "hinglish"},
+            use_polish=False,
+        )
+        assert out_en_raw == "Check the pull request diff." and len(calls) == 0
+
+        # 3. Devanagari mode keeps native Devanagari intact when enable_ai_polish is False
+        out_dev = llm_refiner.process_dictation_output(
+            sample_hi,
+            cfg={"dictation_hindi_mode": "devanagari"},
+            use_polish=False,
+        )
+        assert out_dev == sample_hi and len(calls) == 0
+
+        # 4. English translation mode translates Hindi/Devanagari cleanly
+        out_en = llm_refiner.process_dictation_output(
+            sample_hi,
+            cfg={"dictation_hindi_mode": "english"},
+            use_polish=False,
+        )
+        assert out_en == "I am coding at the office today." and len(calls) == 1
+
+        # 5. Offline failure in Hinglish mode falls back without leaving Devanagari
+        llm_refiner.discover_server = lambda: (_ for _ in ()).throw(RuntimeError("offline"))
+        out_off = llm_refiner.process_dictation_output(
+            sample_hi,
+            cfg={"dictation_hindi_mode": "hinglish"},
+            use_polish=False,
+        )
+        assert not formatter.contains_devanagari(out_off) and "coding" in out_off.lower()
+    finally:
+        llm_refiner.discover_server = orig_discover
+        llm_refiner._invoke_get_model_response = orig_invoke
+
+    print("[PASS] Hindi Output Modes (Hinglish Default / Devanagari / English Translation + Offline Fallback)")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -1151,6 +1247,7 @@ def main():
     test_screen_capture_resolution_presets()
     test_instant_rendering_and_hybrid_tts()
     test_unlimited_history_and_retention()
+    test_hindi_script_modes_and_hinglish_default()
     print("\nAll automated security & architecture checks PASSED!")
 
 

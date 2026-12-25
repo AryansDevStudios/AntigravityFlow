@@ -333,3 +333,246 @@ def cleanup_transcript(raw_text: str, category: str = "Other Tasks", voice_comma
 
     return text
 
+
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_DEVANAGARI_TOKEN_RE = re.compile(r"[\u0900-\u097F]+")
+_HINGLISH_MARKERS = {
+    "nahi", "nahin", "haan", "hanji", "kya", "kaise", "kaisa", "kaisi",
+    "kyon", "kyunki", "hoon", "hain", "mujhe", "tumhe", "tumhein", "humein",
+    "aapko", "aapka", "mera", "meri", "mere", "tumhara", "bhai", "yaar",
+    "abhi", "theek", "thik", "achha", "accha", "acha", "bahut", "bohot",
+    "lekin", "matlab", "karna", "karo", "raha", "rahi", "rahe", "kahan",
+    "yahan", "wahan", "aaj", "kal", "kal", "bhi", "woh", "yeh", "samajh",
+}
+
+_DEV_INDEP_VOWELS = {
+    "\u0904": "a", "\u0905": "a", "\u0906": "aa", "\u0907": "i", "\u0908": "ee",
+    "\u0909": "u", "\u090A": "oo", "\u090B": "ri", "\u090C": "lri", "\u090D": "ae",
+    "\u090E": "e", "\u090F": "e", "\u0910": "ai", "\u0911": "o", "\u0912": "o",
+    "\u0913": "o", "\u0914": "au", "\u0972": "ae",
+}
+
+_DEV_CONSONANTS = {
+    "\u0915": "k", "\u0916": "kh", "\u0917": "g", "\u0918": "gh", "\u0919": "ng",
+    "\u091A": "ch", "\u091B": "chh", "\u091C": "j", "\u091D": "jh", "\u091E": "n",
+    "\u091F": "t", "\u0920": "th", "\u0921": "d", "\u0922": "dh", "\u0923": "n",
+    "\u0924": "t", "\u0925": "th", "\u0926": "d", "\u0927": "dh", "\u0928": "n",
+    "\u0929": "n", "\u092A": "p", "\u092B": "ph", "\u092C": "b", "\u092D": "bh",
+    "\u092E": "m", "\u092F": "y", "\u0930": "r", "\u0931": "r", "\u0932": "l",
+    "\u0933": "l", "\u0934": "l", "\u0935": "v", "\u0936": "sh", "\u0937": "sh",
+    "\u0938": "s", "\u0939": "h",
+    "\u0958": "q", "\u0959": "kh", "\u095A": "gh", "\u095B": "z",
+    "\u095C": "d", "\u095D": "dh", "\u095E": "f", "\u095F": "y",
+}
+
+_DEV_NUKTA_BASE = {
+    "\u0915": "q", "\u0916": "kh", "\u0917": "gh", "\u091C": "z",
+    "\u0921": "d", "\u0922": "dh", "\u092B": "f", "\u092F": "y",
+}
+
+_DEV_MATRAS = {
+    "\u093E": "a", "\u093F": "i", "\u0940": "i", "\u0941": "u", "\u0942": "oo",
+    "\u0943": "ri", "\u0944": "ri", "\u0945": "e", "\u0946": "e", "\u0947": "e",
+    "\u0948": "ai", "\u0949": "o", "\u094A": "o", "\u094B": "o", "\u094C": "au",
+    "\u093A": "o", "\u093B": "oo", "\u094E": "e", "\u094F": "au",
+}
+
+_DEV_LABIALS = {"\u092A", "\u092B", "\u092C", "\u092D", "\u092E", "\u095E"}
+
+_DEV_COMMON_WORDS = {
+    "मैं": "main", "हूँ": "hoon", "हूं": "hoon", "है": "hai", "हैं": "hain", "हो": "ho",
+    "था": "tha", "थी": "thi", "थे": "the", "नहीं": "nahi", "नही": "nahi",
+    "हाँ": "haan", "हां": "haan", "जी": "ji", "क्यों": "kyon", "क्योंकि": "kyunki",
+    "क्या": "kya", "कैसे": "kaise", "कैसा": "kaisa", "कैसी": "kaisi",
+    "कहाँ": "kahan", "कहां": "kahan", "यहाँ": "yahan", "यहां": "yahan",
+    "वहाँ": "wahan", "वहां": "wahan", "जब": "jab", "तब": "tab", "अब": "ab", "अभी": "abhi",
+    "आज": "aaj", "कल": "kal", "परसों": "parson", "बहुत": "bahut", "थोड़ा": "thoda", "थोड़ी": "thodi",
+    "अच्छा": "achha", "अच्छी": "achhi", "अच्छे": "achhe", "ठीक": "theek",
+    "भाई": "bhai", "यार": "yaar", "दोस्त": "dost", "सर": "sir",
+    "मेरा": "mera", "मेरी": "meri", "मेरे": "mere", "तुम": "tum", "तुम्हारा": "tumhara",
+    "तुम्हारी": "tumhari", "आप": "aap", "आपका": "aapka", "आपकी": "aapki", "आपके": "aapke",
+    "हम": "hum", "हमारा": "hamara", "हमारी": "hamari", "हमारे": "hamare",
+    "मुझे": "mujhe", "तुम्हें": "tumhein", "हमें": "humein", "आपको": "aapko",
+    "उनका": "unka", "उनकी": "unki", "उसका": "uska", "उसकी": "uski",
+    "इसका": "iska", "इसकी": "iski", "यह": "yeh", "ये": "ye", "वह": "woh", "वो": "wo",
+    "लेकिन": "lekin", "मगर": "magar", "और": "aur", "या": "ya", "पर": "par",
+    "में": "mein", "से": "se", "को": "ko", "का": "ka", "की": "ki", "के": "ke",
+    "ने": "ne", "भी": "bhi", "ही": "hi", "तो": "toh", "तक": "tak", "लिए": "liye",
+    "साथ": "saath", "बाद": "baad", "पहले": "pehle", "पास": "paas",
+    "कर": "kar", "करना": "karna", "करने": "karne", "करो": "karo", "करें": "karein",
+    "रहा": "raha", "रही": "rahi", "रहे": "rahe", "गया": "gaya", "गई": "gayi", "गए": "gaye",
+    "आ": "aa", "जा": "ja", "आना": "aana", "जाना": "jaana", "जाऊंगा": "jaaunga",
+    "आऊंगा": "aaunga", "देख": "dekh", "देखो": "dekho", "सुन": "sun", "सुनो": "suno",
+    "बोल": "bol", "बोलो": "bolo", "बताओ": "batao", "समझ": "samajh", "चलो": "chalo",
+    "बात": "baat", "काम": "kaam", "नाम": "naam", "समय": "samay", "वक्त": "waqt",
+    "ऑफिस": "office", "मीटिंग": "meeting", "प्रोजेक्ट": "project", "कोड": "code",
+    "मैसेज": "message", "फोन": "phone", "कॉल": "call", "वीडियो": "video",
+    "ऑडियो": "audio", "फाइल": "file", "फोल्डर": "folder", "ऐप": "app",
+    "सिस्टम": "system", "टाइम": "time", "नंबर": "number", "स्कूल": "school",
+    "कंप्यूटर": "computer", "लैपटॉप": "laptop", "इंटरनेट": "internet", "कोई": "koi", "कुछ": "kuch",
+}
+
+
+def contains_devanagari(text: str) -> bool:
+    """Returns True if text contains any Devanagari Unicode characters."""
+    return bool(text and _DEVANAGARI_RE.search(str(text)))
+
+
+def looks_like_hinglish(text: str) -> bool:
+    """Conservative heuristic returning True when Latin text clearly contains Hinglish."""
+    words = re.findall(r"[a-zA-Z]+", str(text or "").lower())
+    if len(words) < 2:
+        return False
+    hits = {w for w in words if w in _HINGLISH_MARKERS}
+    return len(hits) >= 2 or (len(words) <= 4 and "nahi" in hits)
+
+
+def _transliterate_devanagari_word(word: str) -> str:
+    """Offline fallback Devanagari-to-Hinglish converter with common Hinglish lexicon and schwa deletion."""
+    if not word:
+        return ""
+    if word in _DEV_COMMON_WORDS:
+        return _DEV_COMMON_WORDS[word]
+
+    clusters = []
+    i = 0
+    n = len(word)
+    while i < n:
+        ch = word[i]
+        if ch in _DEV_INDEP_VOWELS:
+            v = _DEV_INDEP_VOWELS[ch]
+            i += 1
+            nasal = False
+            visarga = False
+            while i < n and word[i] in ("\u0901", "\u0902", "\u0903", "\u093C", "\u093D"):
+                if word[i] in ("\u0901", "\u0902"):
+                    nasal = True
+                elif word[i] == "\u0903":
+                    visarga = True
+                i += 1
+            clusters.append({"kind": "vowel", "base": "", "sound": v, "matra": True, "halant": False, "nasal": nasal, "visarga": visarga})
+            continue
+
+        if ch in _DEV_CONSONANTS:
+            base_char = ch
+            c_sound = _DEV_CONSONANTS[ch]
+            i += 1
+            if i < n and word[i] == "\u093C":  # Nukta
+                c_sound = _DEV_NUKTA_BASE.get(base_char, c_sound)
+                i += 1
+            # Check explicit standard conjuncts (क्ष, त्र, ज्ञ, श्र) when followed by halant + target
+            if i + 1 < n and word[i] == "\u094D":
+                pair = base_char + word[i + 1]
+                conj_map = {
+                    "\u0915\u0937": "ksh",
+                    "\u0924\u0930": "tr",
+                    "\u091C\u091E": "gy",
+                    "\u0936\u0930": "shr",
+                }
+                if pair in conj_map:
+                    c_sound = conj_map[pair]
+                    i += 2
+                    if i < n and word[i] == "\u093C":
+                        i += 1
+
+            halant = False
+            matra_sound = ""
+            nasal = False
+            visarga = False
+            if i < n and word[i] == "\u094D":
+                halant = True
+                i += 1
+            elif i < n and word[i] in _DEV_MATRAS:
+                matra_sound = _DEV_MATRAS[word[i]]
+                i += 1
+            while i < n and word[i] in ("\u0901", "\u0902", "\u0903", "\u093C"):
+                if word[i] in ("\u0901", "\u0902"):
+                    nasal = True
+                elif word[i] == "\u0903":
+                    visarga = True
+                i += 1
+
+            clusters.append({
+                "kind": "cons",
+                "base": base_char,
+                "sound": c_sound,
+                "matra": matra_sound,
+                "halant": halant,
+                "nasal": nasal,
+                "visarga": visarga,
+            })
+            continue
+
+        if ch in ("\u0964", "\u0965"):
+            clusters.append({"kind": "raw", "sound": ".", "matra": True, "halant": False, "nasal": False, "visarga": False, "base": ""})
+        elif "\u0966" <= ch <= "\u096F":
+            clusters.append({"kind": "raw", "sound": str(ord(ch) - 0x0966), "matra": True, "halant": False, "nasal": False, "visarga": False, "base": ""})
+        elif ch in ("\u0901", "\u0902"):
+            clusters.append({"kind": "raw", "sound": "n", "matra": False, "halant": False, "nasal": False, "visarga": False, "base": ""})
+        elif ch == "\u0903":
+            clusters.append({"kind": "raw", "sound": "h", "matra": False, "halant": False, "nasal": False, "visarga": False, "base": ""})
+        i += 1
+
+    out = []
+    total = len(clusters)
+    prev_emitted_vowel = False
+    for idx, cl in enumerate(clusters):
+        if cl["kind"] in ("vowel", "raw"):
+            out.append(cl["sound"])
+            if cl["nasal"]:
+                nxt = clusters[idx + 1] if idx + 1 < total else None
+                out.append("m" if (nxt and nxt["base"] in _DEV_LABIALS) else "n")
+            if cl["visarga"]:
+                out.append("h")
+            prev_emitted_vowel = (cl["kind"] == "vowel")
+            continue
+
+        out.append(cl["sound"])
+        if cl["halant"]:
+            prev_emitted_vowel = False
+            continue
+
+        if cl["matra"]:
+            out.append(cl["matra"])
+            emitted_vowel = True
+        else:
+            is_last = (idx == total - 1)
+            nxt = clusters[idx + 1] if idx + 1 < total else None
+            nxt2 = clusters[idx + 2] if idx + 2 < total else None
+            # Word-final schwa deletion on multi-cluster Hindi words
+            if is_last and total > 1:
+                emitted_vowel = False
+            # Medial schwa deletion when preceded by a full syllable and followed by vowel-marked akshara
+            elif idx > 0 and prev_emitted_vowel and nxt and not nxt["halant"] and bool(nxt.get("matra")):
+                emitted_vowel = False
+            # 4-consonant CVC-CVC word pattern (e.g. matlab)
+            elif idx > 0 and prev_emitted_vowel and nxt and not nxt.get("matra") and not nxt["halant"] and nxt2 and not nxt2.get("matra") and (idx + 2 == total - 1):
+                emitted_vowel = False
+            else:
+                out.append("a")
+                emitted_vowel = True
+
+        if cl["nasal"]:
+            nxt = clusters[idx + 1] if idx + 1 < total else None
+            out.append("m" if (nxt and nxt["base"] in _DEV_LABIALS) else "n")
+        if cl["visarga"]:
+            out.append("h")
+        prev_emitted_vowel = emitted_vowel
+
+    return "".join(out)
+
+
+def transliterate_devanagari_to_hinglish(text: str) -> str:
+    """Deterministically transliterates Devanagari characters in text to Hinglish while preserving English words & punctuation."""
+    s = str(text or "")
+    if not s or not contains_devanagari(s):
+        return s
+
+    result = _DEVANAGARI_TOKEN_RE.sub(lambda m: _transliterate_devanagari_word(m.group(0)), s)
+    # Collapse awkward doubled space before periods from danda replacement
+    result = re.sub(r"\s+\.", ".", result)
+    result = re.sub(r"[ \t]+", " ", result).strip()
+    if result and result[0].islower() and contains_devanagari(s.lstrip()[:1]):
+        result = result[0].upper() + result[1:]
+    return result
+

@@ -699,6 +699,7 @@ const DEFAULT_APP_CONFIG = {
   user_name: '',
   auto_paste: true,
   mic_device: '',
+  dictation_hindi_mode: 'hinglish',
   enable_ai_polish: false,
   ai_model: 'MODEL_PLACEHOLDER_M198',
   ai_preset_mode: 'flow',

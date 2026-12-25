@@ -85,6 +85,7 @@ DEFAULT_CONFIG = {
     "start_on_login": True,
     "user_name": "",
     "auto_paste": True,
+    "dictation_hindi_mode": "hinglish",
     "enable_ai_polish": False,
     "ai_model": "MODEL_PLACEHOLDER_M198",
     "ai_preset_mode": "flow",
