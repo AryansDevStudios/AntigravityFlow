@@ -23,6 +23,7 @@ _log_dir = os.path.join(_appdata, "AntigravityFlow") if _appdata else os.path.jo
 os.makedirs(_log_dir, exist_ok=True)
 DAEMON_OUT_LOG = os.path.join(_log_dir, "daemon_stdout.log")
 CRASH_LOG = os.path.join(_log_dir, "daemon_crash.log")
+DAEMON_PID_PATH = os.path.join(_log_dir, "daemon.pid")
 _MAX_LOG_BYTES = 2 * 1024 * 1024
 _LOG_BACKUP_COUNT = 2
 _LOG_LOCK = threading.Lock()
@@ -1541,11 +1542,21 @@ def start_daemon_control_server(daemon_instance, port=48198):
             return False
 
         def _send_json(self, code: int, payload):
-            self.send_response(code)
-            self.send_header('Content-Type', 'application/json')
-            self.send_header('Cache-Control', 'no-store')
-            self.end_headers()
-            self.wfile.write(json.dumps(payload, ensure_ascii=False).encode('utf-8'))
+            try:
+                body = json.dumps(payload, ensure_ascii=False).encode('utf-8', errors='replace')
+            except Exception:
+                body = json.dumps(payload, ensure_ascii=True, default=str).encode('utf-8')
+            try:
+                self.send_response(code)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Connection', 'close')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                self.wfile.write(body)
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
 
         def do_GET(self):
             parsed_url = urlparse(self.path)
@@ -2244,12 +2255,17 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     target_recording = False
                 self._send_json(200, {"success": True, "recording": target_recording})
             except Exception as e:
-                self.send_response(500)
-                self.send_header('Content-Type', 'application/json')
-                self.end_headers()
-                self.wfile.write(json.dumps({"success": False, "error": str(e)}).encode())
+                try:
+                    self._send_json(500, {"success": False, "error": str(e)})
+                except Exception:
+                    pass
 
     try:
+        try:
+            with open(DAEMON_PID_PATH, "w", encoding="utf-8") as pf:
+                pf.write(str(os.getpid()))
+        except OSError:
+            pass
         ThreadingHTTPServer.allow_reuse_address = True
         ThreadingHTTPServer.daemon_threads = True
         server = ThreadingHTTPServer(('127.0.0.1', port), DaemonControlHandler)
@@ -4733,6 +4749,13 @@ class DictationDaemon:
 
         print("[Daemon] Initiating clean shutdown sequence...")
         try:
+            try:
+                if os.path.isfile(DAEMON_PID_PATH):
+                    with open(DAEMON_PID_PATH, "r", encoding="utf-8") as pf:
+                        if pf.read().strip() == str(os.getpid()):
+                            os.remove(DAEMON_PID_PATH)
+            except OSError:
+                pass
             self.stop_mic_test()
             try:
                 self.stop_requested.set()

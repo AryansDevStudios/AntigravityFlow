@@ -21,6 +21,7 @@ const VOCAB_PATH = path.join(DATA_DIR, 'vocabulary.json');
 const USER_CACHE_PATH = path.join(DATA_DIR, 'user_cache.json');
 const KEY_RECORDING_LOCK = path.join(DATA_DIR, '.key_recording');
 const BRIDGE_TOKEN_PATH = path.join(DATA_DIR, 'bridge.token');
+const DAEMON_PID_PATH = path.join(DATA_DIR, 'daemon.pid');
 const ANTIGRAVITY_WEBSITE_URL = 'https://antigravity.google';
 const ANTIGRAVITY_DOWNLOAD_URL = 'https://antigravity.google/download';
 
@@ -576,7 +577,25 @@ async function restartStaleDaemonIfNeeded() {
           r.end();
         });
         if (stillUp) {
-          await execFileAsync('taskkill', ['/IM', 'AntigravityFlowDaemon.exe', '/T', '/F'], 2000);
+          let killed = false;
+          try {
+            const pidList = new Set();
+            if (spawnedDaemonPid) pidList.add(String(spawnedDaemonPid));
+            if (fs.existsSync(DAEMON_PID_PATH)) {
+              const pTxt = fs.readFileSync(DAEMON_PID_PATH, 'utf8').trim();
+              if (/^\d+$/.test(pTxt)) pidList.add(pTxt);
+            }
+            for (const pStr of pidList) {
+              await execFileAsync('taskkill', ['/PID', pStr, '/T', '/F'], 1500);
+              killed = true;
+            }
+          } catch (_) {}
+          if (!killed) {
+            await execFileAsync('powershell', [
+              '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+              "Get-CimInstance Win32_Process -Filter \"Name='AntigravityFlowDaemon.exe'\" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -notlike '*--mcp-desktop*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+            ], 2500);
+          }
           await new Promise((r) => setTimeout(r, 300));
         }
       }
@@ -1047,10 +1066,27 @@ if (!gotTheLock) {
       });
       postReq.on('error', () => {
         if (process.platform === 'win32') {
-          execFile('taskkill', ['/IM', 'AntigravityFlowDaemon.exe', '/T', '/F'], { windowsHide: true }, () => {
+          let targetPid = spawnedDaemonPid ? String(spawnedDaemonPid) : '';
+          if (!targetPid) {
+            try {
+              if (fs.existsSync(DAEMON_PID_PATH)) {
+                const rawPid = fs.readFileSync(DAEMON_PID_PATH, 'utf8').trim();
+                if (/^\d+$/.test(rawPid)) targetPid = rawPid;
+              }
+            } catch (_) {}
+          }
+          const doneKill = () => {
             clearTimeout(fallbackTimer);
             finishQuit();
-          });
+          };
+          if (targetPid) {
+            execFile('taskkill', ['/PID', targetPid, '/T', '/F'], { windowsHide: true }, doneKill);
+          } else {
+            execFile('powershell', [
+              '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+              "Get-CimInstance Win32_Process -Filter \"Name='AntigravityFlowDaemon.exe'\" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -notlike '*--mcp-desktop*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+            ], { windowsHide: true, timeout: 1500 }, doneKill);
+          }
         } else {
           clearTimeout(fallbackTimer);
           finishQuit();

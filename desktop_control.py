@@ -345,14 +345,31 @@ def _foreground_dict() -> dict:
     return {"app": str(app_name or ""), "title": str(win_title or "")}
 
 
+def _is_hung_window(hwnd: int) -> bool:
+    if os.name != "nt" or user32 is None or not hwnd:
+        return False
+    try:
+        if hasattr(user32, "IsHungAppWindow"):
+            return bool(user32.IsHungAppWindow(int(hwnd)))
+    except Exception:
+        pass
+    return False
+
+
 def _is_antigravityflow_window(app_name: str = "", win_title: str = "") -> bool:
     app_l = str(app_name or "").strip().lower()
     tit_l = str(win_title or "").strip().lower()
     if app_l in ("antigravityflow", "antigravityflow.exe", "antigravityflowdaemon", "antigravityflowdaemon.exe"):
         return True
-    if "antigravityflow" in tit_l:
-        return True
-    return False
+    if app_l and app_l not in ("electron", "electron.exe", "python", "python.exe", "pythonw", "pythonw.exe"):
+        return False
+    return tit_l in (
+        "antigravityflow",
+        "antigravityflow live",
+        "antigravityflow ai",
+        "antigravityflow ai assistant",
+        "antigravityflow artifact preview",
+    ) or tit_l.startswith("antigravityflow ")
 
 
 def _prepare_input_target(
@@ -664,8 +681,26 @@ def _get_shell_tray_windows() -> list:
     return out
 
 
+_APP_PROCESS_HINTS = {
+    "brave": ("brave.exe",),
+    "chrome": ("chrome.exe",),
+    "google chrome": ("chrome.exe",),
+    "edge": ("msedge.exe",),
+    "microsoft edge": ("msedge.exe",),
+    "firefox": ("firefox.exe",),
+    "explorer": ("explorer.exe",),
+    "file explorer": ("explorer.exe",),
+    "telegram": ("telegram.exe", "unigram.exe"),
+    "whatsapp": ("whatsapp.exe", "applicationframehost.exe"),
+    "notepad": ("notepad.exe",),
+    "antigravity": ("antigravity.exe",),
+    "vscode": ("code.exe",),
+    "terminal": ("windowsterminal.exe", "powershell.exe", "pwsh.exe", "cmd.exe"),
+}
+
+
 def _resolve_target_window_record(title_query: str = "", process_name: str = "", hwnd: int = 0) -> dict | None:
-    """Shared scorer resolving open app windows AND Windows shell surfaces (Taskbar, Quick Settings, Tray Overflow)."""
+    """Shared scorer resolving open app windows AND Windows shell surfaces (avoiding DWM ghost windows)."""
     tq = (title_query or "").strip().lower()
     pq = (process_name or "").strip().lower()
     shell_wins = _get_shell_tray_windows()
@@ -688,17 +723,30 @@ def _resolve_target_window_record(title_query: str = "", process_name: str = "",
             if any(al == tq or (len(tq) >= 4 and (al in tq or tq in al)) for al in aliases):
                 return sw
 
+    hinted_procs = _APP_PROCESS_HINTS.get(tq, ())
     best = None
-    best_score = -1
+    best_score = -999
     for w in all_wins:
         wt = (w.get("title") or "").lower()
         wp = (w.get("process") or "").lower()
+        wp_base = wp[:-4] if wp.endswith(".exe") else wp
+        is_ghost = bool(w.get("is_hung")) or (wp == "dwm.exe" and "not responding" in wt)
         score = 0
         if pq and pq in wp:
             score += 4 if wp.startswith(pq) else 2
-        if tq and tq in wt:
-            score += 5 if wt == tq else 3
-        if score > best_score and score > 0:
+        if tq:
+            if tq in wt:
+                score += 5 if wt == tq else 3
+            elif not w.get("is_shell"):
+                if hinted_procs and wp in hinted_procs and wt not in ("taskbar", "secondary taskbar", "system tray overflow"):
+                    score += 4
+                elif len(tq) >= 3 and wp_base and (tq == wp_base or tq in wp_base) and wt not in ("taskbar", "secondary taskbar", "system tray overflow"):
+                    score += 3
+        if score <= 0:
+            continue
+        if is_ghost:
+            score -= 20
+        if score > best_score:
             best_score = score
             best = w
     return best
@@ -745,6 +793,7 @@ def list_open_windows(max_windows: int = 80) -> dict:
                 "rect": [int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)],
                 "is_minimized": bool(user32.IsIconic(hwnd)),
                 "is_foreground": int(hwnd) == int(fg_hwnd or 0),
+                "is_hung": bool(_is_hung_window(hwnd) or (proc.lower() == "dwm.exe" and "(not responding)" in title.lower())),
             })
             return True
 
@@ -834,6 +883,7 @@ def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -
                     return True
                 return False
 
+            tgt_is_hung = bool(target_win.get("is_hung")) or _is_hung_window(target_hwnd) or ((target_win.get("process") or "").lower() == "dwm.exe")
             for attempt in range(2):
                 if _is_target_fg():
                     break
@@ -841,19 +891,20 @@ def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -
                 cur_tid = kernel32.GetCurrentThreadId() if kernel32 else 0
                 fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
                 tgt_tid = user32.GetWindowThreadProcessId(target_hwnd, None)
+                fg_is_hung = _is_hung_window(fg) if fg else False
                 attached_fg = False
                 attached_tgt = False
                 try:
                     if attempt > 0:
                         # Tap/release synthetic Alt key to satisfy Windows foreground lock
                         system_context._dispatch_key_events([(0x12, False), (0x12, True)])
-                    if fg_tid and cur_tid and fg_tid != cur_tid:
+                    if not fg_is_hung and fg_tid and cur_tid and fg_tid != cur_tid:
                         attached_fg = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
-                    if tgt_tid and cur_tid and tgt_tid != cur_tid:
+                    if not tgt_is_hung and tgt_tid and cur_tid and tgt_tid != cur_tid:
                         attached_tgt = bool(user32.AttachThreadInput(cur_tid, tgt_tid, True))
                     user32.BringWindowToTop(target_hwnd)
                     user32.SetForegroundWindow(target_hwnd)
-                    if not _is_target_fg() and hasattr(user32, "SwitchToThisWindow"):
+                    if not tgt_is_hung and not _is_target_fg() and hasattr(user32, "SwitchToThisWindow"):
                         user32.SwitchToThisWindow(target_hwnd, True)
                 finally:
                     if attached_tgt:
@@ -951,16 +1002,28 @@ def get_ui_elements(
 
     def _worker():
         target_hwnd = matched_hwnd
-        # Fast C++ native IUIAutomation FindAllBuildCache path (~30-450ms including full Chromium/YouTube DOM)
+        # Two-phase C++ CUIAutomation8 FindAllBuildCache(TreeScope_Children):
+        # Phase A walks browser chrome / native UI without waking heavy web DOM (~150-220ms);
+        # Phase B inspects visible Document controls inside a strict COM TransactionTimeout so Chrome never freezes.
         try:
             import comtypes
             UIAutomationClient = _get_uia_com_client()
             comtypes.CoInitialize()
             try:
                 with _per_monitor_dpi_context():
-                    uia = comtypes.CoCreateInstance(UIAutomationClient.CUIAutomation._reg_clsid_, interface=UIAutomationClient.IUIAutomation)
+                    try:
+                        uia = comtypes.CoCreateInstance(UIAutomationClient.CUIAutomation8._reg_clsid_, interface=UIAutomationClient.IUIAutomation)
+                        try:
+                            uia2 = uia.QueryInterface(UIAutomationClient.IUIAutomation2)
+                            uia2.TransactionTimeout = 500
+                            uia2.ConnectionTimeout = 350
+                        except Exception:
+                            pass
+                    except Exception:
+                        uia = comtypes.CoCreateInstance(UIAutomationClient.CUIAutomation._reg_clsid_, interface=UIAutomationClient.IUIAutomation)
+
                     root_el = None
-                    if target_hwnd:
+                    if target_hwnd and not _is_hung_window(target_hwnd):
                         try:
                             root_el = uia.ElementFromHandle(target_hwnd)
                         except Exception:
@@ -978,48 +1041,97 @@ def get_ui_elements(
                     if root_el is not None:
                         result_box["window"] = (getattr(root_el, "CurrentName", "") or matched_title)[:140]
                         cr = uia.CreateCacheRequest()
-                        for pid in (30003, 30005, 30011, 30001):  # ControlType, Name, AutomationId, BoundingRectangle
+                        for pid in (30003, 30005, 30011, 30001, 30022):  # ControlType, Name, AutomationId, BoundingRectangle, IsOffscreen
                             cr.AddProperty(pid)
-                        c_vis = uia.CreatePropertyCondition(30022, False)  # UIA_IsOffscreenPropertyId == False
-                        exact_cid = _UIA_NAME_TO_ID.get(ct_filter) if ct_filter else None
-                        if exact_cid:
-                            c_final = uia.CreateAndCondition(c_vis, uia.CreatePropertyCondition(30003, exact_cid))
-                        else:
-                            cid_list = list(_UIA_INTERACTIVE_ID_MAP.keys())
-                            if include_text or need_fb:
-                                cid_list.extend(_UIA_FALLBACK_ID_MAP.keys())
-                            conds = [uia.CreatePropertyCondition(30003, cid) for cid in cid_list]
-                            c_or = conds[0]
-                            for c in conds[1:]:
-                                c_or = uia.CreateOrCondition(c_or, c)
-                            c_final = uia.CreateAndCondition(c_vis, c_or)
-                        arr = root_el.FindAllBuildCache(UIAutomationClient.TreeScope_Descendants, c_final, cr)
-                        n = arr.Length if arr else 0
-                        for idx in range(n):
-                            it = arr.GetElement(idx)
-                            nm = (it.CachedName or "").strip()
-                            aid = (it.CachedAutomationId or "").strip()
-                            if not nm and not aid:
+                        cond_true = uia.CreateTrueCondition()
+                        t_start_cpp = time.monotonic()
+                        chrome_deadline = t_start_cpp + min(0.65, max(0.30, budget * 0.50))
+                        doc_deadline = t_start_cpp + max(0.35, budget * 0.85)
+                        chrome_only = ct_filter in ("tabitem", "menubar", "toolbar", "titlebar")
+
+                        q_chrome = deque([(root_el, 0)])
+                        q_docs = deque()
+                        visited_a = 0
+                        hit_chrome_cap = False
+                        while q_chrome and len(live_items) < limit and visited_a < 380:
+                            if time.monotonic() >= chrome_deadline:
+                                hit_chrome_cap = True
+                                break
+                            el, depth = q_chrome.popleft()
+                            visited_a += 1
+                            if depth > 10:
                                 continue
-                            ctid = int(it.CachedControlType or 0)
-                            rect = it.CachedBoundingRectangle
-                            st = _UIA_INTERACTIVE_ID_MAP.get(ctid)
-                            fb_st = None if st else _UIA_FALLBACK_ID_MAP.get(ctid)
-                            if include_text and fb_st:
-                                st = fb_st
-                                fb_st = None
-                            if not st and not (need_fb and fb_st):
+                            try:
+                                arr = el.FindAllBuildCache(UIAutomationClient.TreeScope_Children, cond_true, cr)
+                            except Exception:
                                 continue
-                            entry = _pack_entry(nm, st or fb_st, aid, rect.left, rect.top, rect.right, rect.bottom)
-                            if not entry:
-                                continue
-                            if st:
-                                if len(live_items) < limit:
-                                    live_items.append(entry)
-                            elif need_fb and len(live_fallback) < limit:
-                                live_fallback.append(entry)
+                            n = arr.Length if arr else 0
+                            for idx in range(n):
+                                it = arr.GetElement(idx)
+                                off = bool(it.CachedIsOffscreen)
+                                if off:
+                                    continue
+                                ctid = int(it.CachedControlType or 0)
+                                nm = (it.CachedName or "").strip()
+                                if ctid == 50030:
+                                    q_docs.append((it, depth))
+                                    continue
+                                aid = (it.CachedAutomationId or "").strip()
+                                if nm or aid:
+                                    st = _UIA_INTERACTIVE_ID_MAP.get(ctid)
+                                    fb_st = None if st else _UIA_FALLBACK_ID_MAP.get(ctid)
+                                    if include_text and fb_st:
+                                        st = fb_st
+                                        fb_st = None
+                                    if (st or (need_fb and fb_st)) and (not ct_filter or (st or fb_st or "").lower() == ct_filter):
+                                        rect = it.CachedBoundingRectangle
+                                        entry = _pack_entry(nm, st or fb_st, aid, rect.left, rect.top, rect.right, rect.bottom)
+                                        if entry:
+                                            if st and len(live_items) < limit:
+                                                live_items.append(entry)
+                                            elif need_fb and fb_st and len(live_fallback) < limit:
+                                                live_fallback.append(entry)
+                                q_chrome.append((it, depth + 1))
+
+                        if not chrome_only and len(live_items) < limit:
+                            visited_b = 0
+                            while q_docs and len(live_items) < limit and visited_b < 280:
+                                if time.monotonic() >= doc_deadline:
+                                    break
+                                el, depth = q_docs.popleft()
+                                visited_b += 1
+                                if depth > 16:
+                                    continue
+                                try:
+                                    arr = el.FindAllBuildCache(UIAutomationClient.TreeScope_Children, cond_true, cr)
+                                except Exception:
+                                    continue
+                                n = arr.Length if arr else 0
+                                for idx in range(n):
+                                    it = arr.GetElement(idx)
+                                    if bool(it.CachedIsOffscreen):
+                                        continue
+                                    ctid = int(it.CachedControlType or 0)
+                                    nm = (it.CachedName or "").strip()
+                                    aid = (it.CachedAutomationId or "").strip()
+                                    if nm or aid:
+                                        st = _UIA_INTERACTIVE_ID_MAP.get(ctid)
+                                        fb_st = None if st else _UIA_FALLBACK_ID_MAP.get(ctid)
+                                        if include_text and fb_st:
+                                            st = fb_st
+                                            fb_st = None
+                                        if (st or (need_fb and fb_st)) and (not ct_filter or (st or fb_st or "").lower() == ct_filter):
+                                            rect = it.CachedBoundingRectangle
+                                            entry = _pack_entry(nm, st or fb_st, aid, rect.left, rect.top, rect.right, rect.bottom)
+                                            if entry:
+                                                if st and len(live_items) < limit:
+                                                    live_items.append(entry)
+                                                elif need_fb and fb_st and len(live_fallback) < limit:
+                                                    live_fallback.append(entry)
+                                    q_docs.append((it, depth + 1))
+
                         result_box["success"] = True
-                        result_box["partial"] = False
+                        result_box["partial"] = bool(hit_chrome_cap and len(live_items) == 0)
                         result_box["elements"] = list(live_items)
                         if need_fb:
                             result_box["fallback_elements"] = list(live_fallback)
@@ -1266,12 +1378,20 @@ def click_ui_element(
     return res
 
 
-def parse_hotkey_string(keys: str) -> list:
-    """Parses a human hotkey expression such as 'ctrl+c', 'alt+tab', 'win+r', or 'enter' into VK codes."""
-    raw = str(keys or "").strip()
-    if not raw:
+def parse_hotkey_string(keys) -> list:
+    """Parses a human hotkey expression ('ctrl+c', 'alt+tab', 'win+r') or key list (['ctrl','end']) into VK codes."""
+    if isinstance(keys, (list, tuple)):
+        parts = [str(p or "").strip().lower() for p in keys if str(p or "").strip()]
+    else:
+        raw = str(keys or "").strip()
+        if not raw:
+            return []
+        if "+" not in raw and "-" not in raw and " " in raw:
+            parts = [p.strip().lower() for p in raw.split() if p.strip()]
+        else:
+            parts = [p.strip().lower() for p in raw.replace("-", "+").split("+") if p.strip()]
+    if not parts:
         return []
-    parts = [p.strip().lower() for p in raw.replace("-", "+").split("+") if p.strip()]
     vks = []
     for p in parts:
         vk = _VK_MAP.get(p)
@@ -1946,15 +2066,20 @@ def system_control(
     act = str(action or "status").strip().lower().replace("-", "_").replace(" ", "_")
     alias = {
         "brightness": "set_brightness",
+        "brightness_status": "get_brightness",
         "dark": "dark_mode",
         "light": "light_mode",
         "theme": "get_theme",
         "panel": "open_panel",
         "maximize": "maximize_window",
         "minimize": "minimize_window",
+        "minimize_all": "show_desktop",
         "lock": "lock_screen",
     }
     act = alias.get(act, act)
+    if act == "set_theme":
+        m_low = str(panel or "").strip().lower()
+        act = "dark_mode" if m_low == "dark" else ("light_mode" if m_low == "light" else "get_theme")
 
     if dry_run:
         return {
@@ -2979,6 +3104,29 @@ def run_desktop_sequence(
     t0 = time.monotonic()
 
     for idx, raw_step in enumerate(steps):
+        if isinstance(raw_step, str):
+            s_raw = raw_step.strip()
+            sep = ":" if ":" in s_raw else (" " if " " in s_raw else "")
+            if sep:
+                op, arg = s_raw.split(sep, 1)
+                op_l = op.strip().lower()
+                arg = arg.strip()
+                if op_l in ("launch", "open"):
+                    raw_step = {"action": "launch", "target": arg}
+                elif op_l in ("wait", "sleep"):
+                    raw_step = {"action": "wait", "ms": float(arg) if arg.replace(".", "", 1).isdigit() else 300}
+                elif op_l == "hotkey":
+                    raw_step = {"action": "hotkey", "keys": arg}
+                elif op_l in ("focus", "focus_window"):
+                    raw_step = {"action": "focus", "title": arg}
+                elif op_l == "close":
+                    raw_step = {"action": "close_window", "title": arg}
+                elif op_l == "type":
+                    raw_step = {"action": "type", "text": arg}
+                elif op_l == "paste":
+                    raw_step = {"action": "paste", "text": arg}
+            elif s_raw.lower() in ("inspect", "look", "screenshot", "windows"):
+                raw_step = {"action": s_raw.lower()}
         if not isinstance(raw_step, dict):
             res = {"success": False, "error": f"Step {idx} is not an object"}
             results.append({"step": idx, **res})
@@ -3106,8 +3254,9 @@ def run_desktop_sequence(
                 if not r.get("success") and r.get("error"):
                     res["error"] = r["error"]
         elif act == "hotkey":
+            hk_val = raw_step.get("keys") if raw_step.get("keys") is not None else (raw_step.get("hotkey") if raw_step.get("hotkey") is not None else raw_step.get("key"))
             res = press_hotkey(
-                str(raw_step.get("keys") or ""),
+                hk_val,
                 window_title=str(raw_step.get("window_title") or raw_step.get("window") or sticky_window or ""),
                 process_name=str(raw_step.get("process") or sticky_process or ""),
                 allow_self=bool(raw_step.get("allow_self", False)),

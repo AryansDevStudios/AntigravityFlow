@@ -2880,6 +2880,63 @@ def test_livetalk_sound_taskbar_and_chat_isolation():
     assert db.DEFAULT_CONFIG.get("ai_execution_mode") == "unrestricted"
     import assistant_service
     assert assistant_service.get_effective_execution_mode({}) == "unrestricted"
+
+    # 3. Crash-proof MCP stdio, schema aliases, external AntigravityFlow-titled browser tabs, list hotkeys & PID-safe daemon cleanup
+    import mcp_desktop
+    assert not desktop_control._is_antigravityflow_window("brave.exe", "AryansDevStudios/AntigravityFlow: Releases")
+    assert desktop_control._is_antigravityflow_window("AntigravityFlow.exe", "AntigravityFlow Live")
+    assert desktop_control.parse_hotkey_string(["ctrl", "end"]) == [0x11, 0x23]
+
+    orig_list_rw = desktop_control.list_open_windows
+    try:
+        desktop_control.list_open_windows = lambda max_windows=60: {
+            "success": True,
+            "windows": [
+                {"hwnd": 111, "title": "M P Public School (Not Responding)", "process": "dwm.exe", "pid": 9, "is_hung": True},
+                {"hwnd": 222, "title": "AryansDevStudios/AntigravityFlow: Repo", "process": "brave.exe", "pid": 24, "is_hung": False},
+            ],
+        }
+        r_brave = desktop_control._resolve_target_window_record(title_query="Brave")
+        assert r_brave and r_brave["hwnd"] == 222, r_brave
+        r_school = desktop_control._resolve_target_window_record(title_query="M P Public School")
+        assert r_school and r_school["hwnd"] == 111, r_school
+    finally:
+        desktop_control.list_open_windows = orig_list_rw
+
+    seq_sh = desktop_control.run_desktop_sequence(
+        ["sleep:1", {"action": "hotkey", "hotkey": ["ctrl", "end"]}],
+        dry_run=True,
+    )
+    assert seq_sh.get("success") and seq_sh.get("completed") == 2, seq_sh
+    sys_al = desktop_control.system_control(action="set_theme", panel="dark", dry_run=True)
+    assert sys_al.get("success") and sys_al.get("command") == "dark_mode", sys_al
+    sys_br = desktop_control.system_control(action="brightness_status", dry_run=True)
+    assert sys_br.get("success") and sys_br.get("command") == "get_brightness", sys_br
+
+    bad_mark_resp = mcp_desktop.handle_rpc_request({
+        "jsonrpc": "2.0", "id": 99, "method": "tools/call",
+        "params": {"name": "desktop_click", "arguments": {"mark_id": "invalid_not_int"}},
+    })
+    assert bad_mark_resp and bad_mark_resp["result"]["isError"] is True
+    assert "ud800" not in mcp_desktop._safe_json_dumps({"title": "bad\ud800title"})
+
+    mcp_rec = []
+    orig_cd = mcp_desktop._call_daemon
+    try:
+        mcp_desktop._call_daemon = lambda m, p, payload=None, timeout=15.0: (
+            mcp_rec.append((m, p, payload, timeout)) or {"success": True}
+        )
+        hk_resp = mcp_desktop.handle_rpc_request({
+            "jsonrpc": "2.0", "id": 100, "method": "tools/call",
+            "params": {"name": "desktop_window", "arguments": {"action": "hotkey", "hotkey": ["ctrl", "w"], "window_title": "Brave", "force": True}},
+        })
+        assert not hk_resp["result"]["isError"]
+        assert mcp_rec[-1][2]["keys"] == ["ctrl", "w"] and mcp_rec[-1][2]["window_title"] == "Brave" and mcp_rec[-1][2]["force"] is True
+    finally:
+        mcp_desktop._call_daemon = orig_cd
+
+    main_js_src = open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "ui", "main.js"), encoding="utf-8").read()
+    assert "--mcp-desktop" in main_js_src and "DAEMON_PID_PATH" in main_js_src
     print("[PASS] LiveTalk Sound COM + Taskbar + New Chat Workspace Isolation")
 
 

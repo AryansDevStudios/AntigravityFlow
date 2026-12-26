@@ -12,6 +12,7 @@ import http.client
 import json
 import os
 import sys
+import threading
 
 PROTOCOL_VERSION = "2024-11-05"
 
@@ -230,66 +231,115 @@ TOOLS = [
     },
 ]
 
-_CONN = None
+_TOKEN_LOCK = threading.Lock()
 _TOKEN = ""
+
+
+def _safe_int(val, default: int = 0) -> int:
+    try:
+        if val is None or isinstance(val, bool):
+            return default
+        if isinstance(val, (int, float)):
+            return int(val)
+        s = str(val).strip()
+        if not s:
+            return default
+        return int(float(s))
+    except Exception:
+        return default
+
+
+def _safe_float(val, default: float = 0.0) -> float:
+    try:
+        if val is None or isinstance(val, bool):
+            return default
+        return float(val)
+    except Exception:
+        return default
+
+
+def _sanitize_for_utf8(obj):
+    if isinstance(obj, str):
+        return obj.encode("utf-8", errors="replace").decode("utf-8")
+    if isinstance(obj, list):
+        return [_sanitize_for_utf8(x) for x in obj]
+    if isinstance(obj, tuple):
+        return [_sanitize_for_utf8(x) for x in obj]
+    if isinstance(obj, dict):
+        return {_sanitize_for_utf8(str(k)): _sanitize_for_utf8(v) for k, v in obj.items()}
+    return obj
+
+
+def _safe_json_dumps(obj) -> str:
+    try:
+        return json.dumps(_sanitize_for_utf8(obj), ensure_ascii=False)
+    except Exception:
+        return json.dumps(obj, ensure_ascii=True, default=str)
 
 
 def _read_bridge_token(force: bool = False) -> str:
     global _TOKEN
-    if _TOKEN and not force:
-        return _TOKEN
-    env_tok = (os.environ.get("ANTIGRAVITYFLOW_BRIDGE_TOKEN") or "").strip()
-    if len(env_tok) >= 32:
-        _TOKEN = env_tok
-        return _TOKEN
-    appdata = os.environ.get("APPDATA") or os.path.expanduser("~")
-    tok_path = os.path.join(appdata, "AntigravityFlow", "bridge.token")
-    try:
-        if os.path.isfile(tok_path):
-            with open(tok_path, "r", encoding="utf-8") as f:
-                tok = f.read().strip()
-            if len(tok) >= 32:
-                _TOKEN = tok
-                return _TOKEN
-    except OSError:
-        pass
-    return _TOKEN or ""
+    with _TOKEN_LOCK:
+        if _TOKEN and not force:
+            return _TOKEN
+        env_tok = (os.environ.get("ANTIGRAVITYFLOW_BRIDGE_TOKEN") or "").strip()
+        if len(env_tok) >= 32:
+            _TOKEN = env_tok
+            return _TOKEN
+        appdata = os.environ.get("APPDATA") or os.path.expanduser("~")
+        tok_path = os.path.join(appdata, "AntigravityFlow", "bridge.token")
+        try:
+            if os.path.isfile(tok_path):
+                with open(tok_path, "r", encoding="utf-8") as f:
+                    tok = f.read().strip()
+                if len(tok) >= 32:
+                    _TOKEN = tok
+                    return _TOKEN
+        except OSError:
+            pass
+        return _TOKEN or ""
 
 
 def _call_daemon(method: str, path: str, payload: dict = None, timeout: float = 30.0) -> dict:
-    global _CONN
-    port = int(os.environ.get("ANTIGRAVITYFLOW_BRIDGE_PORT") or 48198)
-    body_bytes = json.dumps(payload or {}, ensure_ascii=False).encode("utf-8") if method != "GET" else None
+    port = _safe_int(os.environ.get("ANTIGRAVITYFLOW_BRIDGE_PORT"), 48198)
+    body_bytes = _safe_json_dumps(payload or {}).encode("utf-8") if method != "GET" else None
+    req_timeout = max(2.0, _safe_float(timeout, 30.0))
 
+    last_err = None
     for attempt in range(2):
         tok = _read_bridge_token(force=(attempt > 0))
-        headers = {"X-AntigravityFlow-Token": tok}
+        headers = {
+            "X-AntigravityFlow-Token": tok,
+            "Connection": "close",
+        }
         if body_bytes is not None:
             headers["Content-Type"] = "application/json; charset=utf-8"
+        conn = None
         try:
-            if _CONN is None:
-                _CONN = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
-            _CONN.request(method, path, body=body_bytes, headers=headers)
-            resp = _CONN.getresponse()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=req_timeout)
+            conn.request(method, path, body=body_bytes, headers=headers)
+            resp = conn.getresponse()
             raw = resp.read().decode("utf-8", errors="replace")
             if resp.status in (401, 403) and attempt == 0:
                 continue
             parsed = json.loads(raw or "{}")
             return parsed if isinstance(parsed, dict) else {"success": False, "error": raw}
         except Exception as err:
-            try:
-                if _CONN is not None:
-                    _CONN.close()
-            except Exception:
-                pass
-            _CONN = None
+            last_err = err
+            if isinstance(err, ConnectionRefusedError):
+                break
             if attempt == 0:
                 continue
-            return {
-                "success": False,
-                "error": f"AntigravityFlow Daemon offline or refused request ({err}). Launch AntigravityFlow first.",
-            }
-    return {"success": False, "error": "Unable to reach AntigravityFlow Daemon."}
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    return {
+        "success": False,
+        "error": f"AntigravityFlow Daemon offline or refused request ({last_err}). Launch AntigravityFlow first.",
+    }
 
 
 def _image_to_content(res: dict) -> list:
@@ -306,60 +356,90 @@ def _image_to_content(res: dict) -> list:
         except OSError:
             img_b64 = ""
 
-    blocks = [{"type": "text", "text": json.dumps(cleaned, ensure_ascii=False)}]
+    # Keep inline JSON compact so Antigravity never spills tool text into output.txt requiring read_file
+    if img_b64:
+        cleaned.pop("image_path", None)
+        cleaned.pop("last_image_path", None)
+        raw_marks = cleaned.get("marks")
+        if isinstance(raw_marks, list) and len(raw_marks) > 0:
+            compact = []
+            for m in raw_marks[:65]:
+                if not isinstance(m, dict):
+                    continue
+                cn = m.get("center_norm") or [0, 0]
+                compact.append({
+                    "id": m.get("id"),
+                    "t": m.get("type"),
+                    "n": str(m.get("name") or "")[:45],
+                    "x": cn[0] if len(cn) > 0 else 0,
+                    "y": cn[1] if len(cn) > 1 else 0,
+                })
+            cleaned["marks"] = compact
+        raw_wins = cleaned.get("open_windows")
+        if isinstance(raw_wins, list) and len(raw_wins) > 8:
+            cleaned["open_windows"] = raw_wins[:8]
+
+    blocks = [{"type": "text", "text": _safe_json_dumps(cleaned)}]
     if img_b64:
         blocks.append({"type": "image", "data": img_b64, "mimeType": mime})
     return blocks
 
 
 def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
-    a = dict(args or {})
+    a = dict(args or {}) if isinstance(args, dict) else {}
     if name == "desktop_inspect":
         res = _call_daemon("POST", "/desktop/inspect", {
-            "title": str(a.get("title") or ""),
+            "title": str(a.get("title") or a.get("window_title") or ""),
             "window_only": bool(a.get("window_only", False)),
             "draw_grid": bool(a.get("draw_grid", True)),
             "draw_marks": bool(a.get("draw_marks", True)),
-            "quality": int(a.get("quality") if a.get("quality") is not None else 78),
+            "quality": _safe_int(a.get("quality"), 78),
             "include_b64": True,
-        }, timeout=10.0)
+        }, timeout=15.0)
         if res.get("success"):
-            res["inline_image_note"] = "Screenshot is ALREADY attached inline; read marks/grid directly and NEVER call read_file/view_file on image_path or media_*.jpg."
+            res["inline_image_note"] = "Screenshot is ALREADY attached inline; read marks/grid directly and NEVER call read_file/view_file."
         return _image_to_content(res), not bool(res.get("success"))
 
     if name == "desktop_camera":
         res = _call_daemon("POST", "/desktop/camera", {
-            "prefer_index": int(a.get("prefer_index") if a.get("prefer_index") is not None else -1),
-        }, timeout=20.0)
+            "prefer_index": _safe_int(a.get("prefer_index"), -1),
+        }, timeout=22.0)
         return _image_to_content(res), not bool(res.get("success"))
 
     if name == "desktop_launch":
         res = _call_daemon("POST", "/desktop/launch", {
-            "target": str(a.get("target") or ""),
+            "target": str(a.get("target") or a.get("app") or a.get("url") or ""),
             "args": str(a.get("args") or ""),
-            "title_hint": str(a.get("title_hint") or ""),
-            "process_hint": str(a.get("process_hint") or ""),
-            "wait_sec": float(a.get("wait_sec") if a.get("wait_sec") is not None else 4.0),
-        }, timeout=15.0)
-        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+            "title_hint": str(a.get("title_hint") or a.get("title") or ""),
+            "process_hint": str(a.get("process_hint") or a.get("process") or ""),
+            "wait_sec": _safe_float(a.get("wait_sec"), 4.0),
+        }, timeout=18.0)
+        return [{"type": "text", "text": _safe_json_dumps(res)}], not bool(res.get("success"))
 
     if name == "desktop_livetalk":
         res = _call_daemon("POST", "/desktop/livetalk", {
             "action": str(a.get("action") or "end_call"),
-        }, timeout=5.0)
-        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+        }, timeout=8.0)
+        return [{"type": "text", "text": _safe_json_dumps(res)}], not bool(res.get("success"))
 
     if name == "desktop_click":
         step = {"action": "click"}
-        if int(a.get("clicks") or 1) == 2:
+        if _safe_int(a.get("clicks"), 1) == 2:
             step["action"] = "double_click"
         elif str(a.get("button") or "").lower() == "right":
             step["action"] = "right_click"
-        for k in ("name", "control_type", "window_title", "x", "y", "button", "clicks"):
+        for k in ("name", "control_type", "window_title", "x", "y", "button"):
             if k in a and a[k] is not None and a[k] != "":
                 step[k] = a[k]
+        if a.get("window") and not step.get("window_title"):
+            step["window_title"] = str(a["window"])
+        if a.get("clicks") is not None:
+            step["clicks"] = _safe_int(a.get("clicks"), 1)
         if a.get("mark_id") is not None:
-            step["id"] = int(a["mark_id"])
+            mid = _safe_int(a.get("mark_id"), -1)
+            if mid <= 0:
+                return [{"type": "text", "text": _safe_json_dumps({"success": False, "error": f"Invalid mark_id '{a.get('mark_id')}'"})}], True
+            step["id"] = mid
         txt_after = a.get("text")
         has_text = txt_after is not None and str(txt_after) != ""
         if has_text or a.get("inspect_after"):
@@ -372,32 +452,32 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
                     "text": str(txt_after),
                     "press_enter": bool(a.get("press_enter", False)),
                     "clear_first": bool(a.get("clear_first", False)),
-                    "window_title": str(a.get("window_title") or ""),
+                    "window_title": str(step.get("window_title") or ""),
                 })
             if a.get("inspect_after"):
-                steps.append({"action": "wait", "ms": int(a.get("delay_ms") or 110)})
-                steps.append({"action": "inspect", "title": str(a.get("window_title") or ""), "include_b64": True})
+                steps.append({"action": "wait", "ms": max(10, min(5000, _safe_int(a.get("delay_ms"), 110)))})
+                steps.append({"action": "inspect", "title": str(step.get("window_title") or ""), "include_b64": True})
             res = _call_daemon("POST", "/desktop/seq", {
                 "steps": steps,
                 "stop_on_error": bool(has_text),
                 "default_delay_ms": 15,
-            }, timeout=15.0)
+            }, timeout=18.0)
             for item in reversed(res.get("results") or []):
                 if item.get("action") == "inspect" and item.get("image_b64"):
                     res["image_b64"] = item.pop("image_b64")
                     res["mime_type"] = item.pop("mime_type", "image/jpeg")
                     break
             return _image_to_content(res), not bool(res.get("success"))
-        if a.get("window_title") and a.get("name") is None and (a.get("mark_id") is not None or (a.get("x") is not None and a.get("y") is not None)):
+        if step.get("window_title") and step.get("name") is None and (step.get("id") is not None or (step.get("x") is not None and step.get("y") is not None)):
             res = _call_daemon("POST", "/desktop/seq", {
-                "steps": [{"action": "focus", "title": str(a["window_title"])}, step],
+                "steps": [{"action": "focus", "title": str(step["window_title"])}, step],
                 "stop_on_error": True,
                 "default_delay_ms": 10,
-            }, timeout=10.0)
-            return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
-        res = _call_daemon("POST", "/desktop/act", step, timeout=10.0)
-        if not res.get("success") and a.get("name") and a.get("fallback_inspect", True):
-            win_t = str(a.get("window_title") or "")
+            }, timeout=15.0)
+            return [{"type": "text", "text": _safe_json_dumps(res)}], not bool(res.get("success"))
+        res = _call_daemon("POST", "/desktop/act", step, timeout=15.0)
+        if not res.get("success") and step.get("name") and a.get("fallback_inspect", True):
+            win_t = str(step.get("window_title") or "")
             insp = _call_daemon("POST", "/desktop/inspect", {
                 "title": win_t,
                 "window_only": bool(win_t),
@@ -405,7 +485,7 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
                 "draw_marks": True,
                 "quality": 74,
                 "include_b64": True,
-            }, timeout=10.0)
+            }, timeout=15.0)
             if insp.get("success") and insp.get("image_b64"):
                 res["fallback_inspect"] = True
                 res["marks_count"] = insp.get("marks_count", 0)
@@ -415,17 +495,18 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
                 res["mime_type"] = insp.get("mime_type", "image/jpeg")
                 res["hint"] = "UIA name missed — annotated inline screenshot + marks are attached right here. Click mark_id or x,y directly without calling desktop_inspect or read_file."
                 return _image_to_content(res), True
-        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+        return [{"type": "text", "text": _safe_json_dumps(res)}], not bool(res.get("success"))
 
     if name == "desktop_type":
         use_paste = bool(a.get("paste", True))
         target_name = str(a.get("target_name") or "").strip()
+        win_t = str(a.get("window_title") or a.get("window") or "")
         step = {
             "action": "paste" if (use_paste and not a.get("clear_first")) else "type",
             "text": str(a.get("text") or ""),
             "press_enter": bool(a.get("press_enter", False)),
             "clear_first": bool(a.get("clear_first", False)),
-            "window_title": str(a.get("window_title") or ""),
+            "window_title": win_t,
         }
         if target_name or a.get("inspect_after"):
             steps = []
@@ -435,8 +516,8 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
                 click_step = {"action": "click", "name": target_name}
                 if is_generic_composer:
                     click_step["optional"] = True
-                if a.get("window_title"):
-                    click_step["window_title"] = str(a.get("window_title"))
+                if win_t:
+                    click_step["window_title"] = win_t
                 if a.get("control_type"):
                     click_step["control_type"] = str(a.get("control_type"))
                 steps.append(click_step)
@@ -444,23 +525,24 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             steps.append(step)
             if a.get("inspect_after"):
                 steps.append({"action": "wait", "ms": 110})
-                steps.append({"action": "inspect", "title": str(a.get("window_title") or ""), "include_b64": True})
+                steps.append({"action": "inspect", "title": win_t, "include_b64": True})
             res = _call_daemon("POST", "/desktop/seq", {
                 "steps": steps,
                 "stop_on_error": True,
                 "default_delay_ms": 15,
-            }, timeout=15.0)
+            }, timeout=18.0)
             for item in reversed(res.get("results") or []):
                 if item.get("action") == "inspect" and item.get("image_b64"):
                     res["image_b64"] = item.pop("image_b64")
                     res["mime_type"] = item.pop("mime_type", "image/jpeg")
                     break
             return _image_to_content(res), not bool(res.get("success"))
-        res = _call_daemon("POST", "/desktop/act", step, timeout=10.0)
-        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+        res = _call_daemon("POST", "/desktop/act", step, timeout=15.0)
+        return [{"type": "text", "text": _safe_json_dumps(res)}], not bool(res.get("success"))
 
     if name == "desktop_seq":
-        steps = list(a.get("steps") or [])
+        raw_steps = a.get("steps")
+        steps = list(raw_steps) if isinstance(raw_steps, list) else []
         if a.get("inspect_after") and not any(
             isinstance(s, dict) and str(s.get("action") or "").lower() in ("inspect", "look")
             for s in steps[-1:]
@@ -469,10 +551,10 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
         res = _call_daemon("POST", "/desktop/seq", {
             "steps": steps,
             "stop_on_error": bool(a.get("stop_on_error", True)),
-            "default_delay_ms": int(a.get("default_delay_ms") if a.get("default_delay_ms") is not None else 20),
+            "default_delay_ms": max(0, min(5000, _safe_int(a.get("default_delay_ms"), 20))),
         }, timeout=180.0)
         for item in reversed(res.get("results") or []):
-            if item.get("image_b64"):
+            if isinstance(item, dict) and item.get("image_b64"):
                 res["image_b64"] = item.pop("image_b64")
                 res["mime_type"] = item.pop("mime_type", "image/jpeg")
                 break
@@ -480,7 +562,7 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
 
     if name == "desktop_sound":
         payload = {
-            "action": str(a.get("action") or "status"),
+            "action": str(a.get("action") or a.get("command") or "status"),
             "flow": str(a.get("flow") or "output"),
             "app": str(a.get("app") or ""),
         }
@@ -490,84 +572,96 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             payload["delta"] = a["delta"]
         if a.get("device") is not None:
             payload["device"] = str(a["device"])
-        res = _call_daemon("POST", "/desktop/sound", payload, timeout=10.0)
+        res = _call_daemon("POST", "/desktop/sound", payload, timeout=12.0)
         if a.get("inspect_after"):
-            shot = _call_daemon("POST", "/desktop/inspect", {"include_b64": True}, timeout=12.0)
+            shot = _call_daemon("POST", "/desktop/inspect", {"include_b64": True}, timeout=15.0)
             if shot.get("image_b64"):
                 res["image_b64"] = shot["image_b64"]
                 res["mime_type"] = shot.get("mime_type", "image/jpeg")
             return _image_to_content(res), not bool(res.get("success"))
-        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+        return [{"type": "text", "text": _safe_json_dumps(res)}], not bool(res.get("success"))
 
     if name == "desktop_system":
+        act_sys = str(a.get("action") or a.get("command") or "status")
+        panel_val = str(a.get("panel") or a.get("target") or a.get("mode") or "")
+        if act_sys.strip().lower() in ("set_theme", "theme") and str(a.get("mode") or "").lower() in ("dark", "light"):
+            act_sys = "dark_mode" if str(a["mode"]).lower() == "dark" else "light_mode"
         payload = {
-            "action": str(a.get("action") or "status"),
-            "panel": str(a.get("panel") or ""),
-            "window_title": str(a.get("window_title") or ""),
+            "action": act_sys,
+            "panel": panel_val,
+            "window_title": str(a.get("window_title") or a.get("title") or ""),
         }
         if a.get("level") is not None:
             payload["level"] = a["level"]
         if a.get("delta") is not None:
             payload["delta"] = a["delta"]
-        res = _call_daemon("POST", "/desktop/system", payload, timeout=10.0)
-        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+        res = _call_daemon("POST", "/desktop/system", payload, timeout=12.0)
+        return [{"type": "text", "text": _safe_json_dumps(res)}], not bool(res.get("success"))
 
     if name == "desktop_window":
         act = str(a.get("action") or "").strip().lower()
+        win_t = str(a.get("title") or a.get("window_title") or a.get("title_hint") or "")
+        proc_v = str(a.get("process") or a.get("process_hint") or "")
         if act in ("list", "windows"):
-            res = _call_daemon("GET", "/desktop/windows", timeout=5.0)
+            res = _call_daemon("GET", "/desktop/windows", timeout=10.0)
         elif act == "clipboard_read":
-            res = _call_daemon("GET", "/desktop/clipboard", timeout=5.0)
+            res = _call_daemon("GET", "/desktop/clipboard", timeout=8.0)
         elif act == "focus":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "focus",
-                "title": str(a.get("title") or ""),
-                "process": str(a.get("process") or ""),
-            }, timeout=5.0)
+                "title": win_t,
+                "process": proc_v,
+            }, timeout=12.0)
         elif act in ("close", "close_window"):
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "close_window",
-                "title": str(a.get("title") or ""),
-                "process": str(a.get("process") or ""),
-            }, timeout=8.0)
+                "title": win_t,
+                "process": proc_v,
+            }, timeout=12.0)
         elif act == "elements":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "elements",
-                "window_title": str(a.get("title") or ""),
+                "window_title": win_t,
                 "include_text": bool(a.get("include_text", False)),
-            }, timeout=5.0)
+            }, timeout=12.0)
         elif act == "hotkey":
+            hk_keys = a.get("keys") if a.get("keys") is not None else (a.get("hotkey") if a.get("hotkey") is not None else a.get("key"))
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "hotkey",
-                "keys": str(a.get("keys") or ""),
-                "window_title": str(a.get("title") or ""),
-                "process": str(a.get("process") or ""),
-            }, timeout=6.0)
+                "keys": hk_keys if isinstance(hk_keys, list) else str(hk_keys or ""),
+                "window_title": win_t,
+                "process": proc_v,
+                "force": bool(a.get("force", False)),
+            }, timeout=12.0)
         elif act == "scroll":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "scroll",
-                "delta_y": int(a.get("delta_y") if a.get("delta_y") is not None else -4),
+                "delta_y": _safe_int(a.get("delta_y"), -4),
                 **({"x": a["x"], "y": a["y"]} if a.get("x") is not None and a.get("y") is not None else {}),
-            }, timeout=6.0)
+            }, timeout=12.0)
         elif act == "media":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "media",
-                "command": str(a.get("command") or "play_pause"),
-            }, timeout=5.0)
+                "command": str(a.get("command") or a.get("keys") or "play_pause"),
+            }, timeout=10.0)
         elif act == "sound":
-            sp = {"action": str(a.get("command") or "status")}
+            sp = {
+                "action": str(a.get("command") or "status"),
+                "flow": str(a.get("flow") or "output"),
+                "app": str(a.get("app") or ""),
+            }
             if a.get("level") is not None:
                 sp["level"] = a["level"]
             if a.get("delta") is not None:
                 sp["delta"] = a["delta"]
             if a.get("device") is not None:
                 sp["device"] = str(a["device"])
-            res = _call_daemon("POST", "/desktop/sound", sp, timeout=10.0)
+            res = _call_daemon("POST", "/desktop/sound", sp, timeout=12.0)
         else:
             res = {"success": False, "error": f"Unknown action '{act}'"}
-        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+        return [{"type": "text", "text": _safe_json_dumps(res)}], not bool(res.get("success"))
 
-    return [{"type": "text", "text": json.dumps({"success": False, "error": f"Unknown tool '{name}'"})}], True
+    return [{"type": "text", "text": _safe_json_dumps({"success": False, "error": f"Unknown tool '{name}'"})}], True
 
 
 def handle_rpc_request(msg: dict) -> dict | None:
@@ -581,47 +675,58 @@ def handle_rpc_request(msg: dict) -> dict | None:
     if msg_id is None:
         return None
 
-    if method == "initialize":
-        req_ver = str(params.get("protocolVersion") or PROTOCOL_VERSION)
-        return {
-            "jsonrpc": "2.0",
-            "id": msg_id,
-            "result": {
-                "protocolVersion": req_ver if req_ver else PROTOCOL_VERSION,
-                "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "antigravityflow_desktop", "version": "1.0.0"},
-            },
-        }
-    if method == "ping":
-        return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
-    if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": TOOLS}}
-    if method == "resources/list":
-        return {"jsonrpc": "2.0", "id": msg_id, "result": {"resources": []}}
-    if method == "prompts/list":
-        return {"jsonrpc": "2.0", "id": msg_id, "result": {"prompts": []}}
-    if method == "tools/call":
-        tname = str(params.get("name") or "")
-        targs = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
-        content, is_err = _exec_tool(tname, targs)
-        return {
-            "jsonrpc": "2.0",
-            "id": msg_id,
-            "result": {
-                "content": content,
-                "isError": bool(is_err),
-            },
-        }
+    try:
+        if method == "initialize":
+            req_ver = str(params.get("protocolVersion") or PROTOCOL_VERSION)
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {
+                    "protocolVersion": req_ver if req_ver else PROTOCOL_VERSION,
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": "antigravityflow_desktop", "version": "1.1.0"},
+                },
+            }
+        if method == "ping":
+            return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
+        if method == "tools/list":
+            return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": TOOLS}}
+        if method == "resources/list":
+            return {"jsonrpc": "2.0", "id": msg_id, "result": {"resources": []}}
+        if method == "prompts/list":
+            return {"jsonrpc": "2.0", "id": msg_id, "result": {"prompts": []}}
+        if method == "tools/call":
+            tname = str(params.get("name") or "")
+            targs = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+            try:
+                content, is_err = _exec_tool(tname, targs)
+            except Exception as tool_err:
+                content = [{"type": "text", "text": _safe_json_dumps({"success": False, "error": f"Tool '{tname}' error: {tool_err}"})}]
+                is_err = True
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {
+                    "content": content,
+                    "isError": bool(is_err),
+                },
+            }
 
-    return {
-        "jsonrpc": "2.0",
-        "id": msg_id,
-        "error": {"code": -32601, "message": f"Method not found: {method}"},
-    }
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "error": {"code": -32601, "message": f"Method not found: {method}"},
+        }
+    except Exception as rpc_err:
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "error": {"code": -32603, "message": f"Internal error: {rpc_err}"},
+        }
 
 
 def serve_stdio():
-    """Runs line-delimited JSON-RPC 2.0 MCP server loop over stdin/stdout."""
+    """Runs crash-proof line-delimited JSON-RPC 2.0 MCP server loop over stdin/stdout."""
     if hasattr(sys.stdin, "reconfigure"):
         try:
             sys.stdin.reconfigure(encoding="utf-8", errors="replace")
@@ -633,22 +738,42 @@ def serve_stdio():
         except Exception:
             pass
 
-    for raw_line in sys.stdin:
+    def _write_line(obj):
+        line_out = _safe_json_dumps(obj) + "\n"
+        sys.stdout.write(line_out)
+        sys.stdout.flush()
+
+    while True:
+        try:
+            raw_line = sys.stdin.readline()
+        except Exception:
+            break
+        if raw_line == "":
+            break
         line = raw_line.strip()
         if not line:
             continue
         try:
             msg = json.loads(line)
         except Exception as err:
-            out = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(err)}}
-            sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+            try:
+                _write_line({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(err)}})
+            except Exception:
+                break
             continue
 
-        resp = handle_rpc_request(msg)
-        if resp is not None:
-            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+        try:
+            resp = handle_rpc_request(msg)
+            if resp is not None:
+                _write_line(resp)
+        except BrokenPipeError:
+            break
+        except Exception as loop_err:
+            if isinstance(msg, dict) and msg.get("id") is not None:
+                try:
+                    _write_line({"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32603, "message": str(loop_err)}})
+                except Exception:
+                    break
 
 
 if __name__ == "__main__":
