@@ -677,7 +677,7 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         f"`{ps_prefix} <command>`\n\n"
         "Available commands (all coordinates default to normalized `0..1000` primary-screen space):\n"
         "- `inspect [-Title \"YouTube\"]` -> Captures screen (`WDA_EXCLUDEFROMCAPTURE` hides Flow overlays), draws a `0..1000` cyan grid + numbered Set-of-Mark UI boxes `[1]`, `[2]`, ..., writes JSON with `image_path` + `marks`.\n"
-        "- `launch -Target \"<url_or_app>\" [-TitleHint \"YouTube\"] [-WaitSec 4.5]` -> Opens app/URL, waits for window, un-minimizes, focuses foreground cleanly.\n"
+        "- `launch -Target \"<url_or_app>\" [-TitleHint \"YouTube\"] [-WaitSec 4.5]` -> ALWAYS use this to open Chrome/apps/URLs cleanly detached outside `run_command` (so the app NEVER closes when your command exits), waits for window, un-minimizes, and focuses it.\n"
         "- `click -Id 3` OR `click -X 310 -Y 420 [-Double] [-Right]` -> Dead-center click using Set-of-Mark ID or `0..1000` grid coordinates.\n"
         "- `drag -StartX 180 -StartY 260 -EndX 580 -EndY 420 [-Drop]` (or `-StartId 3 -EndId 7`) -> Drag-and-drop or drag motion.\n"
         "- `select -StartX ... -StartY ... -EndX ... -EndY ...` (or `-StartId .. -EndId ..`) -> Selects screen range + copies (`Ctrl+C`) + returns copied text.\n"
@@ -686,7 +686,8 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         "- `seq -Json '[{\"action\":\"launch\",...},{\"action\":\"wait\",\"seconds\":1.5},{\"action\":\"inspect\"}]'` (or `-File steps.json`) -> Multi-step & long-running workflows in a single call.\n\n"
         "## Mandatory Operating Rules\n"
         "1. **Execute first, speak after (past tense only):** Never narrate plans (do NOT say 'To do X, I will capture a screenshot...'). Run all commands first, then reply briefly.\n"
-        "2. **Inspect + `read_file` pattern:** Right after calling `flow.ps1 inspect`, ALWAYS call `read_file` on the returned `image_path` (`live_annotated.jpg`) before clicking visual targets like videos or web controls.\n"
+        "2. **Never spawn GUI apps directly with PowerShell `Start-Process` or `& chrome`:** Apps launched directly from `run_command` inherit its shell job object and close immediately when `run_command` finishes. Always use `flow.ps1 launch -Target ...`.\n"
+        "3. **Inspect + `read_file` pattern:** Right after calling `flow.ps1 inspect`, ALWAYS call `read_file` on the returned `image_path` (`live_annotated.jpg`) before clicking visual targets like videos or web controls.\n"
         "3. **Accurate targeting (`[id]` or `0..1000` grid):** Prefer `click -Id <N>` for labeled UI boxes, or read exact center coordinates `(x, y)` from the cyan `100..900` grid lines overlay and pass `click -X <x> -Y <y>` (works identically on 720p, 1080p, 4K, and any DPI scale).\n"
         "4. **YouTube / Multi-Step Autonomous Loops:** When asked to play a song/video on YouTube, call `flow.ps1 seq -Json '[{\"action\":\"launch\",\"target\":\"https://www.youtube.com/results?search_query=<urlencoded>\",\"title_hint\":\"YouTube\",\"wait_sec\":4.5},{\"action\":\"wait\",\"seconds\":1.2},{\"action\":\"inspect\",\"title\":\"YouTube\"}]'`, inspect the image via `read_file`, click the dead center of the best non-ad result using `flow.ps1 click`, and confirm.\n"
         "5. **Long Execution Tasks:** For long multi-step flows (copying data between apps, dragging, scrolling, waiting for loads/renders), chain actions in `flow.ps1 seq` or sequential `flow.ps1` calls (`waitwin`, `wait`, `inspect`) until verified complete.\n"
@@ -1583,8 +1584,82 @@ class LiveTalkManager:
                     self._broadcast("error", error=msg)
                 self._emit_status()
 
+    @staticmethod
+    def _summarize_step_detail(stype: str, step: dict) -> tuple[str, str, int | None]:
+        """Extracts a concise readable summary of what a Cascade step is executing and its output snippet."""
+        detail = ""
+        output = ""
+        exit_code = None
+
+        if stype == "CORTEX_STEP_TYPE_RUN_COMMAND" or "runCommand" in step:
+            rc = step.get("runCommand") or {}
+            cmd = str(rc.get("commandLine") or rc.get("proposedCommandLine") or rc.get("command") or "").strip()
+            # Compact long flow.ps1 invocation prefix so the real action is immediately visible
+            cmd = re.sub(
+                r'^(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:-[A-Za-z]+\s+(?:Bypass\s+)?)*["\']?[^"\']*?livetalk_workspace[\\/]+flow\.ps1["\']?\s*',
+                "flow.ps1 ",
+                cmd,
+                flags=re.IGNORECASE,
+            ).strip()
+            detail = cmd
+            raw_out = str(
+                rc.get("combinedOutput")
+                or rc.get("combinedOutputSnapshot")
+                or rc.get("stdout")
+                or rc.get("stderr")
+                or ""
+            ).strip()
+            output = " ".join(raw_out.splitlines()).strip()
+            if rc.get("exitCode") is not None:
+                try:
+                    exit_code = int(rc.get("exitCode"))
+                except Exception:
+                    exit_code = None
+        elif stype == "CORTEX_STEP_TYPE_VIEW_FILE" or "viewFile" in step:
+            vf = step.get("viewFile") or {}
+            uri = str(vf.get("absolutePathUri") or "").strip()
+            fname = os.path.basename(uri.rstrip("/\\")) if uri else ""
+            sl = vf.get("startLine")
+            el = vf.get("endLine")
+            detail = f"{fname} (L{sl}-{el})" if (fname and sl and el) else fname
+        elif stype == "CORTEX_STEP_TYPE_SEARCH_WEB" or "searchWeb" in step:
+            sw = step.get("searchWeb") or {}
+            detail = str(sw.get("query") or "").strip()
+            output = str(sw.get("summary") or "").strip()
+        elif stype == "CORTEX_STEP_TYPE_READ_URL_CONTENT" or "readUrlContent" in step:
+            ru = step.get("readUrlContent") or {}
+            detail = str(ru.get("url") or "").strip()
+        elif stype == "CORTEX_STEP_TYPE_COMMAND_STATUS" or "commandStatus" in step:
+            cs = step.get("commandStatus") or {}
+            detail = str(cs.get("status") or "").strip()
+            output = " ".join(str(cs.get("combined") or cs.get("delta") or cs.get("stdout") or "").splitlines()).strip()
+            if cs.get("exitCode") is not None:
+                try:
+                    exit_code = int(cs.get("exitCode"))
+                except Exception:
+                    exit_code = None
+        else:
+            for k, v in step.items():
+                if isinstance(v, dict) and k not in ("metadata", "requestedInteraction"):
+                    cand = (
+                        v.get("name")
+                        or v.get("toolName")
+                        or v.get("query")
+                        or v.get("pattern")
+                        or v.get("absolutePathUri")
+                        or v.get("path")
+                        or v.get("url")
+                        or v.get("commandLine")
+                        or ""
+                    )
+                    if cand:
+                        detail = str(cand).strip()
+                        break
+
+        return detail[:140], output[:220], exit_code
+
     def _cascade_step_watcher(self, gen: int):
-        """Observes Thinker tool calls, final markdown replies, and pending approvals in the live Cascade."""
+        """Observes Thinker thinking, tool calls, outputs, replies, and pending approvals in the live Cascade."""
         last_sig = ""
         last_planner_sig = ""
         while not self._stop_event.is_set() and self.active and gen == self._conn_gen:
@@ -1603,6 +1678,8 @@ class LiveTalkManager:
                         compact = []
                         waiting_item = None
                         latest_planner = None
+                        latest_thinking = ""
+                        active_thinking = False
                         for idx, s in enumerate(steps):
                             if not isinstance(s, dict):
                                 continue
@@ -1610,13 +1687,20 @@ class LiveTalkManager:
                             status = str(s.get("status") or "")
                             meta = s.get("metadata") or {}
                             step_traj = str((meta.get("sourceTrajectoryStepInfo") or {}).get("trajectoryId") or cid)
+                            is_running = ("RUNNING" in status or "GENERATING" in status or "PENDING" in status)
                             if stype == "CORTEX_STEP_TYPE_PLANNER_RESPONSE":
                                 pr = s.get("plannerResponse") or {}
+                                think_txt = str(pr.get("thinking") or pr.get("rawThinking") or "").strip()
+                                if think_txt:
+                                    latest_thinking = think_txt
+                                if is_running:
+                                    active_thinking = True
                                 md_txt = str(pr.get("modifiedResponse") or pr.get("response") or "").strip()
-                                if md_txt:
+                                if md_txt or think_txt:
                                     latest_planner = {
                                         "step_index": idx,
                                         "text": md_txt,
+                                        "thinking": think_txt,
                                         "done": "DONE" in status,
                                     }
                                 continue
@@ -1678,18 +1762,30 @@ class LiveTalkManager:
                                 }
                             if stype:
                                 label = stype.replace("CORTEX_STEP_TYPE_", "").replace("_", " ").lower()
+                                detail_txt, out_txt, exit_code = self._summarize_step_detail(stype, s)
                                 compact.append({
                                     "index": idx,
                                     "label": label,
-                                    "running": "RUNNING" in status or "GENERATING" in status or "PENDING" in status,
+                                    "detail": detail_txt,
+                                    "output": out_txt,
+                                    "exit_code": exit_code,
+                                    "running": is_running,
                                     "waiting": "WAITING" in status,
                                     "done": "DONE" in status,
                                     "error": "ERROR" in status,
                                 })
-                        sig = repr((compact[-5:], waiting_item))
+                        recent_steps = compact[-8:]
+                        trimmed_thought = latest_thinking[-900:] if latest_thinking else ""
+                        sig = repr((recent_steps, waiting_item, trimmed_thought, active_thinking))
                         if sig != last_sig:
                             last_sig = sig
-                            self._broadcast("cascade_steps", steps=compact[-5:], waiting=waiting_item)
+                            self._broadcast(
+                                "cascade_steps",
+                                steps=recent_steps,
+                                waiting=waiting_item,
+                                thinking=trimmed_thought,
+                                thinking_active=active_thinking,
+                            )
                             with self._state_lock:
                                 self.pending_approval = waiting_item
                         if latest_planner is not None:

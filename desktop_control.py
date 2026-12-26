@@ -12,6 +12,7 @@ from ctypes import wintypes
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -26,6 +27,9 @@ shell32 = ctypes.windll.shell32 if os.name == "nt" else None
 _SOM_STATE_LOCK = threading.Lock()
 _SOM_LAST_MARKS = []
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+_DETACHED_PROCESS = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+_CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+_CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 INPUT_MOUSE = 0
 INPUT_KEYBOARD = system_context.INPUT_KEYBOARD
@@ -1231,6 +1235,56 @@ def wait_for_window(
     }
 
 
+def _resolve_windows_app_exe(target: str) -> str:
+    """Resolves a bare Windows app name (e.g. 'chrome', 'msedge', 'code') via PATH or App Paths Registry."""
+    clean = str(target or "").strip().strip('"')
+    if not clean:
+        return ""
+    if os.path.exists(clean):
+        return clean
+    found = shutil.which(clean) or (shutil.which(f"{clean}.exe") if not clean.lower().endswith(".exe") else None)
+    if found:
+        return found
+    if os.name == "nt":
+        import winreg
+        exe_name = clean if clean.lower().endswith(".exe") else f"{clean}.exe"
+        subkey = rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}"
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(hive, subkey) as k:
+                    val, _ = winreg.QueryValueEx(k, "")
+                    if val and os.path.exists(val):
+                        return str(val)
+            except OSError:
+                continue
+    return clean
+
+
+def _spawn_detached_process(cmd: list):
+    """Spawns a GUI executable completely detached from caller console/job objects so it never auto-closes."""
+    base_flags = _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP
+    for flags in (base_flags | _CREATE_BREAKAWAY_FROM_JOB, base_flags):
+        try:
+            return subprocess.Popen(
+                cmd,
+                close_fds=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=flags,
+            )
+        except OSError:
+            continue
+    return subprocess.Popen(
+        cmd,
+        close_fds=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=_NO_WINDOW,
+    )
+
+
 def launch_app_and_focus(
     target: str,
     args: str = "",
@@ -1276,22 +1330,20 @@ def launch_app_and_focus(
     t0 = time.monotonic()
 
     try:
-        if is_url or (not raw_args and (os.path.exists(raw_target) or raw_target.lower().endswith((".lnk", ".url")))):
+        resolved_exe = "" if is_url else _resolve_windows_app_exe(raw_target)
+        if is_url or (not raw_args and raw_target.lower().endswith((".lnk", ".url"))):
             os.startfile(raw_target)
-        elif shell32 is not None and raw_args:
-            rc = int(shell32.ShellExecuteW(None, "open", raw_target, raw_args, None, 1) or 0)
+        elif resolved_exe and os.path.isfile(resolved_exe):
+            cmd = [resolved_exe] + (shlex.split(raw_args, posix=False) if raw_args else [])
+            _spawn_detached_process(cmd)
+        elif shell32 is not None:
+            rc = int(shell32.ShellExecuteW(None, "open", raw_target, raw_args or None, None, 1) or 0)
             if rc <= 32:
-                cmd = [raw_target] + shlex.split(raw_args, posix=False)
-                subprocess.Popen(cmd, creationflags=_NO_WINDOW)
+                cmd = [raw_target] + (shlex.split(raw_args, posix=False) if raw_args else [])
+                _spawn_detached_process(cmd)
         else:
-            if raw_args:
-                cmd = [raw_target] + shlex.split(raw_args, posix=False)
-                subprocess.Popen(cmd, creationflags=_NO_WINDOW)
-            else:
-                # ShellExecuteW handles Windows App Execution Aliases (notepad, calc, explorer, msedge, chrome)
-                rc = int(shell32.ShellExecuteW(None, "open", raw_target, None, None, 1) or 0) if shell32 else 0
-                if rc <= 32:
-                    subprocess.Popen([raw_target], creationflags=_NO_WINDOW)
+            cmd = [raw_target] + (shlex.split(raw_args, posix=False) if raw_args else [])
+            _spawn_detached_process(cmd)
     except Exception as e:
         return {"success": False, "error": f"Failed to launch '{raw_target}': {e}"}
 

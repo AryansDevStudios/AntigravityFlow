@@ -82,6 +82,77 @@
     .lt-md-details p {
       margin: 3px 0;
     }
+    .lt-bg-pane {
+      background: rgba(16, 18, 24, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .lt-bg-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 6px 10px;
+      cursor: pointer;
+      font-size: 11px;
+      color: #cbd5e1;
+      text-align: left;
+    }
+    .lt-bg-header:hover {
+      background: rgba(255, 255, 255, 0.03);
+    }
+    .lt-bg-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      background: #64748b;
+    }
+    .lt-bg-dot.running {
+      background: #10b981;
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.65);
+    }
+    .lt-bg-dot.waiting {
+      background: #f59e0b;
+    }
+    .lt-bg-dot.error {
+      background: #f43f5e;
+    }
+    .lt-bg-body {
+      max-height: 112px;
+      overflow-y: auto;
+      padding: 6px 10px 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 11px;
+      line-height: 1.4;
+    }
+    .lt-bg-thought {
+      color: #94a3b8;
+      font-style: italic;
+      white-space: pre-wrap;
+      margin-bottom: 5px;
+      padding-left: 7px;
+      border-left: 2px solid rgba(148, 163, 184, 0.25);
+    }
+    .lt-bg-step {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 10.5px;
+      color: #cbd5e1;
+      padding: 1.5px 0;
+    }
+    .lt-bg-step-out {
+      color: #64748b;
+      font-size: 10px;
+      padding-left: 14px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   </style>
 </head>
 <body class="p-1.5 flex flex-col">
@@ -191,9 +262,21 @@
         </div>
       </div>
 
-      <!-- Compact Inline Tool Activity & Pending Approval -->
+      <!-- Compact Live Background Thinking & Execution Peek Window -->
       <div class="space-y-1.5 shrink-0">
-        <div id="lt-steps-strip" class="hidden flex items-center gap-1.5 overflow-x-auto custom-scroll py-0.5"></div>
+        <div id="lt-bg-box" class="hidden lt-bg-pane">
+          <button id="btn-lt-bg-toggle" type="button" class="lt-bg-header">
+            <span class="flex items-center gap-2 min-w-0 flex-1">
+              <span id="lt-bg-dot" class="lt-bg-dot"></span>
+              <span id="lt-bg-summary" class="truncate font-medium">Background Activity</span>
+            </span>
+            <span id="lt-bg-meta" class="text-[10px] font-mono text-slate-400 shrink-0"></span>
+          </button>
+          <div id="lt-bg-body" class="lt-bg-body custom-scroll">
+            <div id="lt-bg-thinking" class="hidden lt-bg-thought"></div>
+            <div id="lt-bg-steps" class="space-y-0.5"></div>
+          </div>
+        </div>
         <div id="lt-approval-box" class="hidden p-2.5 rounded-xl bg-[#181a22] border border-amber-500/35 flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div id="lt-approval-title" class="text-[10px] font-semibold uppercase tracking-wider text-amber-300">Command Confirmation</div>
@@ -248,7 +331,14 @@
       const btnToggleDetails = document.getElementById('btn-lt-toggle-details');
       const detailsLabel = document.getElementById('lt-details-label');
       const detailsBody = document.getElementById('lt-details-body');
-      const stepsStrip = document.getElementById('lt-steps-strip');
+      const bgBox = document.getElementById('lt-bg-box');
+      const btnBgToggle = document.getElementById('btn-lt-bg-toggle');
+      const bgDot = document.getElementById('lt-bg-dot');
+      const bgSummary = document.getElementById('lt-bg-summary');
+      const bgMeta = document.getElementById('lt-bg-meta');
+      const bgBody = document.getElementById('lt-bg-body');
+      const bgThinkingEl = document.getElementById('lt-bg-thinking');
+      const bgStepsEl = document.getElementById('lt-bg-steps');
       const approvalBox = document.getElementById('lt-approval-box');
       const approvalTitle = document.getElementById('lt-approval-title');
       const approvalCmd = document.getElementById('lt-approval-cmd');
@@ -302,7 +392,19 @@
         lastPlannerText: '',
         booting: false,
         vocabEntries: [],
+        bgCollapsed: false,
       };
+
+      if (btnBgToggle && bgBody) {
+        btnBgToggle.addEventListener('click', () => {
+          state.bgCollapsed = !state.bgCollapsed;
+          bgBody.classList.toggle('hidden', state.bgCollapsed);
+          if (bgMeta) {
+            const cur = bgMeta.dataset.baseCount || '';
+            bgMeta.textContent = cur ? `${cur} · ${state.bgCollapsed ? 'Show' : 'Hide'}` : (state.bgCollapsed ? 'Show' : 'Hide');
+          }
+        });
+      }
 
       function buildVocabEntries(vocabObj) {
         if (!vocabObj || typeof vocabObj !== 'object') return [];
@@ -1067,7 +1169,9 @@
           placeholder.classList.remove('hidden');
         }
         detailsWrap.classList.add('hidden');
-        stepsStrip.classList.add('hidden');
+        if (bgBox) bgBox.classList.add('hidden');
+        if (bgThinkingEl) { bgThinkingEl.textContent = ''; bgThinkingEl.classList.add('hidden'); }
+        if (bgStepsEl) bgStepsEl.innerHTML = '';
         approvalBox.classList.add('hidden');
       }
 
@@ -1118,23 +1222,97 @@
               break;
             case 'cascade_steps': {
               const steps = Array.isArray(evt.steps) ? evt.steps : [];
+              const thoughtTxt = String(evt.thinking || '').trim();
+              const thoughtActive = Boolean(evt.thinking_active);
               const activeStep = [...steps].reverse().find((s) => s && s.running);
-              state.workingStepLabel = activeStep ? (activeStep.label === 'run command' ? 'Running command...' : activeStep.label === 'view file' ? 'Reading screen...' : activeStep.label === 'planner response' ? 'Thinking...' : 'Working...') : '';
+              const waitingStep = [...steps].reverse().find((s) => s && s.waiting);
+              const errorStep = [...steps].reverse().find((s) => s && s.error);
+
+              if (activeStep) {
+                state.workingStepLabel = activeStep.detail
+                  ? activeStep.detail.slice(0, 26)
+                  : (activeStep.label === 'run command' ? 'Running command...' : activeStep.label === 'view file' ? 'Reading screen...' : 'Working...');
+              } else if (thoughtActive) {
+                state.workingStepLabel = 'Thinking...';
+              } else {
+                state.workingStepLabel = '';
+              }
               refreshHeaderLabel();
-              if (steps.length > 0) {
-                stepsStrip.innerHTML = '';
-                stepsStrip.classList.remove('hidden');
-                steps.forEach((s) => {
-                  const chip = document.createElement('span');
-                  chip.className = 'shrink-0 px-2 py-0.5 rounded-full text-[10px] font-mono border ' + (
-                    s.running ? 'bg-white/10 border-white/20 text-slate-200'
-                      : s.waiting ? 'bg-amber-500/15 border-amber-500/35 text-amber-200'
-                      : s.error ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
-                      : 'bg-white/5 border-white/10 text-slate-400'
+
+              if (bgBox && (steps.length > 0 || thoughtTxt || thoughtActive)) {
+                bgBox.classList.remove('hidden');
+                if (bgDot) {
+                  bgDot.className = 'lt-bg-dot' + (
+                    waitingStep ? ' waiting'
+                      : (activeStep || thoughtActive) ? ' running'
+                      : errorStep ? ' error' : ''
                   );
-                  chip.textContent = s.label;
-                  stepsStrip.appendChild(chip);
-                });
+                }
+                if (bgSummary) {
+                  if (activeStep) {
+                    bgSummary.textContent = (activeStep.detail ? `${activeStep.label}: ${activeStep.detail}` : activeStep.label);
+                  } else if (thoughtActive) {
+                    bgSummary.textContent = 'Thinking through steps...';
+                  } else if (waitingStep) {
+                    bgSummary.textContent = `Waiting approval: ${waitingStep.detail || waitingStep.label}`;
+                  } else if (errorStep) {
+                    bgSummary.textContent = `Error in ${errorStep.label}: ${errorStep.detail || 'failed'}`;
+                  } else if (steps.length > 0) {
+                    const last = steps[steps.length - 1];
+                    bgSummary.textContent = last.detail ? `Done · ${last.detail}` : `Completed (${steps.length})`;
+                  } else {
+                    bgSummary.textContent = 'Thinking complete';
+                  }
+                }
+                if (bgMeta) {
+                  const baseCount = steps.length > 0 ? `${steps.length} step${steps.length === 1 ? '' : 's'}` : '';
+                  bgMeta.dataset.baseCount = baseCount;
+                  bgMeta.textContent = baseCount ? `${baseCount} · ${state.bgCollapsed ? 'Show' : 'Hide'}` : (state.bgCollapsed ? 'Show' : 'Hide');
+                }
+                if (bgThinkingEl) {
+                  if (thoughtTxt) {
+                    bgThinkingEl.textContent = thoughtTxt;
+                    bgThinkingEl.classList.remove('hidden');
+                  } else {
+                    bgThinkingEl.textContent = '';
+                    bgThinkingEl.classList.add('hidden');
+                  }
+                }
+                if (bgStepsEl) {
+                  bgStepsEl.innerHTML = '';
+                  steps.forEach((s) => {
+                    const wrap = document.createElement('div');
+                    const row = document.createElement('div');
+                    row.className = 'lt-bg-step';
+                    const mark = document.createElement('span');
+                    mark.textContent = s.running ? '▶' : (s.waiting ? '?' : (s.error ? '✕' : '✓'));
+                    mark.style.color = s.running ? '#10b981' : (s.waiting ? '#f59e0b' : (s.error ? '#fb7185' : '#64748b'));
+                    const labelSpan = document.createElement('span');
+                    labelSpan.className = 'shrink-0 font-semibold';
+                    labelSpan.style.color = s.running ? '#e2e8f0' : '#94a3b8';
+                    labelSpan.textContent = s.label;
+                    row.appendChild(mark);
+                    row.appendChild(labelSpan);
+                    if (s.detail) {
+                      const detSpan = document.createElement('span');
+                      detSpan.className = 'truncate';
+                      detSpan.style.color = s.running ? '#f8fafc' : '#cbd5e1';
+                      detSpan.textContent = s.detail;
+                      row.appendChild(detSpan);
+                    }
+                    wrap.appendChild(row);
+                    if (s.output) {
+                      const outDiv = document.createElement('div');
+                      outDiv.className = 'lt-bg-step-out';
+                      outDiv.textContent = s.output;
+                      wrap.appendChild(outDiv);
+                    }
+                    bgStepsEl.appendChild(wrap);
+                  });
+                }
+                if (bgBody && !state.bgCollapsed) {
+                  bgBody.scrollTop = bgBody.scrollHeight;
+                }
               }
               if (evt.waiting) {
                 state.waitingStep = evt.waiting;
