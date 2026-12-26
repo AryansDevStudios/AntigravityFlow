@@ -1454,6 +1454,12 @@ def _enumerate_coreaudio_endpoint(data_flow: int = 0, target_device: str = "") -
             "devices": devices,
             "_ep_vol": ep_vol,
         }
+    except Exception as e:
+        return {
+            "success": False,
+            "flow": "input" if int(data_flow) == 1 else "output",
+            "error": str(e),
+        }
     finally:
         comtypes.CoUninitialize()
 
