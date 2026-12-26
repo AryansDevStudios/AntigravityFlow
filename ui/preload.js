@@ -112,7 +112,38 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('assistant-stream-event', fn);
   },
   onConfigUpdated: (callback) => ipcRenderer.on('config-updated', (_, cfg) => callback(cfg)),
+  onHistoryUpdated: (callback) => {
+    const fn = (_, evt) => callback(evt);
+    ipcRenderer.on('history-updated', fn);
+    return () => ipcRenderer.removeListener('history-updated', fn);
+  },
+  onConversationsUpdated: (callback) => {
+    const fn = (_, evt) => callback(evt);
+    ipcRenderer.on('conversations-updated', fn);
+    return () => ipcRenderer.removeListener('conversations-updated', fn);
+  },
   onUpdateStatus: (callback) => ipcRenderer.on('update-status', (_, state) => callback(state)),
   onOpenUpdateView: (callback) => ipcRenderer.on('open-update-view', (_, state) => callback(state)),
-  onOpenDashboardView: (callback) => ipcRenderer.on('open-dashboard-view', (_, view) => callback(view))
+  onOpenDashboardView: (callback) => ipcRenderer.on('open-dashboard-view', (_, view) => callback(view)),
+
+  // LiveTalk Real-Time Voice & Desktop Control
+  openLiveTalk: (opts) => ipcRenderer.invoke('open-livetalk', opts),
+  closeLiveTalk: () => ipcRenderer.invoke('close-livetalk'),
+  startLiveTalk: (opts) => ipcRenderer.invoke('livetalk-start', opts),
+  stopLiveTalk: () => ipcRenderer.invoke('livetalk-stop'),
+  getLiveTalkStatus: () => ipcRenderer.invoke('livetalk-status'),
+  controlLiveTalk: (action, payload) => ipcRenderer.invoke('livetalk-control', { action, payload }),
+  resizeLiveTalk: (size) => ipcRenderer.invoke('resize-livetalk', size),
+  setLiveTalkAlwaysOnTop: (flag) => ipcRenderer.invoke('set-livetalk-top', Boolean(flag)),
+  sendLiveTalkMicPcm: (pcmBuf) => ipcRenderer.send('livetalk-mic-pcm', pcmBuf),
+  onLiveTalkAudio: (callback) => {
+    const fn = (_, pcmUint8) => callback(pcmUint8);
+    ipcRenderer.on('livetalk-audio', fn);
+    return () => ipcRenderer.removeListener('livetalk-audio', fn);
+  },
+  onLiveTalkEvent: (callback) => {
+    const fn = (_, evt) => callback(evt);
+    ipcRenderer.on('livetalk-event', fn);
+    return () => ipcRenderer.removeListener('livetalk-event', fn);
+  }
 });

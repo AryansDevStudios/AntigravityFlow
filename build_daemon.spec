@@ -85,6 +85,8 @@ a = Analysis(
         'system_context',
         'prompts',
         'quota_service',
+        'desktop_control',
+        'livetalk_service',
         'uiautomation',
         'retranscribe',
         'offline_fallback',

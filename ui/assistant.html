@@ -727,6 +727,11 @@
           <span id="asst-update-text">Update</span>
         </button>
 
+        <!-- Start LiveTalk Real-Time Call -->
+        <button id="btn-open-livetalk" type="button" aria-label="Start LiveTalk" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0 text-emerald-400" style="background: var(--ctrl-bg); border-color: var(--ctrl-border);" title="Start Antigravity Live Voice Call (Win+Alt+L)">
+          <span data-icon="radio" data-icon-class="w-3.5 h-3.5"></span>
+        </button>
+
         <!-- Unified 5-Tab Customization & Settings Drawer -->
         <button id="btn-toggle-appearance" type="button" aria-label="Customize Panel" class="w-6 h-6 flex items-center justify-center leading-none rounded-lg border transition cursor-pointer shadow-sm shrink-0" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);" title="Customize Dictation, Voice, Prompt, Policy &amp; Window">
           <span data-icon="sliders" data-icon-class="w-3.5 h-3.5"></span>
@@ -4345,6 +4350,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     // System Instructions & Policy Drawer + Appearance Studio
+    document.getElementById('btn-open-livetalk')?.addEventListener('click', () => {
+      if (window.api && window.api.openLiveTalk) window.api.openLiveTalk({ autoStart: true });
+    });
+
     let activeDrawerTab = 'dictation';
     const btnToggleAppearance = document.getElementById('btn-toggle-appearance');
     if (btnToggleAppearance) {

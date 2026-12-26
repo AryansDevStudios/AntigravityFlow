@@ -72,7 +72,7 @@ def resolve_screen_capture_limits(cfg: dict = None) -> tuple:
     return _SCREEN_CAPTURE_PRESETS["720p"]
 
 
-def capture_screen(save_path: str = None, enforce_policy: bool = True) -> dict:
+def capture_screen(save_path: str = None, enforce_policy: bool = True, play_chime: bool = True) -> dict:
     """Captures the primary monitor screen scaled cleanly to the configured preset and returns base64 JPEG."""
     try:
         cfg = db.load_config() if hasattr(db, "load_config") else {}
@@ -80,12 +80,13 @@ def capture_screen(save_path: str = None, enforce_policy: bool = True) -> dict:
             return {"success": False, "error": "Screen Vision is disabled in Settings."}
         max_w, max_h, jpg_quality, res_label = resolve_screen_capture_limits(cfg)
 
-        # Flash visual feedback on desktop
-        try:
-            import winsound
-            winsound.PlaySound("SystemAsterisk", winsound.SND_ALIAS | winsound.SND_ASYNC)
-        except Exception:
-            pass
+        # Flash visual feedback chime on manual/assistant captures, silent during continuous LiveTalk
+        if play_chime:
+            try:
+                import winsound
+                winsound.PlaySound("SystemAsterisk", winsound.SND_ALIAS | winsound.SND_ASYNC)
+            except Exception:
+                pass
 
         captured_box = []
 
@@ -136,7 +137,7 @@ def capture_screen(save_path: str = None, enforce_policy: bool = True) -> dict:
                 try:
                     gdi32.SelectObject(hdc_mem, hbmp)
 
-                    # Dynamically exclude AntigravityFlow windows (pill and assistant) from the capture (< 1ms)
+                    # Dynamically exclude AntigravityFlow windows without clearing existing WDA_EXCLUDEFROMCAPTURE protection
                     excluded_hwnds = []
                     try:
                         def enum_cb(hwnd, lparam):
@@ -149,7 +150,14 @@ def capture_screen(save_path: str = None, enforce_policy: bool = True) -> dict:
                                 user32.GetWindowTextW(hwnd, buff, length + 1)
                                 title = buff.value
                                 if "TkTopLevel" in cls_name or "AntigravityFlow" in title or "AntigravityFlow" in cls_name:
-                                    if user32.SetWindowDisplayAffinity(hwnd, 0x00000011):
+                                    prev_aff = wintypes.DWORD(0)
+                                    has_existing = False
+                                    try:
+                                        if user32.GetWindowDisplayAffinity(hwnd, ctypes.byref(prev_aff)) and int(prev_aff.value) == 0x00000011:
+                                            has_existing = True
+                                    except Exception:
+                                        pass
+                                    if not has_existing and user32.SetWindowDisplayAffinity(hwnd, 0x00000011):
                                         excluded_hwnds.append(hwnd)
                             return True
                         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
@@ -290,7 +298,7 @@ def _truncate_output(text: str, limit: int = 24000) -> str:
     return cleaned[:limit].rstrip() + f"\n... (output truncated at {limit} chars)"
 
 
-def get_effective_execution_mode(cfg: dict = None) -> str:
+def get_effective_execution_mode(cfg: dict = None, surface: str = "assistant") -> str:
     """Resolves AI system command policy into: unrestricted | review_dangerous | always_ask | disabled."""
     if cfg is None:
         try:
@@ -299,9 +307,6 @@ def get_effective_execution_mode(cfg: dict = None) -> str:
             cfg = {}
     if not isinstance(cfg, dict):
         cfg = {}
-    if cfg.get("enable_system_commands", True) is False:
-        return "disabled"
-    raw = str(cfg.get("ai_execution_mode") or "review_dangerous").strip().lower()
     alias_map = {
         "unrestricted": "unrestricted",
         "full": "unrestricted",
@@ -319,6 +324,13 @@ def get_effective_execution_mode(cfg: dict = None) -> str:
         "disabled": "disabled",
         "off": "disabled",
     }
+    if str(surface or "assistant").strip().lower() == "livetalk":
+        lt_raw = str(cfg.get("livetalk_execution_mode") or "unrestricted").strip().lower()
+        if lt_raw not in ("follow_global", "inherit", "global", "default"):
+            return alias_map.get(lt_raw, "unrestricted")
+    if cfg.get("enable_system_commands", True) is False:
+        return "disabled"
+    raw = str(cfg.get("ai_execution_mode") or "review_dangerous").strip().lower()
     return alias_map.get(raw, "review_dangerous")
 
 
@@ -354,7 +366,7 @@ def classify_action_risk(tool_name: str, tool_args: dict = None, command_str: st
     tname = (tool_name or "").strip().lower()
     cmd = (command_str or args.get("command") or "").strip()
 
-    if tname in ("search_files", "list_directory", "read_file", "get_system_info", "fetch_url", "web_search", "screen_vision"):
+    if tname in ("search_files", "list_directory", "read_file", "get_system_info", "fetch_url", "web_search", "screen_vision", "capture_fresh_screen", "get_ui_elements", "list_open_windows"):
         return {
             "risk": "safe",
             "is_dangerous": False,
@@ -362,6 +374,36 @@ def classify_action_risk(tool_name: str, tool_args: dict = None, command_str: st
             "reason": "Read-only inspection tool",
             "requires_approval_in_balanced": False,
             "requires_approval_in_manual": False,
+        }
+
+    if tname in ("move_mouse", "scroll_screen", "focus_window"):
+        return {
+            "risk": "normal",
+            "is_dangerous": False,
+            "categories": ["gui_navigation"],
+            "reason": f"Desktop GUI navigation action ({tname})",
+            "requires_approval_in_balanced": False,
+            "requires_approval_in_manual": True,
+        }
+
+    if tname in ("click_screen", "click_ui_element", "drag_mouse", "type_text", "press_hotkey"):
+        target_hint = " ".join([
+            str(args.get("name") or ""),
+            str(args.get("keys") or ""),
+            str(args.get("text") or ""),
+            str(args.get("window_title") or ""),
+        ]).lower()
+        is_danger_gui = any(
+            k in target_hint
+            for k in ("delete", "remove", "uninstall", "format", "shutdown", "restart", "erase", "alt+f4", "win+r", "reset all", "clear all")
+        )
+        return {
+            "risk": "dangerous" if is_danger_gui else "normal",
+            "is_dangerous": is_danger_gui,
+            "categories": ["gui_destructive" if is_danger_gui else "gui_input"],
+            "reason": "Potentially destructive GUI input target" if is_danger_gui else f"Desktop GUI interaction ({tname})",
+            "requires_approval_in_balanced": is_danger_gui,
+            "requires_approval_in_manual": True,
         }
 
     categories = []
@@ -802,16 +844,61 @@ def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: boo
             target = os.path.expandvars(os.path.expanduser(args.get("path") or args.get("app") or args.get("target", "")))
             if not target:
                 return {"success": False, "tool": tool_name, "error": "Path or application name required"}
+            # Launch detached on Windows so GUI apps (e.g. Chrome) never stall waiting on inherited PowerShell pipes
+            launch_err = ""
+            if os.name == "nt":
+                try:
+                    os.startfile(target)
+                    return {
+                        "success": True,
+                        "tool": tool_name,
+                        "target": target,
+                        "stdout": f"Launched {target}",
+                        "stderr": "",
+                        "exit_code": 0,
+                        "duration": round(time.time() - start_time, 2),
+                    }
+                except Exception as os_err:
+                    launch_err = str(os_err)
+                try:
+                    flags = (
+                        getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+                        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                        | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                    )
+                    subprocess.Popen(
+                        [target],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=flags,
+                        close_fds=True,
+                    )
+                    return {
+                        "success": True,
+                        "tool": tool_name,
+                        "target": target,
+                        "stdout": f"Launched {target}",
+                        "stderr": "",
+                        "exit_code": 0,
+                        "duration": round(time.time() - start_time, 2),
+                    }
+                except Exception as popen_err:
+                    launch_err = launch_err or str(popen_err)
             safe_target = target.replace("'", "''")
-            res = execute_system_command(f"Start-Process '{safe_target}'", enforce_policy=False)
+            res = execute_system_command(
+                f"Start-Process -FilePath '{safe_target}'",
+                enforce_policy=False,
+                timeout=8,
+            )
             return {
                 "success": res["success"],
                 "tool": tool_name,
                 "target": target,
-                "stdout": res["stdout"],
-                "stderr": res["stderr"],
+                "stdout": res["stdout"] or (f"Launched {target}" if res["success"] else ""),
+                "stderr": res["stderr"] or (launch_err if not res["success"] else ""),
                 "exit_code": res["exit_code"],
-                "duration": res["duration"]
+                "duration": round(time.time() - start_time, 2),
             }
 
         elif tool_name == "get_system_info":
@@ -905,6 +992,125 @@ def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: boo
                 "exit_code": cmd_res["exit_code"],
                 "duration": cmd_res["duration"]
             }
+        elif tool_name == "capture_fresh_screen":
+            cap = capture_screen(enforce_policy=False, play_chime=False)
+            if not cap.get("success") or not cap.get("file_path") or not os.path.exists(cap["file_path"]):
+                return {"success": False, "tool": tool_name, "error": cap.get("error") or "Fresh screen capture failed"}
+            fp = cap["file_path"]
+            mime_type = "image/png" if fp.lower().endswith(".png") else "image/jpeg"
+            with open(fp, "rb") as f:
+                raw_b64 = base64.b64encode(f.read()).decode("ascii")
+            app_nm, win_tl = system_context.get_fast_foreground_app_info()
+            return {
+                "success": True,
+                "tool": tool_name,
+                "width": cap.get("width"),
+                "height": cap.get("height"),
+                "active_app": app_nm,
+                "active_window_title": win_tl,
+                "duration": round(time.time() - start_time, 2),
+                "_media_item": {"mimeType": mime_type, "inlineData": raw_b64},
+            }
+        elif tool_name == "list_open_windows":
+            import desktop_control
+            res = desktop_control.list_open_windows(max_windows=int(args.get("max_windows") or 35))
+            res["tool"] = tool_name
+            res["duration"] = round(time.time() - start_time, 2)
+            return res
+        elif tool_name == "focus_window":
+            import desktop_control
+            res = desktop_control.focus_window(
+                title_query=str(args.get("title_query") or args.get("title") or ""),
+                process_name=str(args.get("process_name") or args.get("process") or ""),
+                hwnd=int(args.get("hwnd") or 0),
+            )
+            res["tool"] = tool_name
+            res["duration"] = round(time.time() - start_time, 2)
+            return res
+        elif tool_name == "get_ui_elements":
+            import desktop_control
+            res = desktop_control.get_ui_elements(
+                max_elements=int(args.get("max_elements") or 45),
+                window_title_filter=str(args.get("window_title") or ""),
+            )
+            res["tool"] = tool_name
+            res["duration"] = round(time.time() - start_time, 2)
+            return res
+        elif tool_name == "click_screen":
+            import desktop_control
+            res = desktop_control.click_screen(
+                x=float(args.get("x", 500)),
+                y=float(args.get("y", 500)),
+                button=str(args.get("button") or "left"),
+                clicks=int(args.get("clicks") or 1),
+                coord_space=str(args.get("coord_space") or "normalized_1000"),
+            )
+            res["tool"] = tool_name
+            res["duration"] = round(time.time() - start_time, 2)
+            return res
+        elif tool_name == "click_ui_element":
+            import desktop_control
+            res = desktop_control.click_ui_element(
+                name=str(args.get("name") or ""),
+                control_type=str(args.get("control_type") or ""),
+                window_title=str(args.get("window_title") or ""),
+                double_click=bool(args.get("double_click", False)),
+                right_click=bool(args.get("right_click", False)),
+            )
+            res["tool"] = tool_name
+            res["duration"] = round(time.time() - start_time, 2)
+            return res
+        elif tool_name == "move_mouse":
+            import desktop_control
+            res = desktop_control.move_mouse(
+                x=float(args.get("x", 500)),
+                y=float(args.get("y", 500)),
+                coord_space=str(args.get("coord_space") or "normalized_1000"),
+            )
+            res["tool"] = tool_name
+            res["duration"] = round(time.time() - start_time, 2)
+            return res
+        elif tool_name == "drag_mouse":
+            import desktop_control
+            res = desktop_control.drag_mouse(
+                start_x=float(args.get("start_x", 500)),
+                start_y=float(args.get("start_y", 500)),
+                end_x=float(args.get("end_x", 500)),
+                end_y=float(args.get("end_y", 500)),
+                button=str(args.get("button") or "left"),
+                coord_space=str(args.get("coord_space") or "normalized_1000"),
+            )
+            res["tool"] = tool_name
+            res["duration"] = round(time.time() - start_time, 2)
+            return res
+        elif tool_name == "scroll_screen":
+            import desktop_control
+            res = desktop_control.scroll_screen(
+                delta_y=int(args.get("delta_y", -3)),
+                delta_x=int(args.get("delta_x", 0)),
+                x=float(args["x"]) if args.get("x") is not None else None,
+                y=float(args["y"]) if args.get("y") is not None else None,
+                coord_space=str(args.get("coord_space") or "normalized_1000"),
+            )
+            res["tool"] = tool_name
+            res["duration"] = round(time.time() - start_time, 2)
+            return res
+        elif tool_name == "type_text":
+            import desktop_control
+            res = desktop_control.type_text(
+                text=str(args.get("text") or ""),
+                press_enter=bool(args.get("press_enter", False)),
+                clear_first=bool(args.get("clear_first", False)),
+            )
+            res["tool"] = tool_name
+            res["duration"] = round(time.time() - start_time, 2)
+            return res
+        elif tool_name == "press_hotkey":
+            import desktop_control
+            res = desktop_control.press_hotkey(keys=str(args.get("keys") or ""))
+            res["tool"] = tool_name
+            res["duration"] = round(time.time() - start_time, 2)
+            return res
         else:
             return {"success": False, "tool": tool_name, "error": f"Unknown MCP tool: {tool_name}"}
     except Exception as e:
@@ -1614,6 +1820,150 @@ _READONLY_TOOLS = [
     },
 ]
 
+_GUI_READONLY_TOOLS = [
+    {
+        "name": "capture_fresh_screen",
+        "description": "Capture a fresh screenshot of the current Windows desktop so you can inspect the screen or verify the effect of a UI click/command.",
+        "jsonSchemaString": json.dumps({"type": "object", "properties": {}, "required": []}),
+    },
+    {
+        "name": "list_open_windows",
+        "description": "List visible open application windows with titles, process names, and minimize/foreground state.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "max_windows": {"type": "integer", "description": "Maximum windows to list (default 35)"},
+            },
+            "required": [],
+        }),
+    },
+    {
+        "name": "get_ui_elements",
+        "description": "Inspect interactive UI controls (buttons, inputs, tabs, menus) with names and normalized 0..1000 coordinates in the active or named window.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "window_title": {"type": "string", "description": "Optional substring of target window title"},
+                "max_elements": {"type": "integer", "description": "Maximum elements (default 45)"},
+            },
+            "required": [],
+        }),
+    },
+]
+
+_GUI_MUTATING_TOOLS = [
+    {
+        "name": "focus_window",
+        "description": "Bring an open Windows application window to the foreground (restoring it if minimized).",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "title_query": {"type": "string", "description": "Window title substring"},
+                "process_name": {"type": "string", "description": "Process executable name such as chrome.exe or code.exe"},
+            },
+            "required": [],
+        }),
+    },
+    {
+        "name": "click_ui_element",
+        "description": "Locate a named Windows UI control (button, tab, menu item, input box) via UI Automation and click it cleanly.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Visible label or AutomationId of the control"},
+                "control_type": {"type": "string", "description": "Optional control type filter: Button, Edit, MenuItem, TabItem, CheckBox, ListItem"},
+                "window_title": {"type": "string", "description": "Optional window title substring"},
+                "double_click": {"type": "boolean", "description": "Set true for double-click"},
+                "right_click": {"type": "boolean", "description": "Set true for right-click context menu"},
+            },
+            "required": ["name"],
+        }),
+    },
+    {
+        "name": "click_screen",
+        "description": "Click mouse at screen coordinates (defaults to normalized_1000 where x,y are 0..1000 from top-left to bottom-right of primary screen).",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "x": {"type": "number", "description": "X coordinate (0..1000 in normalized_1000)"},
+                "y": {"type": "number", "description": "Y coordinate (0..1000 in normalized_1000)"},
+                "button": {"type": "string", "description": "left, right, or middle (default left)"},
+                "clicks": {"type": "integer", "description": "Click count: 1 single, 2 double (default 1)"},
+                "coord_space": {"type": "string", "description": "normalized_1000 (default), normalized_1, or pixels"},
+            },
+            "required": ["x", "y"],
+        }),
+    },
+    {
+        "name": "move_mouse",
+        "description": "Move the mouse cursor to screen coordinates (normalized_1000 by default).",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "coord_space": {"type": "string"},
+            },
+            "required": ["x", "y"],
+        }),
+    },
+    {
+        "name": "drag_mouse",
+        "description": "Press and drag mouse from start_x,start_y to end_x,end_y (normalized_1000 by default).",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "start_x": {"type": "number"},
+                "start_y": {"type": "number"},
+                "end_x": {"type": "number"},
+                "end_y": {"type": "number"},
+                "button": {"type": "string"},
+                "coord_space": {"type": "string"},
+            },
+            "required": ["start_x", "start_y", "end_x", "end_y"],
+        }),
+    },
+    {
+        "name": "scroll_screen",
+        "description": "Scroll mouse wheel vertically (negative delta_y scrolls down, positive scrolls up) or horizontally.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "delta_y": {"type": "integer", "description": "Vertical scroll notches (e.g. -4 down, 4 up)"},
+                "delta_x": {"type": "integer", "description": "Optional horizontal scroll notches"},
+                "x": {"type": "number", "description": "Optional X to hover before scrolling"},
+                "y": {"type": "number", "description": "Optional Y to hover before scrolling"},
+                "coord_space": {"type": "string"},
+            },
+            "required": ["delta_y"],
+        }),
+    },
+    {
+        "name": "type_text",
+        "description": "Type text directly into the currently focused field or editor cleanly without polling the clipboard history.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "description": "Text to enter"},
+                "press_enter": {"type": "boolean", "description": "Press Enter after typing"},
+                "clear_first": {"type": "boolean", "description": "Select-all and clear existing text first"},
+            },
+            "required": ["text"],
+        }),
+    },
+    {
+        "name": "press_hotkey",
+        "description": "Send a keyboard shortcut or key such as 'ctrl+c', 'ctrl+v', 'alt+tab', 'win+r', 'enter', or 'esc'.",
+        "jsonSchemaString": json.dumps({
+            "type": "object",
+            "properties": {
+                "keys": {"type": "string", "description": "Key combination like 'ctrl+s' or 'enter'"},
+            },
+            "required": ["keys"],
+        }),
+    },
+]
+
 _MUTATING_TOOLS = [
     {
         "name": "write_file",
@@ -1663,8 +2013,15 @@ _MUTATING_TOOLS = [
 ]
 
 
-def _get_assistant_tools(enable_system_commands: bool) -> list:
-    return (_READONLY_TOOLS + _MUTATING_TOOLS) if enable_system_commands else list(_READONLY_TOOLS)
+def _get_assistant_tools(enable_system_commands: bool, include_gui_tools: bool = True) -> list:
+    tools = list(_READONLY_TOOLS)
+    if include_gui_tools:
+        tools.extend(_GUI_READONLY_TOOLS)
+    if enable_system_commands:
+        tools.extend(_MUTATING_TOOLS)
+        if include_gui_tools:
+            tools.extend(_GUI_MUTATING_TOOLS)
+    return tools
 
 
 def _prune_session_messages(messages: list) -> list:
@@ -1875,6 +2232,32 @@ def _build_mcp_step_record(step_num: int, tool_name: str, tool_args: dict, mcp_r
             "command": f"web_search('{q_str}')",
             "stdout": f"Found {len(results)} web sources",
             "preview": json.dumps(results[:3], indent=2)[:350],
+            "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
+            "exit_code": 0 if mcp_res.get("success") else 1,
+            "duration": mcp_res.get("duration", 0.0),
+        }
+    if tool_name == "capture_fresh_screen":
+        return {
+            "step": step_num,
+            "type": "screen_vision",
+            "action": "capture_fresh_screen",
+            "tool": "capture_fresh_screen",
+            "target": f"{mcp_res.get('active_app', 'Desktop')} ({mcp_res.get('width', '?')}x{mcp_res.get('height', '?')})",
+            "command": "capture_fresh_screen()",
+            "stdout": f"Captured {mcp_res.get('width', '?')}x{mcp_res.get('height', '?')} desktop view ({mcp_res.get('active_window_title') or mcp_res.get('active_app', '')})",
+            "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
+            "exit_code": 0 if mcp_res.get("success") else 1,
+            "duration": mcp_res.get("duration", 0.0),
+        }
+    if tool_name in ("click_screen", "click_ui_element", "move_mouse", "drag_mouse", "scroll_screen", "type_text", "press_hotkey", "focus_window", "get_ui_elements", "list_open_windows"):
+        return {
+            "step": step_num,
+            "type": "gui_action",
+            "action": tool_name,
+            "tool": tool_name,
+            "target": str(tool_args.get("name") or tool_args.get("title_query") or tool_args.get("keys") or tool_args.get("text") or ""),
+            "command": _format_action_command(tool_name, tool_args),
+            "stdout": json.dumps({k: v for k, v in mcp_res.items() if k not in ("elements", "windows")}, ensure_ascii=False)[:320] if mcp_res.get("success") else "",
             "stderr": mcp_res.get("error", "") if not mcp_res.get("success") else "",
             "exit_code": 0 if mcp_res.get("success") else 1,
             "duration": mcp_res.get("duration", 0.0),
@@ -2187,7 +2570,22 @@ def _invoke_assistant_model(
 
 _PENDING_APPROVALS_LOCK = threading.Lock()
 _PENDING_APPROVALS = {}
-_MUTATING_TOOL_NAMES = ("execute_powershell", "execute_command", "run_python", "launch_app", "open_file", "write_file")
+_MUTATING_TOOL_NAMES = (
+    "execute_powershell",
+    "execute_command",
+    "run_python",
+    "launch_app",
+    "open_file",
+    "write_file",
+    "focus_window",
+    "click_ui_element",
+    "click_screen",
+    "move_mouse",
+    "drag_mouse",
+    "scroll_screen",
+    "type_text",
+    "press_hotkey",
+)
 
 
 def _should_require_approval(exec_mode: str, tool_name: str, tool_args: dict, command_str: str = "") -> tuple:
@@ -2404,6 +2802,7 @@ def _run_assistant_agent_loop(
     pending_tool_queue: list = None,
     step_idx_start: int = 1,
     on_event=None,
+    cancel_event=None,
 ) -> dict:
     """Runs multi-step native/fenced tool execution with human-approval pause & resume."""
     exec_mode = state_ctx["exec_mode"]
@@ -2503,7 +2902,9 @@ def _run_assistant_agent_loop(
         else:
             current_tool_calls = []
 
-    for step_idx in range(step_idx_start, 7):
+    for step_idx in range(step_idx_start, 8):
+        if cancel_event is not None and cancel_event.is_set():
+            return {"success": False, "cancelled": True, "error": "Interrupted by user"}
         # Case A: Native structured toolCalls from GetModelResponse
         if current_tool_calls:
             model_msg = {
@@ -2518,7 +2919,10 @@ def _run_assistant_agent_loop(
             working_messages.append(model_msg)
             turn_messages.append(model_msg)
 
+            fresh_media_to_append = []
             for idx, tc in enumerate(current_tool_calls):
+                if cancel_event is not None and cancel_event.is_set():
+                    return {"success": False, "cancelled": True, "error": "Interrupted by user"}
                 tc_id = tc.get("id") or tc.get("name") or f"call_{step_idx}"
                 tc_name = tc.get("name") or ""
                 try:
@@ -2566,6 +2970,19 @@ def _run_assistant_agent_loop(
                         )
                     _emit_stream_event(on_event, "status", stage="tool", label=f"Running {tc_name}...")
                     tool_result_obj, step_rec = _execute_tool_item(tc_name, tc_args)
+                    if isinstance(tool_result_obj, dict) and "_media_item" in tool_result_obj:
+                        media_item = tool_result_obj.pop("_media_item", None)
+                        if isinstance(media_item, dict) and media_item.get("inlineData"):
+                            fresh_media_to_append.append(media_item)
+                            _emit_stream_event(
+                                on_event,
+                                "screen_preview",
+                                data_url=f"data:{media_item.get('mimeType', 'image/jpeg')};base64,{media_item['inlineData']}",
+                                width=tool_result_obj.get("width"),
+                                height=tool_result_obj.get("height"),
+                                active_app=tool_result_obj.get("active_app", ""),
+                                active_window_title=tool_result_obj.get("active_window_title", ""),
+                            )
                     step_rec["step"] = current_step_num
                     steps_executed.append(step_rec)
                     if tc_name == "web_search" and isinstance(tool_result_obj.get("results"), list):
@@ -2591,6 +3008,17 @@ def _run_assistant_agent_loop(
                 working_messages.append(tool_msg)
                 turn_messages.append(tool_msg)
 
+            for m_item in fresh_media_to_append[-1:]:
+                obs_msg = {
+                    "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER",
+                    "text": "[FRESH SCREENSHOT CAPTURED FOR VISUAL INSPECTION]",
+                    "media": [m_item],
+                }
+                working_messages.append(obs_msg)
+                turn_messages.append(obs_msg)
+
+            if cancel_event is not None and cancel_event.is_set():
+                return {"success": False, "cancelled": True, "error": "Interrupted by user"}
             _emit_stream_event(on_event, "status", stage="model", label="Analyzing output...")
             res_obj = _invoke_assistant_model(
                 "",
@@ -3047,6 +3475,11 @@ def query_gemini_assistant(
     mode: str = None,
     persist_history: bool = True,
     on_event=None,
+    surface: str = "assistant",
+    allow_gui_tools: bool = True,
+    cancel_event=None,
+    allow_screen_vision: bool = None,
+    execution_mode_override: str = None,
 ) -> dict:
     """Queries Gemini directly via GetModelResponse with multi-turn encrypted thinking memory
     (thinkingSignature), persistent conversation history, inline vision, and approval-gated tool execution."""
@@ -3082,13 +3515,21 @@ def query_gemini_assistant(
     requested_model = model or cfg.get("ai_assistant_model") or default_live_asst
     target_model = llm_refiner.resolve_model_id(requested_model, default=default_live_asst)
     target_thinking_level = thinking_level or cfg.get("ai_assistant_thinking_level") or "high"
-    exec_mode = get_effective_execution_mode(cfg)
+    if execution_mode_override:
+        exec_mode = get_effective_execution_mode({**cfg, "livetalk_execution_mode": execution_mode_override, "ai_execution_mode": execution_mode_override}, surface=surface)
+    else:
+        exec_mode = get_effective_execution_mode(cfg, surface=surface)
     enable_system_commands = (exec_mode != "disabled")
-    enable_screen_vision = cfg.get("enable_screen_vision", True)
+    if allow_screen_vision is not None:
+        enable_screen_vision = bool(allow_screen_vision)
+    else:
+        enable_screen_vision = True if surface == "livetalk" else cfg.get("enable_screen_vision", True)
 
-    resolved_mode = mode or cfg.get("ai_assistant_mode", "general")
+    resolved_mode = mode or ("livetalk" if surface == "livetalk" else cfg.get("ai_assistant_mode", "general"))
     if system_instruction and system_instruction.strip():
         instruction = system_instruction.strip()
+    elif surface == "livetalk" or resolved_mode == "livetalk":
+        instruction = prompts.get_livetalk_system_prompt(cfg)
     else:
         saved_presets = cfg.get("ai_assistant_presets", {}) if isinstance(cfg.get("ai_assistant_presets"), dict) else {}
         if resolved_mode == "custom":
@@ -3272,7 +3713,7 @@ def query_gemini_assistant(
 
     if not raw_b64 and is_screen_req and enable_screen_vision:
         _emit_stream_event(on_event, "status", stage="screen", label="Capturing active screen...")
-        captured = capture_screen(enforce_policy=False)
+        captured = capture_screen(enforce_policy=False, play_chime=(surface != "livetalk"))
         if captured.get("success"):
             snap_path = captured.get("file_path")
         if snap_path and os.path.exists(snap_path):
@@ -3340,24 +3781,30 @@ def query_gemini_assistant(
         approval_note = "Approval Policy: UNRESTRICTED FULL AUTOMATION — tools and commands run autonomously."
 
     if enable_system_commands:
+        gui_note = (
+            " You also have full Windows GUI control tools (`capture_fresh_screen`, `list_open_windows`, `get_ui_elements`, "
+            "`focus_window`, `click_ui_element`, `click_screen`, `move_mouse`, `drag_mouse`, `scroll_screen`, `type_text`, `press_hotkey`)."
+            if allow_gui_tools else ""
+        )
         tool_policy_note = (
             "\n--- SYSTEM & TOOL CAPABILITIES ---\n"
             "You have direct deterministic tools (`web_search`, `fetch_url`, `search_files`, `list_directory`, `read_file`, `write_file`, "
-            "`launch_app`, `get_system_info`, `execute_powershell`, `run_python`). All commands execute silently "
+            "`launch_app`, `get_system_info`, `execute_powershell`, `run_python`)." + gui_note + " All commands execute silently "
             "without console popup windows. Proactively use `web_search` (and `fetch_url` when deeper detail helps) whenever the user asks about "
             "current news, live facts, recent releases, weather, prices, or uncertain external topics. Use native tool calls whenever you need to "
-            "inspect files, run Python/PowerShell, check system status, or launch apps.\n"
+            "inspect files, run Python/PowerShell, check system status, launch apps, or interact with the desktop GUI.\n"
             f"{approval_note}\n"
         )
     else:
+        gui_ro_note = " Plus GUI inspection (`capture_fresh_screen`, `list_open_windows`, `get_ui_elements`)." if allow_gui_tools else ""
         tool_policy_note = (
             "\n--- SYSTEM TOOL RESTRICTED POLICY ---\n"
-            "NOTICE: System command execution (`execute_powershell`, `run_python`), application launching (`launch_app`), and file writes "
+            "NOTICE: System command execution (`execute_powershell`, `run_python`), application launching (`launch_app`), GUI input, and file writes "
             "(`write_file`) are DISABLED by user policy in Settings. Read-only tools (`web_search`, `fetch_url`, `search_files`, "
-            "`list_directory`, `read_file`, `get_system_info`) remain available—use `web_search` automatically when live web knowledge is needed.\n"
+            "`list_directory`, `read_file`, `get_system_info`)" + gui_ro_note + " remain available—use `web_search` automatically when live web knowledge is needed.\n"
         )
     system_prompt_full = f"{instruction.strip()}\n{tool_policy_note}"
-    tools_def = _get_assistant_tools(bool(enable_system_commands))
+    tools_def = _get_assistant_tools(bool(enable_system_commands), include_gui_tools=bool(allow_gui_tools))
 
     turn_parts = []
     if web_citations:
@@ -3440,6 +3887,8 @@ def query_gemini_assistant(
                 steps=list(steps_executed),
             )
 
+        if cancel_event is not None and cancel_event.is_set():
+            return {"success": False, "cancelled": True, "error": "Interrupted by user"}
         _emit_stream_event(on_event, "status", stage="model", label="Thinking...")
         res_obj = _invoke_assistant_model(
             clean_prompt,
@@ -3450,6 +3899,8 @@ def query_gemini_assistant(
             tools=tools_def,
             thinking_level=target_thinking_level,
         )
+        if cancel_event is not None and cancel_event.is_set():
+            return {"success": False, "cancelled": True, "error": "Interrupted by user"}
         if not res_obj.get("ok") or (not res_obj.get("response") and not res_obj.get("toolCalls")):
             err_res = {"success": False, "error": res_obj.get("error") or "Empty model response"}
             if res_obj.get("logged_out"):
@@ -3503,6 +3954,7 @@ def query_gemini_assistant(
             pending_tool_queue=None,
             step_idx_start=1,
             on_event=on_event,
+            cancel_event=cancel_event,
         )
     except Exception as e:
         return {"success": False, "error": str(e)}

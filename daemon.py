@@ -1287,7 +1287,7 @@ def notify_assistant_bridge(action: str, text: str = "", state: str = "idle"):
     payload = {"action": action, "text": text, "state": state}
     if _post_ui_bridge(payload, timeout=0.35):
         return
-    if action in ("summon", "query", "show", "toggle", "show-dashboard", "check-updates") or (
+    if action in ("summon", "query", "show", "toggle", "show-dashboard", "check-updates", "livetalk-toggle", "livetalk-open") or (
         action == "voice-state" and state != "idle"
     ):
         _ensure_ui_and_replay_bridge(payload)
@@ -1302,6 +1302,81 @@ def is_conversational_query(text: str) -> bool:
     if any(t.startswith(s) for s in question_starters) or t.endswith("?"):
         return True
     return False
+
+def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None) -> tuple[int, dict]:
+    """Dispatches authenticated /desktop/* HTTP requests to Per-Monitor DPI desktop_control."""
+    import desktop_control
+
+    data = dict(payload or {})
+    query = dict(qs or {})
+
+    def _q_str(key: str, default: str = "") -> str:
+        if key in data and data[key] is not None:
+            return str(data[key])
+        vals = query.get(key)
+        return str(vals[0]) if vals else default
+
+    def _q_bool(key: str, default: bool = True) -> bool:
+        if key in data and data[key] is not None:
+            val = data[key]
+            if isinstance(val, bool):
+                return val
+            return str(val).strip().lower() not in ("0", "false", "no", "off")
+        vals = query.get(key)
+        if vals:
+            return str(vals[0]).strip().lower() not in ("0", "false", "no", "off")
+        return default
+
+    if req_path == "/desktop/inspect":
+        return 200, desktop_control.capture_annotated_screen(
+            window_title_filter=_q_str("title", ""),
+            save_path=_q_str("save_path", ""),
+            draw_grid=_q_bool("draw_grid", True),
+            draw_marks=_q_bool("draw_marks", True),
+            include_uia=_q_bool("include_uia", True),
+        )
+    if req_path == "/desktop/windows":
+        max_w = int(data.get("max_windows") or (query.get("max_windows") or [25])[0] or 25)
+        return 200, desktop_control.list_open_windows(max_windows=max_w)
+    if req_path == "/desktop/clipboard":
+        act = str(data.get("action") or "").strip().lower()
+        if "text" in data or act in ("write", "set", "paste"):
+            return 200, desktop_control.write_clipboard(
+                text=str(data.get("text") or ""),
+                paste_now=_q_bool("paste_now", act == "paste"),
+                press_enter=_q_bool("press_enter", False),
+            )
+        return 200, desktop_control.read_clipboard()
+    if req_path == "/desktop/launch":
+        return 200, desktop_control.launch_app_and_focus(
+            target=str(data.get("target") or data.get("url") or data.get("app") or ""),
+            args=str(data.get("args") or ""),
+            title_hint=str(data.get("title_hint") or data.get("title") or ""),
+            process_hint=str(data.get("process_hint") or data.get("process") or ""),
+            wait_sec=float(data.get("wait_sec") if data.get("wait_sec") is not None else 4.5),
+            dry_run=bool(data.get("dry_run", False)),
+        )
+    if req_path == "/desktop/act":
+        res = desktop_control.run_desktop_sequence(
+            [data],
+            stop_on_error=True,
+            default_delay_ms=0,
+            dry_run=bool(data.get("dry_run", False)),
+        )
+        first = (res.get("results") or [{}])[0]
+        if first:
+            first.setdefault("success", bool(res.get("success")))
+            return 200, first
+        return 200, res
+    if req_path == "/desktop/seq":
+        return 200, desktop_control.run_desktop_sequence(
+            steps=list(data.get("steps") or []),
+            stop_on_error=bool(data.get("stop_on_error", True)),
+            default_delay_ms=int(data.get("default_delay_ms") if data.get("default_delay_ms") is not None else 110),
+            dry_run=bool(data.get("dry_run", False)),
+        )
+    return 404, {"success": False, "error": f"Unknown desktop endpoint: {req_path}"}
+
 
 def start_daemon_control_server(daemon_instance, port=48198):
     """Starts a multi-threaded, token-authenticated local HTTP server for Electron to trigger
@@ -1320,15 +1395,26 @@ def start_daemon_control_server(daemon_instance, port=48198):
         def log_message(self, format, *args):
             pass
 
+        def _drain_small_body(self, max_bytes: int = 65536):
+            try:
+                cl = int(self.headers.get("Content-Length", 0) or 0)
+                if 0 < cl <= max_bytes:
+                    self.rfile.read(cl)
+            except Exception:
+                pass
+
         def _authorize(self, require_token: bool = True) -> bool:
             if not _is_allowed_local_host(self.headers.get("Host", "")):
+                self._drain_small_body()
                 self._send_json(403, {"success": False, "error": "Forbidden host"})
                 return False
             if self.headers.get("Origin"):
+                self._drain_small_body()
                 self._send_json(403, {"success": False, "error": "Cross-origin requests are not allowed"})
                 return False
             sec_fetch = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
             if sec_fetch and sec_fetch != "none":
+                self._drain_small_body()
                 self._send_json(403, {"success": False, "error": "Browser fetch requests are not allowed"})
                 return False
             if not require_token:
@@ -1341,6 +1427,7 @@ def start_daemon_control_server(daemon_instance, port=48198):
             refreshed = get_bridge_token(force_reload=True)
             if refreshed and provided and hmac.compare_digest(provided, refreshed):
                 return True
+            self._drain_small_body()
             self._send_json(401, {"success": False, "error": "Unauthorized local bridge request"})
             return False
 
@@ -1477,6 +1564,39 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     pass
                 finally:
                     daemon_instance.unregister_voice_listener(q)
+                return
+            elif req_path == "/livetalk/status":
+                lt_mgr = daemon_instance.get_livetalk_manager()
+                self._send_json(200, lt_mgr.get_status())
+                return
+            elif req_path == "/livetalk/events":
+                lt_mgr = daemon_instance.get_livetalk_manager()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
+                self.send_header('Cache-Control', 'no-cache')
+                self.end_headers()
+                q = lt_mgr.register_listener()
+                try:
+                    snap = lt_mgr.get_status()
+                    snap["type"] = "status"
+                    self.wfile.write((json.dumps(snap, ensure_ascii=False) + "\n").encode("utf-8"))
+                    self.wfile.flush()
+                    while not getattr(daemon_instance, "_shutting_down", False):
+                        try:
+                            evt = q.get(timeout=12.0)
+                        except queue.Empty:
+                            evt = {"type": "ping", "active": bool(lt_mgr.active), "state": lt_mgr.state}
+                        self.wfile.write((json.dumps(evt, ensure_ascii=False) + "\n").encode("utf-8"))
+                        self.wfile.flush()
+                except Exception:
+                    pass
+                finally:
+                    lt_mgr.unregister_listener(q)
+                return
+            elif req_path.startswith("/desktop/"):
+                qs = parse_qs(parsed_url.query or "")
+                code, resp = _dispatch_desktop_http(req_path, payload=None, qs=qs)
+                self._send_json(code, resp)
                 return
             self._send_json(404, {"success": False, "error": "Not found"})
 
@@ -1866,6 +1986,95 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     threading.Thread(target=daemon_instance.trigger_undo_last_paste, daemon=True).start()
                     self._send_json(200, {"success": True})
                     return
+                elif req_path == "/livetalk/start":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    res = lt_mgr.start(
+                        conversation_id=data.get("conversation_id"),
+                        voice=data.get("voice"),
+                        model=data.get("model"),
+                        permission_preset=data.get("permission_preset"),
+                        playback_speed=data.get("playback_speed"),
+                        force_new=bool(data.get("force_new", False)),
+                        client_audio=bool(data.get("client_audio", False)),
+                    )
+                    self._send_json(200, res)
+                    return
+                elif req_path == "/livetalk/stop":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self._send_json(200, lt_mgr.stop())
+                    return
+                elif req_path == "/livetalk/toggle":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    res = lt_mgr.stop() if lt_mgr.active else lt_mgr.start(
+                        conversation_id=data.get("conversation_id"),
+                        voice=data.get("voice"),
+                        model=data.get("model"),
+                        permission_preset=data.get("permission_preset"),
+                        playback_speed=data.get("playback_speed"),
+                        client_audio=bool(data.get("client_audio", False)),
+                    )
+                    self._send_json(200, res)
+                    return
+                elif req_path == "/livetalk/new-chat":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    client_flag = data.get("client_audio")
+                    self._send_json(200, lt_mgr.new_conversation(client_audio=(None if client_flag is None else bool(client_flag))))
+                    return
+                elif req_path == "/livetalk/mute":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self._send_json(200, lt_mgr.set_muted(bool(data.get("muted", not lt_mgr.muted))))
+                    return
+                elif req_path == "/livetalk/speaker-mute":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self._send_json(200, lt_mgr.set_speaker_muted(bool(data.get("muted", not lt_mgr.speaker_muted))))
+                    return
+                elif req_path == "/livetalk/speed":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self._send_json(200, lt_mgr.set_playback_speed(data.get("speed", 1.0)))
+                    return
+                elif req_path == "/livetalk/voice":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self._send_json(200, lt_mgr.set_voice_persona(data.get("voice", "Fola")))
+                    return
+                elif req_path == "/livetalk/model":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self._send_json(200, lt_mgr.set_model(data.get("model", "")))
+                    return
+                elif req_path == "/livetalk/policy":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self._send_json(200, lt_mgr.set_permission_preset(data.get("permission_preset") or data.get("mode") or "turbo"))
+                    return
+                elif req_path == "/livetalk/text":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self._send_json(200, lt_mgr.submit_text_turn(
+                        text=data.get("text", ""),
+                        attach_screen=bool(data.get("attach_screen", False)),
+                        image_data_url=str(data.get("image_data_url") or ""),
+                    ))
+                    return
+                elif req_path == "/livetalk/approval":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self._send_json(200, lt_mgr.resolve_approval(
+                        step_index=int(data.get("step_index") or 0),
+                        approved=bool(data.get("approved", False)),
+                        proposed_cmd=str(data.get("command") or ""),
+                        interaction_type=str(data.get("interaction_type") or "runCommand"),
+                        trajectory_id=str(data.get("trajectory_id") or ""),
+                    ))
+                    return
+                elif req_path == "/livetalk/client-state":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self._send_json(200, lt_mgr.set_client_state(
+                        state=str(data.get("state") or ""),
+                        cascade_id=str(data.get("cascade_id") or ""),
+                        error=str(data.get("error") or ""),
+                    ))
+                    return
+                elif req_path.startswith("/desktop/"):
+                    qs = parse_qs(parsed_url.query or "")
+                    code, resp = _dispatch_desktop_http(req_path, payload=data, qs=qs)
+                    self._send_json(code, resp)
+                    return
 
                 action = data.get('action', 'toggle')
                 session_type = data.get('session_type', 'ai')
@@ -1930,6 +2139,8 @@ class HotkeyManager:
         ai_hotkey="windows+ctrl+a",
         ai_mode="both",
         enable_ai_hotkey=True,
+        livetalk_hotkey="windows+alt+l",
+        enable_livetalk_hotkey=True,
         on_start=None,
         on_stop=None,
         on_mode_change=None,
@@ -1937,6 +2148,7 @@ class HotkeyManager:
         on_undo_paste=None,
         on_cancel=None,
         on_summon=None,
+        on_livetalk_toggle=None,
     ):
         self.mode_setting = self._normalize_mode(mode, default="both")  # "both", "push_to_talk", "toggle"
         self.dictate_toggle_keys = self._normalize_combo(toggle_hotkey)
@@ -1957,6 +2169,9 @@ class HotkeyManager:
         self.ai_alias_keys = self._normalize_combo(ai_hotkey)
         self.ai_mode = self._normalize_mode(ai_mode, default="both", ai=True)  # "both", "hold", "toggle"
         self.enable_ai_hotkey = enable_ai_hotkey
+        self.livetalk_raw = livetalk_hotkey
+        self.livetalk_keys = self._normalize_combo(livetalk_hotkey)
+        self.enable_livetalk_hotkey = bool(enable_livetalk_hotkey)
 
         self.on_start = on_start  # callback(mode, session_type="dictate"|"ai")
         self.on_stop = on_stop    # callback(mode, session_type="dictate"|"ai")
@@ -1965,6 +2180,7 @@ class HotkeyManager:
         self.on_undo_paste = on_undo_paste
         self.on_cancel = on_cancel
         self.on_summon = on_summon
+        self.on_livetalk_toggle = on_livetalk_toggle
 
         self.currently_pressed = set()
         self.current_session_mode = None  # "ptt", "toggle", "ai_ptt", "ai_toggle"
@@ -2237,7 +2453,9 @@ class HotkeyManager:
         ai_toggle_hotkey="windows+ctrl+h",
         ai_hotkey="windows+ctrl+a",
         ai_mode="both",
-        enable_ai_hotkey=True
+        enable_ai_hotkey=True,
+        livetalk_hotkey="windows+alt+l",
+        enable_livetalk_hotkey=True,
     ):
         with self._lock:
             self.mode_setting = self._normalize_mode(mode, default="both")
@@ -2258,6 +2476,9 @@ class HotkeyManager:
             self.ai_alias_keys = self._normalize_combo(ai_hotkey)
             self.ai_mode = self._normalize_mode(ai_mode, default="both", ai=True)
             self.enable_ai_hotkey = enable_ai_hotkey
+            self.livetalk_raw = livetalk_hotkey
+            self.livetalk_keys = self._normalize_combo(livetalk_hotkey)
+            self.enable_livetalk_hotkey = bool(enable_livetalk_hotkey)
 
     def _normalize_combo(self, combo_str):
         if not combo_str:
@@ -2300,6 +2521,8 @@ class HotkeyManager:
             other_combos.append(self.paste_last_keys)
         if self.undo_paste_keys:
             other_combos.append(self.undo_paste_keys)
+        if self.enable_livetalk_hotkey and self.livetalk_keys:
+            other_combos.append(self.livetalk_keys)
 
         modifiers = {"windows", "alt", "ctrl", "shift"}
         blocked = set(modifiers - active_keys)
@@ -2394,6 +2617,20 @@ class HotkeyManager:
                     if name in self.undo_paste_keys and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.undo_paste_keys)):
                         self.currently_pressed.clear()
                         self._emit_action(self.on_undo_paste)
+                        return
+
+                # LiveTalk Call Window Toggle check (e.g. Win+Alt+L), even if Win+Alt dictate PTT started briefly first
+                if is_new_press and self.enable_livetalk_hotkey and self.livetalk_keys and self.livetalk_keys.issubset(self.currently_pressed):
+                    if name in self.livetalk_keys and not any(k in self.currently_pressed for k in self._blocked_keys_for(self.livetalk_keys)):
+                        if self.is_recording and self.current_session_mode in ("ptt", "ai_ptt"):
+                            self.is_recording = False
+                            self.current_session_mode = None
+                            self.session_from_hotkey = False
+                            self.active_ptt_combo = set()
+                            self._emit_action(self.on_cancel)
+                        self._cancel_pending_ptt(poison=True)
+                        self.currently_pressed.clear()
+                        self._emit_action(self.on_livetalk_toggle)
                         return
 
                 # A. Dynamic Promotion: User was in normal dictation and pressed AI keys -> Switch to AI Execution!
@@ -2669,7 +2906,7 @@ class DictationDaemon:
         self.start_time = 0.0
         self.auto_paste = self.cfg.get("auto_paste", True)
         self.mic_device = (self.cfg.get("mic_device") or "").strip()
-        self.enable_ai_polish = self.cfg.get("enable_ai_polish", False)
+        self.enable_ai_polish = self.cfg.get("enable_ai_polish", True)
         self.ai_model = self.cfg.get("ai_model", "MODEL_PLACEHOLDER_M198")
         self.ai_preset_mode = self.cfg.get("ai_preset_mode", "flow")
         self.ai_system_prompt = self.cfg.get("ai_system_prompt", "")
@@ -2684,7 +2921,10 @@ class DictationDaemon:
         self.ai_toggle_hotkey = self.cfg.get("ai_toggle_hotkey", "windows+ctrl+h")
         self.ai_hotkey = self.cfg.get("ai_hotkey", "windows+ctrl+a")
         self.ai_hotkey_mode = self.cfg.get("ai_hotkey_mode", "both")
+        self.enable_livetalk_hotkey = self.cfg.get("enable_livetalk_hotkey", True)
+        self.livetalk_hotkey = self.cfg.get("livetalk_hotkey", "windows+alt+l")
         self.active_session_type = "dictate"
+        self._livetalk_mgr = None
 
         # Deep Contextual Awareness & Granular Limits
         self.enable_deep_context = self.cfg.get("enable_deep_context", True)
@@ -2752,13 +2992,26 @@ class DictationDaemon:
             ai_hotkey=self.ai_hotkey,
             ai_mode=self.ai_hotkey_mode,
             enable_ai_hotkey=self.enable_ai_hotkey,
+            livetalk_hotkey=self.livetalk_hotkey,
+            enable_livetalk_hotkey=self.enable_livetalk_hotkey,
             on_start=lambda m, st="dictate": self.enqueue_session_action("start", m, st),
             on_stop=lambda m, st="dictate": self.enqueue_session_action("stop", m, st),
             on_mode_change=lambda m, st="dictate": self.enqueue_session_action("mode_change", m, st),
             on_paste_last=lambda: threading.Thread(target=self.trigger_paste_last, daemon=True).start(),
             on_undo_paste=lambda: threading.Thread(target=self.trigger_undo_last_paste, daemon=True).start(),
             on_cancel=lambda: self.enqueue_session_action("cancel", None, None),
+            on_livetalk_toggle=lambda: threading.Thread(target=self.trigger_livetalk_toggle, daemon=True).start(),
         )
+
+    def get_livetalk_manager(self):
+        with self._reload_lock:
+            if self._livetalk_mgr is None:
+                import livetalk_service
+                self._livetalk_mgr = livetalk_service.LiveTalkManager(daemon_ref=self)
+            return self._livetalk_mgr
+
+    def trigger_livetalk_toggle(self):
+        notify_assistant_bridge("livetalk-toggle", "")
 
     def _lifecycle_worker(self):
         while not self._shutting_down:
@@ -3574,6 +3827,11 @@ class DictationDaemon:
                         self.audio_queue.put(pcm_bytes)
 
             # 1. Open Microphone IMMEDIATELY (~12ms on cached spec, zero COM/UIA blocking!)
+            try:
+                if getattr(self, "_livetalk_mgr", None) and self._livetalk_mgr.active:
+                    self._livetalk_mgr.stop()
+            except Exception:
+                pass
             self.is_recording = True
             self.input_stream = None
             open_res = self._open_input_stream_with_fallback(
@@ -3855,8 +4113,12 @@ class DictationDaemon:
                                 conn = http.client.HTTPSConnection('127.0.0.1', sess_port, context=ctx, timeout=4.0)
                             conn.request("POST", chunk_path, body=chunk_bytes, headers=chunk_headers)
                             res = conn.getresponse()
-                            res.read()
+                            raw_chunk_resp = res.read()
                             gs = res.getheader("grpc-status")
+                            if gs in (None, ""):
+                                _, t_gs, _ = llm_refiner._parse_grpc_web_unary_body(raw_chunk_resp)
+                                if t_gs not in (None, ""):
+                                    gs = t_gs
                             if gs not in (None, "0", ""):
                                 self._session_stream_had_gap = True
                         except Exception:
@@ -3866,8 +4128,12 @@ class DictationDaemon:
                                 conn = http.client.HTTPSConnection('127.0.0.1', sess_port, context=ctx, timeout=4.0)
                                 conn.request("POST", chunk_path, body=chunk_bytes, headers=chunk_headers)
                                 res = conn.getresponse()
-                                res.read()
+                                raw_chunk_resp = res.read()
                                 gs = res.getheader("grpc-status")
+                                if gs in (None, ""):
+                                    _, t_gs, _ = llm_refiner._parse_grpc_web_unary_body(raw_chunk_resp)
+                                    if t_gs not in (None, ""):
+                                        gs = t_gs
                                 if gs not in (None, "0", ""):
                                     self._session_stream_had_gap = True
                             except Exception:
@@ -4048,23 +4314,10 @@ class DictationDaemon:
                     is_ai_lane = (self.active_session_type == "ai")
 
                     # DUAL-LANE INTELLIGENCE:
-                    # If session_type is 'ai', ALWAYS route to Floating Gemini Assistant FIRST!
+                    # If session_type is 'ai', route strictly to AntigravityFlow AI Assistant (persisted in AI Chat history only, NOT Flow dictations).
                     if is_ai_lane:
                         print(f"[Daemon] Instantaneous routing to AntigravityFlow AI Assistant: '{final_text}'")
                         threading.Thread(target=notify_assistant_bridge, args=("query", final_text), daemon=True).start()
-                        threading.Thread(
-                            target=db.save_dictation,
-                            kwargs={
-                                "text": final_text,
-                                "duration": duration,
-                                "app_name": self.active_app_at_start,
-                                "pcm_bytes": recorded_pcm,
-                                "window_title": getattr(self, "active_window_title", ""),
-                                "session_type": "ai",
-                                "async_json_sync": True,
-                            },
-                            daemon=True,
-                        ).start()
                     else:
                         # Direct writing / coding / dictation lane: resolve per-app profile, deterministic cleanup, optional AI polish, and paste
                         app_profile = db.resolve_app_profile(
@@ -4119,19 +4372,30 @@ class DictationDaemon:
                             except Exception:
                                 pass
 
-                        threading.Thread(
-                            target=db.save_dictation,
-                            kwargs={
-                                "text": final_text,
-                                "duration": duration,
-                                "app_name": self.active_app_at_start,
-                                "pcm_bytes": recorded_pcm,
-                                "window_title": getattr(self, "active_window_title", ""),
-                                "session_type": self.active_session_type,
-                                "async_json_sync": True,
-                            },
-                            daemon=True,
-                        ).start()
+                        def _save_and_notify_dictation(
+                            txt=final_text,
+                            dur=duration,
+                            app_nm=self.active_app_at_start,
+                            pcm=recorded_pcm,
+                            win_tl=getattr(self, "active_window_title", ""),
+                            sess_t=self.active_session_type,
+                        ):
+                            saved_entry = db.save_dictation(
+                                text=txt,
+                                duration=dur,
+                                app_name=app_nm,
+                                pcm_bytes=pcm,
+                                window_title=win_tl,
+                                session_type=sess_t,
+                                async_json_sync=True,
+                            )
+                            self._broadcast_voice_event({
+                                "type": "history_updated",
+                                "session_type": sess_t or "dictate",
+                                "id": saved_entry.get("id") if isinstance(saved_entry, dict) else None,
+                            })
+
+                        threading.Thread(target=_save_and_notify_dictation, daemon=True).start()
             except Exception as e:
                 print(f"[Daemon] Error during stop_session processing: {e}")
             finally:
@@ -4260,6 +4524,11 @@ class DictationDaemon:
                     self.tray_icon.stop()
             except Exception:
                 pass
+            try:
+                if getattr(self, "_livetalk_mgr", None) and self._livetalk_mgr.active:
+                    self._livetalk_mgr.stop()
+            except Exception:
+                pass
             llm_mod = globals().get("llm_refiner")
             if llm_mod:
                 try:
@@ -4358,7 +4627,7 @@ class DictationDaemon:
             except Exception:
                 self.mic_noise_floor = 0.0065
             self.stop_trailing_ms = max(100, min(1000, int(self.cfg.get("stop_trailing_ms") or 250)))
-            self.enable_ai_polish = self.cfg.get("enable_ai_polish", False)
+            self.enable_ai_polish = self.cfg.get("enable_ai_polish", True)
             self.dictation_hindi_mode = _ensure_symbol("prompts").normalize_hindi_output_mode(self.cfg.get("dictation_hindi_mode", "hinglish"))
             self.ai_model = self.cfg.get("ai_model", "MODEL_PLACEHOLDER_M198")
             self.ai_assistant_model = self.cfg.get("ai_assistant_model", "MODEL_PLACEHOLDER_M198")
@@ -4393,6 +4662,8 @@ class DictationDaemon:
 
             self.paste_last_hotkey = self.cfg.get("paste_last_hotkey", "alt+v")
             self.undo_paste_hotkey = self.cfg.get("undo_paste_hotkey", "alt+z")
+            self.enable_livetalk_hotkey = self.cfg.get("enable_livetalk_hotkey", True)
+            self.livetalk_hotkey = self.cfg.get("livetalk_hotkey", "windows+alt+l")
             self.hotkey_mgr.update_hotkeys(
                 toggle_hotkey=self.toggle_hotkey,
                 ptt_hotkey=self.ptt_hotkey,
@@ -4403,7 +4674,9 @@ class DictationDaemon:
                 ai_toggle_hotkey=self.ai_toggle_hotkey,
                 ai_hotkey=self.ai_hotkey,
                 ai_mode=self.ai_hotkey_mode,
-                enable_ai_hotkey=self.enable_ai_hotkey
+                enable_ai_hotkey=self.enable_ai_hotkey,
+                livetalk_hotkey=self.livetalk_hotkey,
+                enable_livetalk_hotkey=self.enable_livetalk_hotkey,
             )
             self.update_tray_tooltip(f"AntigravityFlow: Idle (Dictate: {self.ptt_hotkey.upper()}, AI: {self.ai_ptt_hotkey.upper()})")
             if self.pill:

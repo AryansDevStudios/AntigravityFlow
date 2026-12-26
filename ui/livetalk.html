@@ -1,0 +1,1316 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:*">
+  <title>AntigravityFlow Live</title>
+  <script src="node_modules/marked/lib/marked.umd.js"></script>
+  <script src="icons.js"></script>
+  <script src="markdown_helper.js"></script>
+  <link rel="stylesheet" href="tailwind.css">
+  <style>
+    :root {
+      --lt-border: rgba(255, 255, 255, 0.09);
+      --lt-text: #f1f5f9;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      color: var(--lt-text);
+      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+      user-select: none;
+    }
+    .drag-region {
+      -webkit-app-region: drag;
+    }
+    .no-drag {
+      -webkit-app-region: no-drag;
+    }
+    .lt-panel {
+      background: linear-gradient(180deg, rgba(20, 22, 29, 0.97) 0%, rgba(16, 20, 25, 0.96) 100%);
+      border: 1px solid var(--lt-border);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border-radius: 18px;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.22);
+      border-radius: 999px;
+    }
+    .selectable {
+      user-select: text;
+    }
+    .lt-eq-bar {
+      width: 2px;
+      border-radius: 999px;
+      background: #94a3b8;
+      transform-origin: center;
+      transition: transform 90ms ease-out, background-color 150ms ease-out;
+    }
+    .lt-md-details pre {
+      background: rgba(10, 12, 18, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 6px 8px;
+      overflow-x: auto;
+      font-size: 11px;
+      margin: 4px 0;
+    }
+    .lt-md-details code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      background: rgba(255, 255, 255, 0.07);
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-size: 11.5px;
+    }
+    .lt-md-details pre code {
+      background: transparent;
+      padding: 0;
+    }
+    .lt-md-details p {
+      margin: 3px 0;
+    }
+  </style>
+</head>
+<body class="p-1.5 flex flex-col">
+  <div id="lt-shell" class="lt-panel flex-1 flex flex-col overflow-hidden relative">
+
+    <!-- Top Compact Live Header Bar (Matches Antigravity Live Widget) -->
+    <header class="drag-region px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-white/[0.06]">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <!-- Minimalist 3-bar audio activity indicator -->
+        <span id="lt-eq-bars" class="inline-flex items-center gap-[2px] h-3.5 shrink-0" aria-hidden="true">
+          <span class="lt-eq-bar h-3" style="transform: scaleY(0.32)"></span>
+          <span class="lt-eq-bar h-3.5" style="transform: scaleY(0.45)"></span>
+          <span class="lt-eq-bar h-2.5" style="transform: scaleY(0.30)"></span>
+        </span>
+        <span id="lt-speaker-label" class="text-[13px] font-medium text-slate-200 tracking-tight truncate">Antigravity</span>
+        <span id="lt-timer" class="text-[12px] font-mono text-slate-400 tabular-nums shrink-0">0:00</span>
+      </div>
+
+      <div class="no-drag flex items-center gap-1.5 shrink-0 relative">
+        <!-- Mic Mute/Unmute -->
+        <button id="btn-lt-mute" type="button" class="w-7 h-7 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-slate-200 flex items-center justify-center cursor-pointer transition" title="Mute / Unmute Microphone">
+          <span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span>
+        </button>
+
+        <!-- Speaker Mute/Unmute -->
+        <button id="btn-lt-speaker" type="button" class="w-7 h-7 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-slate-200 flex items-center justify-center cursor-pointer transition" title="Mute / Unmute Antigravity Voice">
+          <span data-icon="volume-2" data-icon-class="w-3.5 h-3.5"></span>
+        </button>
+
+        <!-- Speed & Voice Persona Popover Trigger -->
+        <button id="btn-lt-voice-speed" type="button" class="h-7 px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-slate-200 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition" title="Playback Speed & Antigravity Voice">
+          <span data-icon="gauge" data-icon-class="w-3.5 h-3.5"></span>
+          <span data-icon="chevron-down" data-icon-class="w-3 h-3 text-slate-400"></span>
+        </button>
+
+        <!-- Pin / Always On Top -->
+        <button id="btn-lt-top" type="button" class="w-7 h-7 rounded-full text-slate-400 hover:text-slate-200 hover:bg-white/[0.07] flex items-center justify-center cursor-pointer transition" title="Toggle Always on Top">
+          <span data-icon="pin" data-icon-class="w-3.5 h-3.5"></span>
+        </button>
+
+        <!-- Collapse / Expand Transcript Chevron -->
+        <button id="btn-lt-collapse" type="button" class="w-7 h-7 rounded-full text-slate-400 hover:text-slate-200 hover:bg-white/[0.07] flex items-center justify-center cursor-pointer transition" title="Collapse / Expand Transcript">
+          <span data-icon="chevron-down" data-icon-class="w-3.5 h-3.5"></span>
+        </button>
+
+        <!-- End Call Button -->
+        <button id="btn-lt-end" type="button" class="h-7 px-3 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition shrink-0" title="End Live Call (Esc)">
+          <span data-icon="x" data-icon-class="w-3.5 h-3.5"></span>
+          <span>End</span>
+        </button>
+
+        <!-- Voice & Speed Popover Menu -->
+        <div id="lt-settings-popover" class="hidden absolute right-0 top-9 z-30 w-56 p-3 rounded-xl bg-[#181a22] border border-[#2a2e3d] shadow-2xl space-y-2.5 text-xs">
+          <div class="space-y-1">
+            <label for="lt-voice-select" class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Antigravity Voice</label>
+            <select id="lt-voice-select" class="w-full bg-[#12141b] border border-[#2a2e3d] rounded-lg px-2 py-1.5 text-slate-100 text-xs focus:outline-none focus:border-emerald-500 cursor-pointer">
+              <option value="Fola">Fola</option>
+              <option value="Arlo">Arlo</option>
+              <option value="Cleo">Cleo</option>
+              <option value="Finn">Finn</option>
+              <option value="Gero">Gero</option>
+              <option value="Lora">Lora</option>
+              <option value="Neno">Neno</option>
+              <option value="Olin">Olin</option>
+              <option value="Tari">Tari</option>
+              <option value="Zephyr">Zephyr</option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Voice Speed</span>
+              <span id="lt-speed-badge" class="text-[10px] font-mono text-slate-300">1x</span>
+            </div>
+            <div id="lt-speed-buttons" class="grid grid-cols-3 gap-1">
+              <button type="button" data-speed="0.75" class="py-1 rounded bg-white/5 hover:bg-white/15 text-[11px] font-mono text-slate-300 cursor-pointer">0.75x</button>
+              <button type="button" data-speed="1" class="py-1 rounded bg-white/15 text-[11px] font-mono text-white font-semibold cursor-pointer">1x</button>
+              <button type="button" data-speed="1.25" class="py-1 rounded bg-white/5 hover:bg-white/15 text-[11px] font-mono text-slate-300 cursor-pointer">1.25x</button>
+              <button type="button" data-speed="1.5" class="py-1 rounded bg-white/5 hover:bg-white/15 text-[11px] font-mono text-slate-300 cursor-pointer">1.5x</button>
+              <button type="button" data-speed="1.75" class="py-1 rounded bg-white/5 hover:bg-white/15 text-[11px] font-mono text-slate-300 cursor-pointer">1.75x</button>
+              <button type="button" data-speed="2" class="py-1 rounded bg-white/5 hover:bg-white/15 text-[11px] font-mono text-slate-300 cursor-pointer">2x</button>
+            </div>
+          </div>
+          <div class="pt-1.5 border-t border-white/10 flex items-center justify-between">
+            <button id="btn-lt-new-chat" type="button" class="text-[11px] text-slate-300 hover:text-white underline cursor-pointer">New Conversation</button>
+            <span id="lt-transport-badge" class="text-[10px] font-mono text-slate-500">AEC Live</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Collapsible Live Captions Stage -->
+    <main id="lt-transcript-area" class="flex-1 px-4 py-3 overflow-y-auto custom-scroll flex flex-col justify-between gap-2 selectable">
+      <div class="space-y-2.5">
+        <div id="lt-captions-list" class="space-y-2.5 text-[14px] leading-relaxed">
+          <div id="lt-placeholder" class="text-[13px] text-slate-400">
+            Listening for speech via Antigravity Live...
+          </div>
+        </div>
+
+        <!-- Subtle Expandable Cascade Written Details (Paths, Code, Cascade IDs) -->
+        <div id="lt-details-wrap" class="hidden pt-1">
+          <button id="btn-lt-toggle-details" type="button" class="text-[11px] text-slate-400 hover:text-slate-200 inline-flex items-center gap-1 cursor-pointer">
+            <span data-icon="chevron-down" data-icon-class="w-3 h-3"></span>
+            <span id="lt-details-label">Show written Cascade response</span>
+          </button>
+          <div id="lt-details-body" class="hidden mt-1.5 p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07] text-[12px] text-slate-300 lt-md-details"></div>
+        </div>
+      </div>
+
+      <!-- Compact Inline Tool Activity & Pending Approval -->
+      <div class="space-y-1.5 shrink-0">
+        <div id="lt-steps-strip" class="hidden flex items-center gap-1.5 overflow-x-auto custom-scroll py-0.5"></div>
+        <div id="lt-approval-box" class="hidden p-2.5 rounded-xl bg-[#181a22] border border-amber-500/35 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div id="lt-approval-title" class="text-[10px] font-semibold uppercase tracking-wider text-amber-300">Command Confirmation</div>
+            <div id="lt-approval-cmd" class="text-[11px] font-mono text-slate-200 truncate"></div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="btn-lt-approve" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer">Allow</button>
+            <button id="btn-lt-deny" type="button" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-rose-600 text-slate-200 text-[11px] font-semibold cursor-pointer">Deny</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Pill Composer -->
+    <footer class="px-3 pb-2.5 pt-1 shrink-0">
+      <form id="lt-text-form" class="bg-[#181a22]/95 border border-white/10 rounded-2xl px-3 py-2 flex flex-col gap-1.5 shadow-inner">
+        <input id="lt-text-input" type="text" placeholder="Ask anything, or just speak..." class="w-full bg-transparent text-[13px] text-slate-100 placeholder:text-slate-500 focus:outline-none selectable">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <button id="btn-lt-attach-screen" type="button" class="w-6 h-6 rounded-lg hover:bg-white/10 text-slate-400 hover:text-slate-200 flex items-center justify-center cursor-pointer transition shrink-0" title="Capture Screen & Send to Active Conversation">
+              <span data-icon="plus" data-icon-class="w-3.5 h-3.5"></span>
+            </button>
+            <select id="lt-model-select" class="bg-transparent hover:bg-white/5 rounded-lg px-1.5 py-1 text-[11.5px] font-medium text-slate-300 focus:outline-none cursor-pointer truncate max-w-[200px]" title="Select Antigravity Live Model">
+              <option value="" disabled selected>Loading models...</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <select id="lt-policy-select" class="bg-transparent hover:bg-white/5 rounded-lg px-2 py-1 text-[11.5px] font-medium text-slate-300 focus:outline-none cursor-pointer" title="Tool Execution Permission Mode">
+              <option value="turbo">Turbo</option>
+              <option value="auto">Auto</option>
+              <option value="default">Default</option>
+              <option value="request_review">Review</option>
+            </select>
+          </div>
+        </div>
+      </form>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const api = window.api || {};
+      if (window.hydrateIcons) window.hydrateIcons(document);
+
+      const speakerLabel = document.getElementById('lt-speaker-label');
+      const timerEl = document.getElementById('lt-timer');
+      const eqBars = Array.from(document.querySelectorAll('#lt-eq-bars .lt-eq-bar'));
+      const transcriptArea = document.getElementById('lt-transcript-area');
+      const captionsList = document.getElementById('lt-captions-list');
+      const placeholder = document.getElementById('lt-placeholder');
+      const detailsWrap = document.getElementById('lt-details-wrap');
+      const btnToggleDetails = document.getElementById('btn-lt-toggle-details');
+      const detailsLabel = document.getElementById('lt-details-label');
+      const detailsBody = document.getElementById('lt-details-body');
+      const stepsStrip = document.getElementById('lt-steps-strip');
+      const approvalBox = document.getElementById('lt-approval-box');
+      const approvalTitle = document.getElementById('lt-approval-title');
+      const approvalCmd = document.getElementById('lt-approval-cmd');
+      const btnApprove = document.getElementById('btn-lt-approve');
+      const btnDeny = document.getElementById('btn-lt-deny');
+
+      const btnMute = document.getElementById('btn-lt-mute');
+      const btnSpeaker = document.getElementById('btn-lt-speaker');
+      const btnVoiceSpeed = document.getElementById('btn-lt-voice-speed');
+      const btnTop = document.getElementById('btn-lt-top');
+      const btnCollapse = document.getElementById('btn-lt-collapse');
+      const btnEnd = document.getElementById('btn-lt-end');
+      const popover = document.getElementById('lt-settings-popover');
+      const voiceSelect = document.getElementById('lt-voice-select');
+      const speedBadge = document.getElementById('lt-speed-badge');
+      const speedButtons = Array.from(document.querySelectorAll('#lt-speed-buttons [data-speed]'));
+      const btnNewChat = document.getElementById('btn-lt-new-chat');
+      const transportBadge = document.getElementById('lt-transport-badge');
+      const textForm = document.getElementById('lt-text-form');
+      const textInput = document.getElementById('lt-text-input');
+      const btnAttachScreen = document.getElementById('btn-lt-attach-screen');
+      const modelSelect = document.getElementById('lt-model-select');
+      const policySelect = document.getElementById('lt-policy-select');
+
+      const state = {
+        active: false,
+        mode: 'connecting',
+        wsListening: false,
+        workingStepLabel: '',
+        clientAudio: true,
+        muted: false,
+        speakerMuted: false,
+        collapsed: false,
+        detailsOpen: false,
+        alwaysOnTop: true,
+        startedAtMs: 0,
+        playbackSpeed: 1.0,
+        micLevel: 0,
+        spkLevel: 0,
+        configuredMicDevice: '',
+        selectedModelId: '',
+        waitingStep: null,
+        voiceLines: new Map(),
+        activeSeq: null,
+        openSeq: null,
+        lastRenderedRole: '',
+        turnAudioResetPending: false,
+        fallbackSeq: 0,
+        utteranceStart: null,
+        audioSpans: [],
+        lastPlannerText: '',
+        booting: false,
+        vocabEntries: [],
+      };
+
+      function buildVocabEntries(vocabObj) {
+        if (!vocabObj || typeof vocabObj !== 'object') return [];
+        const keys = Object.keys(vocabObj)
+          .map((k) => [String(k || '').trim(), String(vocabObj[k] || '')])
+          .filter(([k, v]) => k && v);
+        keys.sort((a, b) => b[0].length - a[0].length);
+        return keys.map(([k, v]) => {
+          const esc = k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const pre = /^[A-Za-z0-9_]/.test(k) ? '\\b' : '';
+          const post = /[A-Za-z0-9_]$/.test(k) ? '\\b' : '';
+          return [new RegExp(pre + esc + post, 'gi'), v];
+        });
+      }
+
+      function applyLiveVocab(text) {
+        let out = String(text || '');
+        if (!out || !state.vocabEntries || state.vocabEntries.length === 0) return out;
+        for (const [rx, repl] of state.vocabEntries) {
+          out = out.replace(rx, repl);
+        }
+        return out;
+      }
+
+      // Native 24 kHz PCM WebAudio Scheduler (mirrors Antigravity yva())
+      let audioCtx = null;
+      let gainNode = null;
+      let analyserNode = null;
+      let analyserBuf = null;
+      let scheduledEndTime = 0;
+      let activeSources = new Set();
+      let rampTimeout = null;
+
+      function ensureAudioOut() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AC();
+          gainNode = audioCtx.createGain();
+          gainNode.gain.setValueAtTime(state.speakerMuted ? 0 : 1, audioCtx.currentTime);
+          analyserNode = audioCtx.createAnalyser();
+          analyserNode.fftSize = 128;
+          analyserBuf = new Float32Array(analyserNode.fftSize);
+          gainNode.connect(analyserNode);
+          analyserNode.connect(audioCtx.destination);
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function enqueuePcm24kBytes(bytes) {
+        if (!bytes || bytes.byteLength < 2 || !state.active) return;
+        ensureAudioOut();
+        if (rampTimeout !== null) {
+          clearTimeout(rampTimeout);
+          rampTimeout = null;
+          activeSources.forEach((s) => { try { s.stop(); } catch (_) {} });
+          activeSources.clear();
+          gainNode.gain.cancelScheduledValues(audioCtx.currentTime);
+          gainNode.gain.setValueAtTime(state.speakerMuted ? 0 : 1, audioCtx.currentTime);
+        }
+
+        const sampleCount = Math.floor(bytes.byteLength / 2);
+        const view = new DataView(bytes.buffer, bytes.byteOffset, sampleCount * 2);
+        const f32 = new Float32Array(sampleCount);
+        for (let i = 0; i < sampleCount; i += 1) {
+          f32[i] = view.getInt16(i * 2, true) / 32768;
+        }
+
+        const audioBuf = audioCtx.createBuffer(1, f32.length, 24000);
+        audioBuf.copyToChannel(f32, 0);
+        const src = audioCtx.createBufferSource();
+        src.buffer = audioBuf;
+        src.connect(gainNode);
+        activeSources.add(src);
+        src.onended = () => { activeSources.delete(src); };
+
+        const now = audioCtx.currentTime;
+        if (state.turnAudioResetPending || scheduledEndTime <= now) {
+          state.turnAudioResetPending = false;
+          state.utteranceStart = Math.max(now, scheduledEndTime);
+          state.audioSpans = [];
+        }
+        const startAt = Math.max(now, scheduledEndTime);
+        src.start(startAt);
+        const endAt = startAt + audioBuf.duration;
+        scheduledEndTime = endAt;
+
+        if (state.utteranceStart === null) state.utteranceStart = startAt;
+        const speed = state.playbackSpeed > 0 ? state.playbackSpeed : 1.0;
+        state.audioSpans.push({ startAt, endAt, talkerDur: (endAt - startAt) * speed });
+        if (state.audioSpans.length > 240) state.audioSpans.shift();
+        if (state.activeSeq !== null) {
+          const curEntry = state.voiceLines.get(String(state.activeSeq));
+          if (curEntry && curEntry.frozenChars === null) {
+            curEntry.utteranceStart = state.utteranceStart;
+            curEntry.utteranceEnd = endAt;
+            curEntry.audioSpans = state.audioSpans.slice();
+          }
+        }
+      }
+
+      function enqueuePcm24kB64(b64) {
+        if (!b64 || !state.active) return;
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+        enqueuePcm24kBytes(bytes);
+      }
+
+      function clearAudioWithRamp() {
+        state.utteranceStart = null;
+        state.audioSpans = [];
+        state.openSeq = null;
+        if (state.activeSeq !== null) {
+          const entry = state.voiceLines.get(String(state.activeSeq));
+          if (entry && entry.frozenChars === null) {
+            entry.frozenChars = computeSpokenChars(entry);
+            applyEntryHighlight(entry);
+          }
+        }
+        if (!audioCtx || !gainNode) return;
+        const now = audioCtx.currentTime;
+        scheduledEndTime = now + 0.02;
+        gainNode.gain.cancelScheduledValues(now);
+        gainNode.gain.setValueAtTime(gainNode.gain.value, now);
+        gainNode.gain.linearRampToValueAtTime(0, now + 0.02);
+        if (rampTimeout !== null) clearTimeout(rampTimeout);
+        rampTimeout = setTimeout(() => {
+          rampTimeout = null;
+          activeSources.forEach((s) => { try { s.stop(); } catch (_) {} });
+          activeSources.clear();
+          scheduledEndTime = 0;
+          if (audioCtx && gainNode) {
+            gainNode.gain.cancelScheduledValues(audioCtx.currentTime);
+            gainNode.gain.setValueAtTime(state.speakerMuted ? 0 : 1, audioCtx.currentTime);
+          }
+        }, 25);
+      }
+
+      // Browser WebAudio AEC Microphone Capture -> Direct 16kHz PCM Binary IPC
+      let micStream = null;
+      let micCtx = null;
+      let micSource = null;
+      let micNode = null;
+      let micSilentGain = null;
+      let micWorkletUrl = null;
+      let micOpenGen = 0;
+
+      const WORKLET_CODE = `
+        function createResamplerKernel(srcRate, onChunk) {
+          const rate = srcRate > 0 ? srcRate : 16000;
+          let buf = new Int16Array(640);
+          let idx = 0;
+          let sum = 0;
+          let count = 0;
+          let acc = 0;
+          let prev = 0;
+          let hasPrev = false;
+          let done = false;
+          function pushSample(v) {
+            const c = Math.max(-1, Math.min(1, v));
+            buf[idx++] = Math.round(c < 0 ? c * 32768 : c * 32767);
+            if (idx >= 640) {
+              const out = buf.buffer;
+              buf = new Int16Array(640);
+              idx = 0;
+              onChunk(out);
+            }
+          }
+          return [
+            (samples) => {
+              if (done) return false;
+              if (!samples || samples.length === 0) return true;
+              if (rate === 16000) {
+                for (let i = 0; i < samples.length; i++) pushSample(samples[i]);
+              } else if (rate > 16000) {
+                for (let i = 0; i < samples.length; i++) {
+                  sum += samples[i];
+                  count++;
+                  acc += 16000;
+                  if (acc >= rate) {
+                    acc -= rate;
+                    pushSample(sum / count);
+                    sum = 0;
+                    count = 0;
+                  }
+                }
+              } else {
+                for (let i = 0; i < samples.length; i++) {
+                  const cur = samples[i];
+                  if (!hasPrev) { prev = cur; hasPrev = true; }
+                  while (acc < 16000) {
+                    pushSample(prev + (acc / 16000) * (cur - prev));
+                    acc += rate;
+                  }
+                  acc -= 16000;
+                  prev = cur;
+                }
+              }
+              return true;
+            },
+            () => {
+              if (!done && idx > 0) {
+                done = true;
+                const tail = buf.slice(0, idx);
+                idx = 0;
+                onChunk(tail.buffer);
+              }
+            }
+          ];
+        }
+        class AntigravityMicProcessor extends AudioWorkletProcessor {
+          constructor() {
+            super();
+            const sr = typeof sampleRate === 'number' && sampleRate > 0 ? sampleRate : 16000;
+            const pair = createResamplerKernel(sr, (ab) => this.port.postMessage(ab, [ab]));
+            this.feed = pair[0];
+            this.flush = pair[1];
+            this.port.onmessage = (e) => { if (e.data === 'stop') this.flush(); };
+          }
+          process(inputs) {
+            const ch0 = inputs && inputs[0] && inputs[0][0];
+            if (ch0) this.feed(ch0);
+            return true;
+          }
+        }
+        registerProcessor('antigravity-mic-processor', AntigravityMicProcessor);
+      `;
+
+      function stopBrowserMic() {
+        micOpenGen += 1;
+        state.micLevel = 0;
+        if (micNode) {
+          try { if (micNode.port) micNode.port.postMessage('stop'); } catch (_) {}
+          try { micNode.onaudioprocess = null; micNode.disconnect(); } catch (_) {}
+          micNode = null;
+        }
+        if (micSilentGain) {
+          try { micSilentGain.disconnect(); } catch (_) {}
+          micSilentGain = null;
+        }
+        if (micSource) {
+          try { micSource.disconnect(); } catch (_) {}
+          micSource = null;
+        }
+        if (micStream) {
+          try { micStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+          micStream = null;
+        }
+        if (micCtx) {
+          try { micCtx.close(); } catch (_) {}
+          micCtx = null;
+        }
+        if (micWorkletUrl) {
+          try { URL.revokeObjectURL(micWorkletUrl); } catch (_) {}
+          micWorkletUrl = null;
+        }
+      }
+
+      async function resolveTargetMicDeviceId(desiredName) {
+        const clean = String(desiredName || '').trim().toLowerCase();
+        if (!clean || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return null;
+        try {
+          const list = await navigator.mediaDevices.enumerateDevices();
+          const inputs = list.filter((d) => d.kind === 'audioinput' && d.label);
+          const exact = inputs.find((d) => d.label.toLowerCase() === clean);
+          if (exact) return exact.deviceId;
+          const partial = inputs.find((d) => d.label.toLowerCase().includes(clean) || clean.includes(d.label.toLowerCase()));
+          return partial ? partial.deviceId : null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function forwardMicPcmBuffer(ab) {
+        if (!ab || ab.byteLength < 2 || !state.active) return;
+        const int16 = new Int16Array(ab);
+        if (state.muted) {
+          state.micLevel = 0;
+          if (api.sendLiveTalkMicPcm) {
+            api.sendLiveTalkMicPcm(new Uint8Array(ab.byteLength));
+          }
+          return;
+        }
+        let sumSq = 0;
+        for (let i = 0; i < int16.length; i += 1) {
+          const f = int16[i] / 32768;
+          sumSq += f * f;
+        }
+        const rms = int16.length ? Math.sqrt(sumSq / int16.length) : 0;
+        state.micLevel = rms > 0.004 ? Math.min(1, rms * 6.5) : 0;
+        if (api.sendLiveTalkMicPcm) {
+          api.sendLiveTalkMicPcm(new Uint8Array(ab));
+        }
+      }
+
+      async function startBrowserMic() {
+        stopBrowserMic();
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !api.sendLiveTalkMicPcm) {
+          return false;
+        }
+        const myGen = micOpenGen;
+        try {
+          const devId = await resolveTargetMicDeviceId(state.configuredMicDevice);
+          const constraints = {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            voiceIsolation: true,
+          };
+          if (devId) constraints.deviceId = { ideal: devId };
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
+          if (myGen !== micOpenGen || !state.active) {
+            stream.getTracks().forEach((t) => t.stop());
+            return false;
+          }
+          const trackSr = stream.getAudioTracks()[0]?.getSettings?.().sampleRate;
+          const AC = window.AudioContext || window.webkitAudioContext;
+          const ctx = trackSr && Number.isFinite(trackSr) ? new AC({ sampleRate: trackSr }) : new AC();
+          if (ctx.state === 'suspended') await ctx.resume();
+          if (myGen !== micOpenGen || !state.active) {
+            stream.getTracks().forEach((t) => t.stop());
+            ctx.close().catch(() => {});
+            return false;
+          }
+          const src = ctx.createMediaStreamSource(stream);
+          let node = null;
+          let usingWorklet = false;
+          if (typeof AudioWorkletNode === 'function' && ctx.audioWorklet && typeof ctx.audioWorklet.addModule === 'function') {
+            try {
+              const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
+              micWorkletUrl = URL.createObjectURL(blob);
+              await ctx.audioWorklet.addModule(micWorkletUrl);
+              if (myGen !== micOpenGen || !state.active) throw new Error('aborted');
+              node = new AudioWorkletNode(ctx, 'antigravity-mic-processor', {
+                channelCount: 1,
+                channelCountMode: 'explicit',
+                channelInterpretation: 'speakers',
+              });
+              node.port.onmessage = (ev) => {
+                if (ev.data instanceof ArrayBuffer) forwardMicPcmBuffer(ev.data);
+              };
+              src.connect(node);
+              usingWorklet = true;
+            } catch (_) {
+              node = null;
+            }
+          }
+          if (!usingWorklet) {
+            const sp = ctx.createScriptProcessor(2048, 1, 1);
+            const silentGain = ctx.createGain();
+            silentGain.gain.value = 0;
+            const rate = ctx.sampleRate || 16000;
+            let acc = 0;
+            let sum = 0;
+            let cnt = 0;
+            let outBuf = new Int16Array(640);
+            let outIdx = 0;
+            sp.onaudioprocess = (ev) => {
+              const inp = ev.inputBuffer.getChannelData(0);
+              for (let i = 0; i < inp.length; i += 1) {
+                sum += inp[i];
+                cnt += 1;
+                acc += 16000;
+                if (acc >= rate) {
+                  acc -= rate;
+                  const s = Math.max(-1, Math.min(1, sum / cnt));
+                  outBuf[outIdx++] = Math.round(s < 0 ? s * 32768 : s * 32767);
+                  sum = 0;
+                  cnt = 0;
+                  if (outIdx >= 640) {
+                    const ab = outBuf.buffer;
+                    outBuf = new Int16Array(640);
+                    outIdx = 0;
+                    forwardMicPcmBuffer(ab);
+                  }
+                }
+              }
+            };
+            src.connect(sp);
+            sp.connect(silentGain);
+            silentGain.connect(ctx.destination);
+            micSilentGain = silentGain;
+            node = sp;
+          }
+          micStream = stream;
+          micCtx = ctx;
+          micSource = src;
+          micNode = node;
+          if (transportBadge) transportBadge.textContent = usingWorklet ? 'AEC Live' : 'Live PCM';
+          return true;
+        } catch (err) {
+          console.warn('[LiveTalk] Browser AEC mic failed, using daemon mic fallback:', err);
+          return false;
+        }
+      }
+
+      function computeSpokenChars(entry) {
+        if (!entry || !entry.fullText) return 0;
+        if (entry.frozenChars !== null) return entry.frozenChars;
+        if (!audioCtx) return 0;
+        const now = audioCtx.currentTime;
+        const spans = entry.audioSpans || state.audioSpans;
+        let ratio = 0;
+        if (spans && spans.length > 0) {
+          let spokenDur = 0;
+          let totalSpanDur = 0;
+          for (let i = 0; i < spans.length; i += 1) {
+            const sp = spans[i];
+            totalSpanDur += sp.talkerDur;
+            const len = sp.endAt - sp.startAt;
+            if (len <= 0 || now <= sp.startAt) continue;
+            if (now >= sp.endAt) spokenDur += sp.talkerDur;
+            else spokenDur += ((now - sp.startAt) / len) * sp.talkerDur;
+          }
+          const tDur = Math.max(entry.talkerDuration || 0, totalSpanDur);
+          if (tDur > 0) {
+            ratio = (entry.utteranceEnd !== null && now >= entry.utteranceEnd && totalSpanDur >= (entry.talkerDuration || 0) - 0.08)
+              ? 1
+              : Math.max(0, Math.min(1, spokenDur / tDur));
+          }
+        } else if (entry.utteranceStart !== null && entry.utteranceEnd !== null && entry.utteranceEnd > entry.utteranceStart) {
+          ratio = Math.max(0, Math.min(1, (now - entry.utteranceStart) / (entry.utteranceEnd - entry.utteranceStart)));
+        }
+        if (ratio >= 0.99) return entry.fullText.length;
+        if (ratio <= 0) return Math.min(entry.fullText.length, 18);
+        let idx = Math.floor(ratio * entry.fullText.length);
+        while (idx < entry.fullText.length && !/\s/.test(entry.fullText[idx])) idx += 1;
+        return Math.min(entry.fullText.length, idx);
+      }
+
+      function applyEntryHighlight(entry) {
+        if (!entry) return;
+        const n = Math.max(0, Math.min(entry.fullText.length, computeSpokenChars(entry)));
+        entry.leadEl.textContent = entry.fullText.slice(0, n);
+        entry.bodyEl.textContent = entry.fullText.slice(n);
+      }
+
+      function formatDuration(msStart) {
+        if (!msStart || msStart <= 0) return '0:00';
+        const sec = Math.max(0, Math.floor((Date.now() - msStart) / 1000));
+        const mins = Math.floor(sec / 60);
+        const rem = sec % 60;
+        return mins + ':' + (rem < 10 ? '0' : '') + rem;
+      }
+
+      setInterval(() => {
+        if (state.active && state.startedAtMs) {
+          timerEl.textContent = formatDuration(state.startedAtMs);
+        }
+      }, 500);
+
+      // Linear 3-bar equalizer + smooth karaoke highlight tick
+      function tickFrame() {
+        if (analyserNode && analyserBuf && activeSources.size > 0 && !state.speakerMuted) {
+          analyserNode.getFloatTimeDomainData(analyserBuf);
+          let sum = 0;
+          for (let i = 0; i < analyserBuf.length; i += 1) sum += analyserBuf[i] * analyserBuf[i];
+          const rms = Math.min(1, Math.sqrt(sum / analyserBuf.length) * 5.0);
+          state.spkLevel += (rms - state.spkLevel) * 0.35;
+        } else {
+          state.spkLevel *= 0.8;
+        }
+        const level = Math.max(state.spkLevel, state.muted ? 0 : state.micLevel * 0.85);
+        const factors = [0.75, 1.0, 0.65];
+        eqBars.forEach((bar, i) => {
+          const sy = 0.28 + Math.min(0.72, level * factors[i]);
+          bar.style.transform = 'scaleY(' + sy.toFixed(2) + ')';
+          bar.style.backgroundColor = level > 0.08 ? '#f1f5f9' : '#8b94a6';
+        });
+
+        if (state.activeSeq !== null) {
+          const activeEntry = state.voiceLines.get(String(state.activeSeq));
+          if (activeEntry && activeEntry.frozenChars === null) {
+            applyEntryHighlight(activeEntry);
+          }
+        }
+        requestAnimationFrame(tickFrame);
+      }
+      requestAnimationFrame(tickFrame);
+
+      function refreshHeaderLabel() {
+        if (state.mode === 'error') {
+          speakerLabel.textContent = 'Reconnecting...';
+        } else if (state.mode === 'connecting' && !state.wsListening) {
+          speakerLabel.textContent = 'Connecting...';
+        } else if (state.workingStepLabel) {
+          speakerLabel.textContent = 'Antigravity · ' + state.workingStepLabel;
+        } else {
+          speakerLabel.textContent = 'Antigravity';
+        }
+      }
+
+      function updateStatusUI(st) {
+        if (!st || typeof st !== 'object') return;
+        if (typeof st.active === 'boolean') state.active = st.active;
+        if (st.state) {
+          if (st.state === 'listening') state.wsListening = true;
+          else if (st.state === 'idle' || st.state === 'error') state.wsListening = false;
+          if (!(st.state === 'connecting' && state.wsListening)) {
+            state.mode = st.state;
+          }
+        }
+        if (typeof st.client_audio === 'boolean') state.clientAudio = st.client_audio;
+        if (typeof st.mic_device === 'string') state.configuredMicDevice = st.mic_device;
+        if (typeof st.muted === 'boolean') state.muted = st.muted;
+        if (typeof st.speaker_muted === 'boolean') {
+          state.speakerMuted = st.speaker_muted;
+          if (audioCtx && gainNode) {
+            gainNode.gain.setValueAtTime(state.speakerMuted ? 0 : 1, audioCtx.currentTime);
+          }
+        }
+        if (typeof st.started_at_ms === 'number' && st.started_at_ms > 0) state.startedAtMs = st.started_at_ms;
+        if (st.voice && voiceSelect) voiceSelect.value = st.voice;
+        if (st.permission_preset && policySelect) policySelect.value = st.permission_preset;
+        if (st.model) {
+          state.selectedModelId = st.model;
+          if (modelSelect && Array.from(modelSelect.options).some((o) => o.value === st.model)) {
+            modelSelect.value = st.model;
+          }
+        }
+        if (typeof st.playback_speed === 'number') {
+          state.playbackSpeed = st.playback_speed;
+          speedBadge.textContent = st.playback_speed + 'x';
+          speedButtons.forEach((b) => {
+            const activeSpd = Number(b.dataset.speed) === Number(st.playback_speed);
+            b.classList.toggle('bg-white/20', activeSpd);
+            b.classList.toggle('text-white', activeSpd);
+            b.classList.toggle('font-semibold', activeSpd);
+          });
+        }
+
+        btnMute.classList.toggle('bg-slate-200', state.muted);
+        btnMute.classList.toggle('text-slate-900', state.muted);
+        btnMute.innerHTML = window.uiIcon(state.muted ? 'mic-off' : 'mic', 'w-3.5 h-3.5');
+
+        btnSpeaker.classList.toggle('bg-slate-200', state.speakerMuted);
+        btnSpeaker.classList.toggle('text-slate-900', state.speakerMuted);
+        btnSpeaker.innerHTML = window.uiIcon(state.speakerMuted ? 'volume-x' : 'volume-2', 'w-3.5 h-3.5');
+
+        refreshHeaderLabel();
+      }
+
+      function renderAssistantTranscript(seq, textChunk, audioMs) {
+        if (!textChunk) return;
+        if (placeholder) placeholder.classList.add('hidden');
+        if (state.lastRenderedRole === 'user') {
+          state.openSeq = null;
+        }
+        state.lastRenderedRole = 'voice';
+        let seqKey = seq ? String(seq) : null;
+        if (!seqKey) {
+          if (state.openSeq) seqKey = state.openSeq;
+          else {
+            state.fallbackSeq -= 1;
+            seqKey = 'f_' + String(state.fallbackSeq);
+            state.openSeq = seqKey;
+          }
+        } else {
+          state.openSeq = null;
+        }
+        let entry = state.voiceLines.get(seqKey);
+        if (!entry) {
+          if (state.activeSeq !== null && state.activeSeq !== seqKey) {
+            const prev = state.voiceLines.get(String(state.activeSeq));
+            if (prev && prev.frozenChars === null) {
+              prev.frozenChars = prev.fullText.length;
+              applyEntryHighlight(prev);
+            }
+          }
+          const p = document.createElement('p');
+          p.className = 'm-0 whitespace-pre-wrap text-[14.5px] leading-relaxed';
+          const lead = document.createElement('span');
+          lead.className = 'text-slate-100 font-medium';
+          const body = document.createElement('span');
+          body.className = 'text-slate-400';
+          p.appendChild(lead);
+          p.appendChild(body);
+          captionsList.appendChild(p);
+          entry = {
+            el: p,
+            leadEl: lead,
+            bodyEl: body,
+            fullText: '',
+            talkerDuration: audioMs > 0 ? audioMs / 1000 : 0,
+            utteranceStart: state.utteranceStart,
+            utteranceEnd: audioCtx && scheduledEndTime > audioCtx.currentTime ? scheduledEndTime : null,
+            audioSpans: state.audioSpans.slice(),
+            frozenChars: null,
+          };
+          state.voiceLines.set(seqKey, entry);
+          state.activeSeq = seqKey;
+          if (!state.wsListening) state.wsListening = true;
+          refreshHeaderLabel();
+        } else {
+          if (audioMs > 0) entry.talkerDuration = Math.max(entry.talkerDuration || 0, audioMs / 1000);
+          if (audioCtx && scheduledEndTime > audioCtx.currentTime) entry.utteranceEnd = scheduledEndTime;
+          if (state.audioSpans.length > 0) entry.audioSpans = state.audioSpans.slice();
+        }
+        entry.fullText += textChunk;
+        applyEntryHighlight(entry);
+        transcriptArea.scrollTop = transcriptArea.scrollHeight;
+      }
+
+      function renderUserSpeech(seq, text, interim) {
+        if (!text) return;
+        const displayText = interim ? text : applyLiveVocab(text);
+        if (placeholder) placeholder.classList.add('hidden');
+        if (state.lastRenderedRole !== 'user') {
+          if (state.activeSeq !== null) {
+            const prev = state.voiceLines.get(String(state.activeSeq));
+            if (prev && prev.frozenChars === null) {
+              prev.frozenChars = prev.fullText.length;
+              applyEntryHighlight(prev);
+            }
+          }
+          state.openSeq = null;
+          state.turnAudioResetPending = true;
+        }
+        state.lastRenderedRole = 'user';
+        if (interim) {
+          speakerLabel.textContent = 'You';
+        } else {
+          refreshHeaderLabel();
+        }
+        const attrKey = 'u_' + String(seq || 0);
+        let row = captionsList.querySelector('[data-user-seq="' + attrKey + '"]');
+        if (!row) {
+          row = document.createElement('div');
+          row.setAttribute('data-user-seq', attrKey);
+          row.className = 'text-[13px] text-slate-400 italic';
+          captionsList.appendChild(row);
+        }
+        row.textContent = 'You: ' + displayText;
+        row.classList.toggle('italic', Boolean(interim));
+        transcriptArea.scrollTop = transcriptArea.scrollHeight;
+      }
+
+      function handleAudioTiming(evt) {
+        if (!evt) return;
+        if (evt.playback_speed > 0) state.playbackSpeed = evt.playback_speed;
+        const seqKey = evt.seq ? String(evt.seq) : state.activeSeq;
+        if (!seqKey) return;
+        const entry = state.voiceLines.get(seqKey);
+        if (!entry) return;
+        if (evt.audio_ms > 0) {
+          entry.talkerDuration = Math.max(entry.talkerDuration || 0, evt.audio_ms / 1000);
+        }
+        if (audioCtx && scheduledEndTime > audioCtx.currentTime) {
+          entry.utteranceEnd = scheduledEndTime;
+        }
+        if (state.audioSpans.length > 0) {
+          entry.audioSpans = state.audioSpans.slice();
+        }
+        applyEntryHighlight(entry);
+      }
+
+      function handlePlannerResponse(evt) {
+        const md = String((evt && evt.text) || '').trim();
+        if (!md || md === state.lastPlannerText) return;
+        state.lastPlannerText = md;
+        // Surface written details drawer whenever Thinker output includes markdown, paths, code, IDs, or long text
+        const hasRichDetails = /[`#\*\[\]\\/]|\b[0-9a-f]{8}-[0-9a-f]{4}-/i.test(md) || md.length > 140;
+        if (!hasRichDetails) return;
+        detailsWrap.classList.remove('hidden');
+        if (window.AFMarkdown && window.AFMarkdown.parseMarkdownWithMath) {
+          detailsBody.innerHTML = window.AFMarkdown.parseMarkdownWithMath(md);
+        } else {
+          detailsBody.textContent = md;
+        }
+        transcriptArea.scrollTop = transcriptArea.scrollHeight;
+      }
+
+      function loadLiveModels(selectedModelId) {
+        if (selectedModelId) state.selectedModelId = selectedModelId;
+        if (!api.getAvailableModels) return;
+        api.getAvailableModels({ refresh: false }).then((res) => {
+          const list = (res && Array.isArray(res.allModels))
+            ? res.allModels
+            : ((res && Array.isArray(res.models)) ? res.models : []);
+          if (!list.length) return;
+          const seen = new Set();
+          modelSelect.innerHTML = '';
+          const addOpt = (val, text) => {
+            if (!val || seen.has(val)) return;
+            seen.add(val);
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = text;
+            opt.className = 'bg-[#181a22] text-slate-100';
+            modelSelect.appendChild(opt);
+          };
+          list.forEach((m) => {
+            if (!m) return;
+            const baseLabel = m.label || m.displayName || m.modelId || m.id || '';
+            const baseId = m.modelId || m.id || '';
+            const levels = Array.isArray(m.supportedThinkingLevels) ? m.supportedThinkingLevels : [];
+            if (levels.length > 0) {
+              levels.forEach((lvl) => {
+                if (!lvl || !lvl.modelId) return;
+                addOpt(lvl.modelId, `${baseLabel} · ${lvl.label || lvl.value}`);
+              });
+            }
+            addOpt(baseId, baseLabel);
+          });
+          const target = state.selectedModelId || selectedModelId;
+          if (target && Array.from(modelSelect.options).some((o) => o.value === target)) {
+            modelSelect.value = target;
+          } else if (Array.from(modelSelect.options).some((o) => o.value === 'MODEL_PLACEHOLDER_M527')) {
+            modelSelect.value = 'MODEL_PLACEHOLDER_M527';
+          }
+        }).catch(() => {});
+      }
+
+      async function bootSession(opts = {}) {
+        if (state.booting) return;
+        state.booting = true;
+        state.wsListening = false;
+        state.workingStepLabel = '';
+        try {
+          if (api.startLiveTalk) {
+            const st = await api.startLiveTalk({ client_audio: true, ...(opts || {}) });
+            updateStatusUI(st);
+            if (st && st.success && st.client_audio) {
+              const okMic = await startBrowserMic();
+              if (!okMic) {
+                if (transportBadge) transportBadge.textContent = 'Daemon Mic';
+                const fb = await api.startLiveTalk({ ...(opts || {}), client_audio: false, force_new: false });
+                updateStatusUI(fb);
+              }
+            } else if (st && st.error && placeholder) {
+              placeholder.classList.remove('hidden');
+              placeholder.textContent = st.error;
+              speakerLabel.textContent = 'Notice';
+            }
+          }
+        } catch (err) {
+          if (placeholder) {
+            placeholder.classList.remove('hidden');
+            placeholder.textContent = err?.message || 'Unable to start Antigravity Live.';
+          }
+        } finally {
+          state.booting = false;
+        }
+      }
+
+      function resetTranscript() {
+        state.voiceLines.clear();
+        state.activeSeq = null;
+        state.openSeq = null;
+        state.lastRenderedRole = '';
+        state.turnAudioResetPending = false;
+        state.utteranceStart = null;
+        state.audioSpans = [];
+        state.workingStepLabel = '';
+        state.lastPlannerText = '';
+        captionsList.innerHTML = '';
+        if (placeholder) {
+          placeholder.textContent = 'Listening for speech via Antigravity Live...';
+          captionsList.appendChild(placeholder);
+          placeholder.classList.remove('hidden');
+        }
+        detailsWrap.classList.add('hidden');
+        stepsStrip.classList.add('hidden');
+        approvalBox.classList.add('hidden');
+      }
+
+      if (api.onLiveTalkAudio) {
+        api.onLiveTalkAudio((pcmBytes) => {
+          enqueuePcm24kBytes(pcmBytes);
+        });
+      }
+
+      if (api.onLiveTalkEvent) {
+        api.onLiveTalkEvent((evt) => {
+          if (!evt || typeof evt !== 'object') return;
+          switch (evt.type) {
+            case 'auto_start':
+              if (!state.active && !state.booting) {
+                resetTranscript();
+                bootSession(evt.opts || {});
+              }
+              break;
+            case 'window_hidden':
+              stopBrowserMic();
+              clearAudioWithRamp();
+              state.active = false;
+              break;
+            case 'status':
+              updateStatusUI(evt);
+              break;
+            case 'mic':
+              if (!micStream) state.micLevel = Number(evt.level || 0);
+              break;
+            case 'voice_audio':
+              enqueuePcm24kB64(evt.pcm_b64 || '');
+              break;
+            case 'clear_audio':
+              clearAudioWithRamp();
+              break;
+            case 'voice_transcript':
+              renderAssistantTranscript(evt.seq, evt.text || '', Number(evt.audio_ms || 0));
+              break;
+            case 'user_speech':
+              renderUserSpeech(evt.seq, evt.text || '', Boolean(evt.interim));
+              break;
+            case 'audio_timing':
+              handleAudioTiming(evt);
+              break;
+            case 'planner_response':
+              handlePlannerResponse(evt);
+              break;
+            case 'cascade_steps': {
+              const steps = Array.isArray(evt.steps) ? evt.steps : [];
+              const activeStep = [...steps].reverse().find((s) => s && s.running);
+              state.workingStepLabel = activeStep ? (activeStep.label === 'run command' ? 'Running command...' : activeStep.label === 'view file' ? 'Reading screen...' : activeStep.label === 'planner response' ? 'Thinking...' : 'Working...') : '';
+              refreshHeaderLabel();
+              if (steps.length > 0) {
+                stepsStrip.innerHTML = '';
+                stepsStrip.classList.remove('hidden');
+                steps.forEach((s) => {
+                  const chip = document.createElement('span');
+                  chip.className = 'shrink-0 px-2 py-0.5 rounded-full text-[10px] font-mono border ' + (
+                    s.running ? 'bg-white/10 border-white/20 text-slate-200'
+                      : s.waiting ? 'bg-amber-500/15 border-amber-500/35 text-amber-200'
+                      : s.error ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                      : 'bg-white/5 border-white/10 text-slate-400'
+                  );
+                  chip.textContent = s.label;
+                  stepsStrip.appendChild(chip);
+                });
+              }
+              if (evt.waiting) {
+                state.waitingStep = evt.waiting;
+                if (approvalTitle) approvalTitle.textContent = evt.waiting.title || 'Command Confirmation';
+                approvalCmd.textContent = evt.waiting.command || 'Action requested';
+                approvalBox.classList.remove('hidden');
+              } else {
+                state.waitingStep = null;
+                approvalBox.classList.add('hidden');
+              }
+              break;
+            }
+            case 'error':
+              if (evt.error) {
+                if (placeholder) {
+                  placeholder.classList.remove('hidden');
+                  placeholder.textContent = evt.error;
+                }
+                speakerLabel.textContent = 'Notice';
+              }
+              break;
+          }
+        });
+      }
+
+      btnToggleDetails?.addEventListener('click', () => {
+        state.detailsOpen = !state.detailsOpen;
+        detailsBody.classList.toggle('hidden', !state.detailsOpen);
+        detailsLabel.textContent = state.detailsOpen ? 'Hide written Cascade response' : 'Show written Cascade response';
+      });
+
+      btnMute.addEventListener('click', () => {
+        state.muted = !state.muted;
+        updateStatusUI({ muted: state.muted });
+        if (api.controlLiveTalk) api.controlLiveTalk('mute', { muted: state.muted }).then(updateStatusUI);
+      });
+
+      btnSpeaker.addEventListener('click', () => {
+        state.speakerMuted = !state.speakerMuted;
+        updateStatusUI({ speaker_muted: state.speakerMuted });
+        if (api.controlLiveTalk) api.controlLiveTalk('speaker-mute', { muted: state.speakerMuted }).then(updateStatusUI);
+      });
+
+      btnVoiceSpeed.addEventListener('click', (e) => {
+        e.stopPropagation();
+        popover.classList.toggle('hidden');
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!popover.classList.contains('hidden') && !popover.contains(e.target) && e.target !== btnVoiceSpeed) {
+          popover.classList.add('hidden');
+        }
+      });
+
+      voiceSelect.addEventListener('change', () => {
+        if (api.controlLiveTalk) api.controlLiveTalk('voice', { voice: voiceSelect.value }).then(updateStatusUI);
+      });
+
+      speedButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const spd = Number(btn.dataset.speed || 1);
+          if (api.controlLiveTalk) api.controlLiveTalk('speed', { speed: spd }).then(updateStatusUI);
+        });
+      });
+
+      modelSelect.addEventListener('change', () => {
+        if (api.controlLiveTalk) api.controlLiveTalk('model', { model: modelSelect.value }).then(updateStatusUI);
+      });
+
+      policySelect.addEventListener('change', () => {
+        if (api.controlLiveTalk) api.controlLiveTalk('policy', { permission_preset: policySelect.value }).then(updateStatusUI);
+      });
+
+      btnNewChat.addEventListener('click', () => {
+        popover.classList.add('hidden');
+        clearAudioWithRamp();
+        resetTranscript();
+        state.wsListening = false;
+        refreshHeaderLabel();
+        if (api.controlLiveTalk) api.controlLiveTalk('new-chat', { client_audio: true }).then(updateStatusUI);
+      });
+
+      btnCollapse.addEventListener('click', async () => {
+        state.collapsed = !state.collapsed;
+        transcriptArea.classList.toggle('hidden', state.collapsed);
+        btnCollapse.innerHTML = window.uiIcon(state.collapsed ? 'chevron-up' : 'chevron-down', 'w-3.5 h-3.5');
+        if (api.resizeLiveTalk) {
+          await api.resizeLiveTalk({ height: state.collapsed ? 150 : 330 }).catch(() => {});
+        }
+      });
+
+      btnTop.addEventListener('click', async () => {
+        state.alwaysOnTop = !state.alwaysOnTop;
+        btnTop.classList.toggle('text-slate-200', state.alwaysOnTop);
+        btnTop.classList.toggle('text-slate-500', !state.alwaysOnTop);
+        if (api.setLiveTalkAlwaysOnTop) await api.setLiveTalkAlwaysOnTop(state.alwaysOnTop);
+      });
+
+      btnAttachScreen.addEventListener('click', () => {
+        const prompt = (textInput.value || '').trim();
+        textInput.value = '';
+        if (api.controlLiveTalk) {
+          api.controlLiveTalk('text', { text: prompt || 'Look at my screen and help me with what is shown.', attach_screen: true });
+        }
+      });
+
+      textForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const txt = (textInput.value || '').trim();
+        if (!txt || !api.controlLiveTalk) return;
+        textInput.value = '';
+        api.controlLiveTalk('text', { text: txt, attach_screen: false });
+      });
+
+      btnApprove.addEventListener('click', () => {
+        if (!state.waitingStep || !api.controlLiveTalk) return;
+        const w = state.waitingStep;
+        approvalBox.classList.add('hidden');
+        api.controlLiveTalk('approval', {
+          step_index: w.step_index,
+          trajectory_id: w.trajectory_id || '',
+          interaction_type: w.interaction_type || 'runCommand',
+          command: w.command || '',
+          approved: true,
+        });
+      });
+
+      btnDeny.addEventListener('click', () => {
+        if (!state.waitingStep || !api.controlLiveTalk) return;
+        const w = state.waitingStep;
+        approvalBox.classList.add('hidden');
+        api.controlLiveTalk('approval', {
+          step_index: w.step_index,
+          trajectory_id: w.trajectory_id || '',
+          interaction_type: w.interaction_type || 'runCommand',
+          command: w.command || '',
+          approved: false,
+        });
+      });
+
+      async function endCallAndClose() {
+        stopBrowserMic();
+        clearAudioWithRamp();
+        if (api.stopLiveTalk) await api.stopLiveTalk().catch(() => {});
+        if (api.closeLiveTalk) await api.closeLiveTalk().catch(() => {});
+      }
+
+      btnEnd.addEventListener('click', endCallAndClose);
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') endCallAndClose();
+      });
+
+      // Boot live session cleanly
+      if (api.getVocabulary) {
+        api.getVocabulary().then((res) => {
+          const vmap = (res && res.data) || (res && typeof res === 'object' && !res.success ? res : null);
+          if (vmap && typeof vmap === 'object') state.vocabEntries = buildVocabEntries(vmap);
+        }).catch(() => {});
+      }
+      if (api.getConfig) {
+        api.getConfig().then((cfg) => {
+          if (cfg && typeof cfg === 'object') {
+            state.alwaysOnTop = cfg.livetalk_always_on_top !== false;
+            state.configuredMicDevice = String(cfg.mic_device || '');
+            if (cfg.livetalk_voice) voiceSelect.value = cfg.livetalk_voice;
+            if (cfg.livetalk_permission_preset) policySelect.value = cfg.livetalk_permission_preset;
+            loadLiveModels(cfg.livetalk_model || '');
+          } else {
+            loadLiveModels('');
+          }
+        }).catch(() => loadLiveModels(''));
+      } else {
+        loadLiveModels('');
+      }
+      bootSession({});
+    })();
+  </script>
+</body>
+</html>

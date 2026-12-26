@@ -6,6 +6,7 @@ const http = require('http');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { createUpdater } = require('./updater');
+const { DirectVoiceWsClient } = require('./livetalk_ws');
 
 const BASE_DIR = path.join(__dirname, '..');
 const APPDATA_DIR = process.env.APPDATA;
@@ -635,6 +636,7 @@ function runBackendCommand(subcommand, args = [], options = {}, callback) {
 
 let mainWindow = null;
 let assistantWindow = null;
+let livetalkWindow = null;
 
 // Single Instance Lock: Prevents spawning duplicate processes, focuses existing in 0ms!
 const gotTheLock = app.requestSingleInstanceLock();
@@ -679,6 +681,15 @@ function saveAssistantBoundsSync() {
   }
 }
 
+function saveLiveTalkBoundsSync() {
+  if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+    try {
+      const b = livetalkWindow.getBounds();
+      updateConfigAtomic({ livetalkBounds: b });
+    } catch (_) {}
+  }
+}
+
 let pendingAutostartPromise = null;
 let appUpdater = null;
 let installingUpdateOnExit = false;
@@ -700,7 +711,7 @@ const DEFAULT_APP_CONFIG = {
   auto_paste: true,
   mic_device: '',
   dictation_hindi_mode: 'hinglish',
-  enable_ai_polish: false,
+  enable_ai_polish: true,
   ai_model: 'MODEL_PLACEHOLDER_M198',
   ai_preset_mode: 'flow',
   ai_assistant_model: 'MODEL_PLACEHOLDER_M198',
@@ -779,6 +790,13 @@ const DEFAULT_APP_CONFIG = {
   enable_secret_redaction: true,
   encrypt_text_history: true,
   onboarding_completed: false,
+  enable_livetalk_hotkey: true,
+  livetalk_hotkey: 'windows+alt+l',
+  livetalk_voice: 'Fola',
+  livetalk_playback_speed: 1.0,
+  livetalk_permission_preset: 'turbo',
+  livetalk_model: '',
+  livetalk_always_on_top: true,
   assistant_pinned_prompts: [
     'Look at my screen and explain what is shown.',
     'Inspect the active directory files and summarize the project status.',
@@ -787,7 +805,7 @@ const DEFAULT_APP_CONFIG = {
 };
 
 function sendToAllWindows(channel, payload) {
-  for (const win of [mainWindow, assistantWindow]) {
+  for (const win of [mainWindow, assistantWindow, livetalkWindow]) {
     if (win && !win.isDestroyed()) {
       try { win.webContents.send(channel, payload); } catch (_) {}
     }
@@ -878,6 +896,8 @@ if (!gotTheLock) {
   app.on('before-quit', (e) => {
     isAppQuitting = true;
     saveAssistantBoundsSync();
+    saveLiveTalkBoundsSync();
+    stopDaemonLiveTalkStream();
     if (daemonSupervisorInterval) {
       clearInterval(daemonSupervisorInterval);
       daemonSupervisorInterval = null;
@@ -905,6 +925,7 @@ if (!gotTheLock) {
       if (done) return;
       done = true;
       try {
+        if (livetalkWindow && !livetalkWindow.isDestroyed()) livetalkWindow.destroy();
         if (assistantWindow && !assistantWindow.isDestroyed()) assistantWindow.destroy();
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
       } catch (_) {}
@@ -1040,7 +1061,21 @@ if (!gotTheLock) {
 
     try {
       const { session } = require('electron');
-      session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+      const isLiveTalkSender = (wc) => {
+        try {
+          if (!wc || !livetalkWindow || livetalkWindow.isDestroyed() || wc !== livetalkWindow.webContents) {
+            return false;
+          }
+          const url = String(wc.getURL() || '');
+          return url.startsWith('file://') && /\/livetalk\.html(?:[?#]|$)/i.test(url);
+        } catch (_) {
+          return false;
+        }
+      };
+      session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+        if ((permission === 'media' || permission === 'audioCapture') && isLiveTalkSender(webContents)) {
+          return callback(true);
+        }
         callback(false);
       });
     } catch (_) {}
@@ -1151,6 +1186,100 @@ let isDaemonRecording = false;
 let activeRecordingSessionType = 'idle';
 let daemonVoiceStreamReq = null;
 let daemonVoiceStreamRetryTimer = null;
+let daemonLiveTalkStreamReq = null;
+let daemonLiveTalkStreamRetryTimer = null;
+
+function stopDaemonLiveTalkStream() {
+  if (daemonLiveTalkStreamRetryTimer) {
+    clearTimeout(daemonLiveTalkStreamRetryTimer);
+    daemonLiveTalkStreamRetryTimer = null;
+  }
+  if (daemonLiveTalkStreamReq) {
+    try { daemonLiveTalkStreamReq.destroy(); } catch (_) {}
+    daemonLiveTalkStreamReq = null;
+  }
+}
+
+function startDaemonLiveTalkStream(_retriedAuth = false) {
+  if (isAppQuitting) return;
+  if (!livetalkWindow || livetalkWindow.isDestroyed()) return;
+  stopDaemonLiveTalkStream();
+
+  const scheduleReconnect = (delayMs = 1200, nextRetriedAuth = false) => {
+    if (isAppQuitting || !livetalkWindow || livetalkWindow.isDestroyed() || !livetalkWindow.isVisible()) return;
+    if (daemonLiveTalkStreamRetryTimer) clearTimeout(daemonLiveTalkStreamRetryTimer);
+    daemonLiveTalkStreamRetryTimer = setTimeout(() => {
+      daemonLiveTalkStreamRetryTimer = null;
+      startDaemonLiveTalkStream(nextRetriedAuth);
+    }, delayMs);
+  };
+
+  let req;
+  try {
+    req = http.request({
+      hostname: '127.0.0.1',
+      port: 48198,
+      path: '/livetalk/events',
+      method: 'GET',
+      headers: daemonRequestHeaders()
+    }, (res) => {
+      if ((res.statusCode === 401 || res.statusCode === 403) && !_retriedAuth) {
+        res.resume();
+        getBridgeToken(true);
+        scheduleReconnect(350, true);
+        return;
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        scheduleReconnect(1500, false);
+        return;
+      }
+      let buf = '';
+      res.setEncoding('utf-8');
+      res.on('data', (chunk) => {
+        buf += chunk;
+        let nlIdx = buf.indexOf('\n');
+        while (nlIdx !== -1) {
+          const line = buf.slice(0, nlIdx).trim();
+          buf = buf.slice(nlIdx + 1);
+          if (line) {
+            try {
+              const evt = JSON.parse(line);
+              if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+                livetalkWindow.webContents.send('livetalk-event', evt);
+              }
+              if (mainWindow && !mainWindow.isDestroyed() && (evt.type === 'status' || evt.type === 'caption')) {
+                mainWindow.webContents.send('livetalk-event', evt);
+              }
+            } catch (_) {}
+          }
+          nlIdx = buf.indexOf('\n');
+        }
+      });
+      res.on('end', () => {
+        if (daemonLiveTalkStreamReq === req) daemonLiveTalkStreamReq = null;
+        scheduleReconnect(1200, false);
+      });
+      res.on('close', () => {
+        if (daemonLiveTalkStreamReq === req) daemonLiveTalkStreamReq = null;
+        scheduleReconnect(1200, false);
+      });
+      res.on('error', () => {
+        if (daemonLiveTalkStreamReq === req) daemonLiveTalkStreamReq = null;
+        scheduleReconnect(1500, false);
+      });
+    });
+  } catch (_) {
+    scheduleReconnect(1500, false);
+    return;
+  }
+  daemonLiveTalkStreamReq = req;
+  req.on('error', () => {
+    if (daemonLiveTalkStreamReq === req) daemonLiveTalkStreamReq = null;
+    scheduleReconnect(1500, false);
+  });
+  req.end();
+}
 
 function applyAssistantWindowAppearance(cfgInput) {
   if (!assistantWindow || assistantWindow.isDestroyed()) return;
@@ -1251,6 +1380,10 @@ function startDaemonVoiceStream(_retriedAuth = false) {
               }
               if (evt.type === 'voice') {
                 sendToAllWindows('assistant-voice-level', evt);
+              } else if (evt.type === 'history_updated') {
+                sendToAllWindows('history-updated', evt);
+              } else if (evt.type === 'conversations_updated') {
+                sendToAllWindows('conversations-updated', evt);
               }
             } catch (_) {}
           }
@@ -1444,6 +1577,239 @@ function toggleAssistantWindow() {
   }
 }
 
+let liveTalkWsClient = null;
+let liveTalkWsUrl = '';
+
+function stopDirectLiveTalkWs() {
+  liveTalkWsUrl = '';
+  if (liveTalkWsClient) {
+    try { liveTalkWsClient.close(false); } catch (_) {}
+    liveTalkWsClient = null;
+  }
+}
+
+function sanitizeLiveTalkRelayPayload(res) {
+  if (!res || typeof res !== 'object') return res;
+  const copy = { ...res };
+  delete copy.ls_csrf;
+  delete copy.ws_url;
+  delete copy.ls_port;
+  return copy;
+}
+
+function connectDirectLiveTalkWs(relayInfo, forceReconnect = false) {
+  if (!relayInfo || !relayInfo.ws_url || !relayInfo.ls_csrf) return false;
+  if (!forceReconnect && liveTalkWsClient && liveTalkWsClient.socket && liveTalkWsUrl === relayInfo.ws_url) {
+    return true;
+  }
+  stopDirectLiveTalkWs();
+  const client = new DirectVoiceWsClient({
+    onAudio: (pcmUint8) => {
+      if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+        livetalkWindow.webContents.send('livetalk-audio', pcmUint8);
+      }
+    },
+    onEvent: (evt) => {
+      if (evt && evt.type === 'status') {
+        callDaemonControl('/livetalk/client-state', {
+          state: evt.state || '',
+          cascade_id: evt.cascade_id || '',
+          error: evt.error || '',
+        }, 2000).catch(() => {});
+      }
+      if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+        livetalkWindow.webContents.send('livetalk-event', evt);
+      }
+    },
+    onClose: (wasOpen) => {
+      if (liveTalkWsClient === client) {
+        liveTalkWsClient = null;
+        liveTalkWsUrl = '';
+        if (wasOpen && livetalkWindow && !livetalkWindow.isDestroyed() && livetalkWindow.isVisible()) {
+          livetalkWindow.webContents.send('livetalk-event', {
+            type: 'error',
+            error: 'Antigravity Live stream closed.',
+          });
+        }
+      }
+    },
+  });
+  liveTalkWsClient = client;
+  liveTalkWsUrl = relayInfo.ws_url;
+  return client.connect({
+    wsUrl: relayInfo.ws_url,
+    csrfToken: relayInfo.ls_csrf,
+    playbackSpeed: relayInfo.playback_speed || 1.0,
+    planModelInt: relayInfo.plan_model_int || 0,
+  });
+}
+
+function createLiveTalkWindow() {
+  const iconPath = path.join(__dirname, 'icon.ico');
+  const savedCfg = readMainConfigSync();
+  const savedBounds = (savedCfg && savedCfg.livetalkBounds) || null;
+  const winWidth = (savedBounds && savedBounds.width) ? Math.min(Math.max(savedBounds.width, 420), 760) : 560;
+  const winHeight = (savedBounds && savedBounds.height) ? Math.min(Math.max(savedBounds.height, 150), 680) : 330;
+
+  const winOptions = {
+    title: 'AntigravityFlow Live',
+    width: winWidth,
+    height: winHeight,
+    minWidth: 420,
+    minHeight: 150,
+    maxWidth: 760,
+    maxHeight: 680,
+    show: false,
+    frame: false,
+    transparent: true,
+    alwaysOnTop: savedCfg.livetalk_always_on_top !== false,
+    skipTaskbar: false,
+    resizable: true,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    icon: iconPath,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+      spellcheck: false
+    }
+  };
+
+  if (savedBounds && typeof savedBounds.x === 'number' && typeof savedBounds.y === 'number') {
+    try {
+      const displays = screen.getAllDisplays();
+      const visible = displays.some(d => {
+        const b = d.bounds;
+        return savedBounds.x >= b.x - 50 && savedBounds.x < b.x + b.width &&
+               savedBounds.y >= b.y - 50 && savedBounds.y < b.y + b.height;
+      });
+      if (visible) {
+        winOptions.x = Math.round(savedBounds.x);
+        winOptions.y = Math.round(savedBounds.y);
+      }
+    } catch (_) {}
+  }
+
+  livetalkWindow = new BrowserWindow(winOptions);
+  try {
+    const onTop = savedCfg.livetalk_always_on_top !== false;
+    livetalkWindow.setAlwaysOnTop(onTop, onTop ? 'screen-saver' : 'normal');
+    livetalkWindow.setContentProtection(true);
+  } catch (_) {}
+
+  livetalkWindow.loadFile('livetalk.html');
+
+  livetalkWindow.webContents.on('will-navigate', (event, url) => {
+    if (!url || !url.startsWith('file://')) {
+      event.preventDefault();
+      if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
+        shell.openExternal(url).catch(() => {});
+      }
+    }
+  });
+
+  livetalkWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
+      shell.openExternal(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+
+  livetalkWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    if (level >= 2) {
+      console.error(`[LiveTalk Renderer Error] ${message} (${sourceId}:${line})`);
+    }
+  });
+
+  let saveTimer = null;
+  const queueSave = () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveLiveTalkBoundsSync, 350);
+  };
+  livetalkWindow.on('resize', queueSave);
+  livetalkWindow.on('move', queueSave);
+  livetalkWindow.on('show', () => {
+    startDaemonLiveTalkStream();
+  });
+  livetalkWindow.on('hide', () => {
+    try {
+      if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+        livetalkWindow.webContents.send('livetalk-event', { type: 'window_hidden' });
+      }
+    } catch (_) {}
+    stopDirectLiveTalkWs();
+    stopDaemonLiveTalkStream();
+    callDaemonControl('/livetalk/stop', {}, 1500).catch(() => {});
+  });
+  livetalkWindow.on('close', (e) => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveLiveTalkBoundsSync();
+    try {
+      if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+        livetalkWindow.webContents.send('livetalk-event', { type: 'window_hidden' });
+      }
+    } catch (_) {}
+    stopDirectLiveTalkWs();
+    stopDaemonLiveTalkStream();
+    callDaemonControl('/livetalk/stop', {}, 1500).catch(() => {});
+    if (isAppQuitting) return;
+    e.preventDefault();
+    livetalkWindow.hide();
+  });
+  livetalkWindow.on('closed', () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    stopDirectLiveTalkWs();
+    stopDaemonLiveTalkStream();
+    livetalkWindow = null;
+  });
+}
+
+function showLiveTalkWindow(autoStart = false, opts = {}) {
+  const wasReady = Boolean(livetalkWindow && !livetalkWindow.isDestroyed() && !livetalkWindow.webContents.isLoading());
+  if (!livetalkWindow || livetalkWindow.isDestroyed()) {
+    createLiveTalkWindow();
+  }
+  livetalkWindow.show();
+  livetalkWindow.focus();
+  startDaemonLiveTalkStream();
+  if (autoStart && livetalkWindow && !livetalkWindow.isDestroyed()) {
+    const dispatchStart = () => {
+      try {
+        if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+          livetalkWindow.webContents.send('livetalk-event', { type: 'auto_start', opts: opts || {} });
+        }
+      } catch (_) {}
+    };
+    if (wasReady) dispatchStart();
+    else livetalkWindow.webContents.once('did-finish-load', dispatchStart);
+  }
+}
+
+function hideLiveTalkWindow() {
+  try {
+    if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+      livetalkWindow.webContents.send('livetalk-event', { type: 'window_hidden' });
+    }
+  } catch (_) {}
+  stopDirectLiveTalkWs();
+  stopDaemonLiveTalkStream();
+  callDaemonControl('/livetalk/stop', {}, 1500).catch(() => {});
+  if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+    livetalkWindow.hide();
+  }
+}
+
+function toggleLiveTalkWindow() {
+  if (livetalkWindow && !livetalkWindow.isDestroyed() && livetalkWindow.isVisible()) {
+    hideLiveTalkWindow();
+    return;
+  }
+  showLiveTalkWindow(true);
+}
+
 const SCREEN_CAPTURE_PRESETS = {
   '720p': { preset: '720p', maxW: 1280, maxH: 720, quality: 82 },
   '1080p': { preset: '1080p', maxW: 1920, maxH: 1080, quality: 88 },
@@ -1482,6 +1848,7 @@ async function captureCleanScreenshot() {
   } catch (_) {}
 
   const assistantWasVisible = assistantWindow && !assistantWindow.isDestroyed() && assistantWindow.isVisible();
+  const livetalkWasVisible = livetalkWindow && !livetalkWindow.isDestroyed() && livetalkWindow.isVisible();
   const mainWasVisible = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible();
 
   try {
@@ -1490,6 +1857,9 @@ async function captureCleanScreenshot() {
     // Never hide or alter opacity - the assistant stays completely visible and steady on screen.
     if (assistantWasVisible) {
       try { assistantWindow.setContentProtection(true); } catch (_) {}
+    }
+    if (livetalkWasVisible) {
+      try { livetalkWindow.setContentProtection(true); } catch (_) {}
     }
     if (mainWasVisible) {
       try { mainWindow.setContentProtection(true); } catch (_) {}
@@ -1649,9 +2019,22 @@ function startAssistantBridgeServer() {
             }
             res.writeHead(200, { 'Content-Type': 'application/json' });
             return res.end(JSON.stringify({ success: true }));
+          } else if (data.action === 'livetalk-toggle') {
+            toggleLiveTalkWindow();
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ success: true }));
+          } else if (data.action === 'livetalk-open') {
+            showLiveTalkWindow(true);
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ success: true }));
+          } else if (data.action === 'livetalk-close') {
+            hideLiveTalkWindow();
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ success: true }));
           } else if (data.action === 'reload') {
             if (mainWindow && !mainWindow.isDestroyed()) mainWindow.reload();
             if (assistantWindow && !assistantWindow.isDestroyed()) assistantWindow.reload();
+            if (livetalkWindow && !livetalkWindow.isDestroyed()) livetalkWindow.reload();
             res.writeHead(200, { 'Content-Type': 'application/json' });
             return res.end(JSON.stringify({ success: true }));
           } else if (data.action === 'capture-screenshot') {
@@ -1697,6 +2080,7 @@ function startAssistantBridgeServer() {
             res.end(JSON.stringify({ success: true }));
             setImmediate(() => {
               try {
+                if (livetalkWindow && !livetalkWindow.isDestroyed()) livetalkWindow.destroy();
                 if (assistantWindow && !assistantWindow.isDestroyed()) assistantWindow.destroy();
                 if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
               } catch (_) {}
@@ -2838,6 +3222,112 @@ ipcMain.handle('close-assistant', () => {
   return { success: true };
 });
 
+ipcMain.handle('open-livetalk', (event, opts) => {
+  const autoStart = opts && opts.autoStart !== undefined ? Boolean(opts.autoStart) : true;
+  showLiveTalkWindow(autoStart, opts || {});
+  return { success: true };
+});
+
+ipcMain.handle('close-livetalk', async () => {
+  hideLiveTalkWindow();
+  return { success: true };
+});
+
+ipcMain.on('livetalk-mic-pcm', (event, pcmChunk) => {
+  if (!livetalkWindow || livetalkWindow.isDestroyed() || event.sender !== livetalkWindow.webContents) {
+    return;
+  }
+  if (liveTalkWsClient && liveTalkWsClient.connected && pcmChunk) {
+    liveTalkWsClient.sendMicAudio(pcmChunk);
+  }
+});
+
+ipcMain.handle('livetalk-start', async (event, opts) => {
+  await waitForDaemonReady(12000).catch(() => {});
+  startDaemonLiveTalkStream();
+  const payload = {
+    ...(opts || {}),
+    client_audio: (opts && opts.client_audio === false) ? false : true,
+  };
+  try {
+    const res = await callDaemonControl('/livetalk/start', payload, 15000);
+    if (res && res.success && payload.client_audio && res.ws_url && res.ls_csrf) {
+      connectDirectLiveTalkWs(res, Boolean(payload.force_new));
+    } else if (!payload.client_audio) {
+      stopDirectLiveTalkWs();
+    }
+    return sanitizeLiveTalkRelayPayload(res);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('livetalk-stop', async () => {
+  stopDirectLiveTalkWs();
+  try {
+    return await callDaemonControl('/livetalk/stop', {}, 5000);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('livetalk-status', async () => {
+  try {
+    return sanitizeLiveTalkRelayPayload(await callDaemonControlGet('/livetalk/status', 3500));
+  } catch (err) {
+    return { success: false, active: false, state: 'idle', error: err.message };
+  }
+});
+
+ipcMain.handle('livetalk-control', async (event, req) => {
+  const action = String((req && req.action) || '').trim().toLowerCase();
+  const allowed = new Set(['mute', 'speaker-mute', 'speed', 'voice', 'model', 'policy', 'text', 'new-chat', 'approval', 'toggle']);
+  if (!allowed.has(action)) {
+    return { success: false, error: 'Unsupported LiveTalk action' };
+  }
+  const reqPayload = { ...((req && req.payload) || {}) };
+  if (action === 'new-chat' && reqPayload.client_audio === undefined) {
+    reqPayload.client_audio = true;
+  }
+  if (action === 'speed' && liveTalkWsClient && liveTalkWsClient.connected) {
+    liveTalkWsClient.sendSettingsUpdate({ playbackSpeed: Number(reqPayload.speed || 1.0) });
+  }
+  try {
+    const res = await callDaemonControl(`/livetalk/${action}`, reqPayload, 15000);
+    if (res && res.success) {
+      if (action === 'model' && liveTalkWsClient && liveTalkWsClient.connected && Number(res.plan_model_int) > 0) {
+        liveTalkWsClient.sendSettingsUpdate({ planModel: Number(res.plan_model_int) });
+      } else if ((action === 'voice' || action === 'new-chat') && res.client_audio && res.ws_url && res.ls_csrf) {
+        connectDirectLiveTalkWs(res, true);
+      }
+    }
+    return sanitizeLiveTalkRelayPayload(res);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('resize-livetalk', async (event, size) => {
+  if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+    const b = livetalkWindow.getBounds();
+    const nextW = (size && size.width) ? Math.min(Math.max(Math.round(size.width), 420), 760) : b.width;
+    const nextH = (size && size.height) ? Math.min(Math.max(Math.round(size.height), 150), 680) : b.height;
+    livetalkWindow.setSize(nextW, nextH, true);
+    saveLiveTalkBoundsSync();
+    return { success: true, width: nextW, height: nextH };
+  }
+  return { success: false };
+});
+
+ipcMain.handle('set-livetalk-top', async (event, onTop) => {
+  const flag = Boolean(onTop);
+  try { updateConfigAtomic({ livetalk_always_on_top: flag }); } catch (_) {}
+  if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+    try { livetalkWindow.setAlwaysOnTop(flag, flag ? 'screen-saver' : 'normal'); } catch (_) {}
+  }
+  return { success: true, always_on_top: flag };
+});
+
 ipcMain.handle('set-assistant-appearance', (event, partialCfg) => {
   try {
     const merged = { ...DEFAULT_APP_CONFIG, ...readMainConfigSync(), ...(partialCfg || {}) };
@@ -3056,11 +3546,16 @@ ipcMain.handle('query-assistant', async (event, params) => {
         try { event.sender.send('assistant-stream-event', { streamId, ...evt }); } catch (_) {}
       }, streamTimeoutMs);
       if (streamed && typeof streamed === 'object' && ('success' in streamed)) {
+        sendToAllWindows('conversations-updated', { conversation_id: streamed.conversation_id || cleanParams.conversation_id || '' });
         return streamed;
       }
     } catch (_) {}
   }
-  return await callDaemonOrCli('/assistant/query', 'query', cleanParams, streamTimeoutMs);
+  const fallbackRes = await callDaemonOrCli('/assistant/query', 'query', cleanParams, streamTimeoutMs);
+  if (fallbackRes && typeof fallbackRes === 'object' && ('success' in fallbackRes)) {
+    sendToAllWindows('conversations-updated', { conversation_id: fallbackRes.conversation_id || cleanParams.conversation_id || '' });
+  }
+  return fallbackRes;
 });
 
 ipcMain.handle('resolve-assistant-approval', async (event, params) => {
@@ -3073,11 +3568,14 @@ ipcMain.handle('resolve-assistant-approval', async (event, params) => {
         try { event.sender.send('assistant-stream-event', { streamId, ...evt }); } catch (_) {}
       }, streamTimeoutMs);
       if (streamed && typeof streamed === 'object' && ('success' in streamed)) {
+        sendToAllWindows('conversations-updated', { conversation_id: streamed.conversation_id || '' });
         return streamed;
       }
     } catch (_) {}
   }
-  return await callDaemonOrCli('/assistant/approval/resolve', 'approval-resolve', cleanParams, streamTimeoutMs);
+  const fallbackApr = await callDaemonOrCli('/assistant/approval/resolve', 'approval-resolve', cleanParams, streamTimeoutMs);
+  sendToAllWindows('conversations-updated', { conversation_id: (fallbackApr && fallbackApr.conversation_id) || '' });
+  return fallbackApr;
 });
 
 ipcMain.handle('get-assistant-conversations', async (event, params) => {
@@ -3719,8 +4217,10 @@ ipcMain.handle('reset-default-settings', async () => {
   try {
     const existing = readMainConfigSync();
     const preservedBounds = existing.assistantBounds;
+    const preservedLtBounds = existing.livetalkBounds;
     const resetCfg = { ...DEFAULT_APP_CONFIG };
     if (preservedBounds) resetCfg.assistantBounds = preservedBounds;
+    if (preservedLtBounds) resetCfg.livetalkBounds = preservedLtBounds;
     writeFileAtomicSync(CONFIG_PATH, JSON.stringify(resetCfg, null, 2));
     await setSystemAutostart(Boolean(resetCfg.start_on_login));
     if (appUpdater) {

@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -1608,7 +1609,10 @@ def test_assistant_cascade_error_and_multiframe_recovery():
         )
         assert res_legacy.get("ok") is True and res_legacy.get("response") == "Legacy prompt recovery OK", f"Legacy fallback failed: {res_legacy}"
         assert "messages" not in legacy_bodies[-1]
-        assert legacy_bodies[-1].get("prompt") == "hloooo"
+        assert "hloooo" in (legacy_bodies[-1].get("prompt") or "")
+        assert "You are helpful." in (legacy_bodies[-1].get("prompt") or ""), (
+            f"System prompt must be folded into prompt when tools are stripped: {legacy_bodies[-1]!r}"
+        )
         assert legacy_bodies[-1].get("media") and legacy_bodies[-1]["media"][0]["mimeType"] == "image/jpeg"
     finally:
         llm_refiner._grpc_web_post = orig_post
@@ -1986,6 +1990,380 @@ def test_quota_and_dict_grpc_response_parsing():
     print("[PASS] Dict vs String gRPC Frame Decoding + Account & Quota Fetch Recovery")
 
 
+def test_desktop_control_and_livetalk_pipeline():
+    import threading
+    import time
+    import db
+    import desktop_control
+    import livetalk_service
+    import assistant_service
+    import daemon
+    import system_context
+
+    # 1. Config parity across db.DEFAULT_CONFIG and ui/main.js DEFAULT_APP_CONFIG
+    lt_keys = (
+        "enable_livetalk_hotkey",
+        "livetalk_hotkey",
+        "livetalk_voice",
+        "livetalk_playback_speed",
+        "livetalk_permission_preset",
+        "livetalk_model",
+        "livetalk_always_on_top",
+    )
+    with open(os.path.join(ROOT_DIR, "ui", "main.js"), "r", encoding="utf-8") as f:
+        main_src = f.read()
+    for k in lt_keys:
+        assert k in db.DEFAULT_CONFIG, f"Missing LiveTalk key {k} in db.DEFAULT_CONFIG"
+        assert k in main_src, f"Missing LiveTalk key {k} in ui/main.js DEFAULT_APP_CONFIG"
+    assert db.DEFAULT_CONFIG["livetalk_hotkey"] == "windows+alt+l"
+    assert db.DEFAULT_CONFIG["livetalk_voice"] == "Fola"
+    assert db.DEFAULT_CONFIG["livetalk_permission_preset"] == "turbo"
+    assert db.DEFAULT_CONFIG.get("enable_ai_polish") is True
+    assert db.DEFAULT_CONFIG.get("mic_device") == ""
+    assert "enable_ai_polish: true" in main_src
+
+    # 2. DPI-normalized screen coordinate mapping & Win32 input batch construction
+    px_fhd, py_fhd, meta_fhd = desktop_control.resolve_coordinates(500, 500, coord_space="normalized_1000", screen_w=1920, screen_h=1080)
+    assert abs(px_fhd - 960) <= 1 and abs(py_fhd - 540) <= 1, f"Unexpected FHD center: {(px_fhd, py_fhd)}"
+    px_4k, py_4k, _ = desktop_control.resolve_coordinates(1000, 1000, coord_space="normalized_1000", screen_w=3840, screen_h=2160)
+    assert (px_4k, py_4k) == (3839, 2159)
+
+    click_events = desktop_control.build_mouse_click_inputs(meta_fhd["abs_x"], meta_fhd["abs_y"], button="left", clicks=2)
+    assert len(click_events) == 5, f"Double-click batch should be move+2*(down+up)=5, got {len(click_events)}"
+    assert all(ev.type == desktop_control.INPUT_MOUSE for ev in click_events)
+    assert all(ev.union.mi.dwExtraInfo == system_context.SYNTHETIC_KEY_EXTRA_INFO for ev in click_events)
+
+    vks = desktop_control.parse_hotkey_string("windows+alt+l")
+    assert vks == [0x5B, 0x12, ord("L")]
+    hk_events = desktop_control.build_hotkey_events(vks)
+    assert hk_events == [(0x5B, False), (0x12, False), (ord("L"), False), (ord("L"), True), (0x12, True), (0x5B, True)]
+
+    # 3. Native /voice/ws Protobuf encode/decode & plan_model integer resolution
+    assert livetalk_service.resolve_plan_model_int("MODEL_PLACEHOLDER_M527") == 1527
+    assert livetalk_service.resolve_plan_model_int("MODEL_PLACEHOLDER_M556") == 1556
+    mic_frame = livetalk_service.encode_voice_mic_audio(b"\x01\x02\x03\x04", mic_seq=42)
+    top_mic = livetalk_service._decode_wire_fields(mic_frame)
+    assert (2, 2, b"\x01\x02\x03\x04") in top_mic and (7, 0, 42) in top_mic
+
+    upd_frame = livetalk_service.encode_voice_settings_update(plan_model=1527, playback_speed=1.25)
+    top_upd = livetalk_service._decode_wire_fields(upd_frame)
+    assert top_upd and top_upd[0][0] == 3
+
+    srv_tr = livetalk_service._encode_len_field(
+        7,
+        livetalk_service._encode_len_field(1, b"Hello native live") + livetalk_service._encode_varint((2 << 3) | 0) + b"\x03",
+    )
+    dec_tr = livetalk_service.decode_voice_server_message(srv_tr)
+    assert dec_tr["kind"] == "voice_transcript" and dec_tr["voice_transcript"]["text"] == "Hello native live"
+
+    srv_clear = livetalk_service._encode_len_field(9, b"")
+    assert livetalk_service.decode_voice_server_message(srv_clear)["kind"] == "clear_audio"
+
+    # 4. HotkeyManager Win+Alt+L isolation (fires LiveTalk toggle cleanly even if Win+Alt dictate started/pending!)
+    import ctypes
+    fired = {"lt": 0, "dict_start": 0, "dict_cancel": 0}
+
+    class _FakeEvt:
+        def __init__(self, name, et="down", sc=0):
+            self.name = name
+            self.event_type = et
+            self.scan_code = sc
+            self.extra_info = 0
+
+    class _LtFakeUser32:
+        def __init__(self):
+            self.down_vks = set()
+
+        def GetAsyncKeyState(self, vk):
+            return 0x8000 if vk in self.down_vks else 0
+
+    lt_u32 = _LtFakeUser32()
+    orig_u32_lt = ctypes.windll.user32
+    ctypes.windll.user32 = lt_u32
+    try:
+        hm = daemon.HotkeyManager(
+            ptt_hotkey="windows+alt",
+            livetalk_hotkey="windows+alt+l",
+            enable_livetalk_hotkey=True,
+            on_start=lambda *a: fired.__setitem__("dict_start", fired["dict_start"] + 1),
+            on_cancel=lambda: fired.__setitem__("dict_cancel", fired["dict_cancel"] + 1),
+            on_livetalk_toggle=lambda: fired.__setitem__("lt", fired["lt"] + 1),
+        )
+        vk_lt = {"windows": (0x5B,), "alt": (0x12, 0xA4), "l": (ord("L"),)}
+        for k, sc in (("windows", 91), ("alt", 56), ("l", 38)):
+            for vk in vk_lt[k]:
+                lt_u32.down_vks.add(vk)
+            hm.handle_event(_FakeEvt(k, "down", sc=sc))
+        time.sleep(0.09)
+        for k, sc in (("l", 38), ("alt", 56), ("windows", 91)):
+            for vk in vk_lt[k]:
+                lt_u32.down_vks.discard(vk)
+            hm.handle_event(_FakeEvt(k, "up", sc=sc))
+        assert fired["lt"] == 1, f"Expected LiveTalk toggle once on Win+Alt+L, got {fired}"
+        assert fired["dict_start"] == 0, f"Win+Alt+L must not start dictation: {fired}"
+    finally:
+        ctypes.windll.user32 = orig_u32_lt
+
+    print("[PASS] Native Antigravity Live (/voice/ws) Pipeline, Protobuf Framing, Personas & Win+Alt+L Checks")
+
+
+def test_livetalk_som_desktop_bridge_and_vocab_hints():
+    import tempfile
+    from PIL import Image
+    import db
+    import daemon
+    import desktop_control
+    import formatter
+    import livetalk_service
+
+    # 1. Set-of-Mark box & 0-1000 cyan grid annotation preserves coordinates across scaling (720p vs 1080p)
+    sample = Image.new("RGB", (1280, 720), color=(24, 28, 36))
+    ui_elems = [
+        {
+            "name": "Play Top Video",
+            "type": "Button",
+            "automation_id": "play_btn",
+            "center_norm": [250.0, 400.0],
+            "center_px": [480, 432],
+            "rect_norm": [150.0, 300.0, 350.0, 500.0],
+            "rect_px": [288, 324, 672, 540],
+        },
+        {
+            "name": "Search Box",
+            "type": "Edit",
+            "automation_id": "search_input",
+            "center_norm": [500.0, 80.0],
+            "center_px": [960, 86],
+            "rect_norm": [300.0, 50.0, 700.0, 110.0],
+            "rect_px": [576, 54, 1344, 118],
+        },
+    ]
+    annotated, marks = desktop_control.annotate_screenshot_image(sample, elements=ui_elems, draw_grid=True, draw_marks=True)
+    assert annotated.size == (1280, 720)
+    assert len(marks) == 2
+    assert marks[0]["id"] == 1 and marks[0]["center_norm"] == [250.0, 400.0]
+    assert marks[1]["id"] == 2 and marks[1]["name"] == "Search Box"
+    # Verify grid / box pixels actually mutated image buffer (not blank no-op)
+    assert annotated.getpixel((640, 360)) != (24, 28, 36)
+
+    # 2. Persist SoM marks & verify mark clicks, drags, selections, smart launch, and multi-step sequences (dry_run)
+    orig_data_dir = db.DATA_DIR
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db.DATA_DIR = tmpdir
+            formatter.DATA_DIR = tmpdir
+            formatter.VOCAB_PATH = os.path.join(tmpdir, "vocabulary.json")
+            with open(formatter.VOCAB_PATH, "w", encoding="utf-8") as vf:
+                json.dump({"anti gravity": "Antigravity", "door door": "Doro Doro"}, vf)
+            with formatter._VOCAB_CACHE_LOCK:
+                formatter._VOCAB_CACHE["key"] = None
+                formatter._VOCAB_CACHE["vocab"] = None
+
+            desktop_control.save_som_marks(marks)
+            loaded_marks = desktop_control.load_som_marks()
+            assert len(loaded_marks) == 2
+            assert desktop_control.resolve_mark(2)["name"] == "Search Box"
+
+            ck = desktop_control.click_mark(1, dry_run=True)
+            assert ck.get("success") and abs(ck.get("norm_x", -1) - 250.0) <= 1.0 and abs(ck.get("norm_y", -1) - 400.0) <= 1.0
+            dm = desktop_control.drag_marks(1, 2, duration_ms=180, hold_ms=50, dry_run=True)
+            assert dm.get("success") and abs(dm["from_norm"][0] - 250.0) <= 1.0 and abs(dm["to_norm"][0] - 500.0) <= 1.0
+            sc = desktop_control.select_and_copy(start_x=100, start_y=200, end_x=600, end_y=240, dry_run=True)
+            assert sc.get("success") and sc.get("action") == "select_and_copy"
+            ln = desktop_control.launch_app_and_focus("https://www.youtube.com/results?search_query=Doro+Doro", dry_run=True)
+            assert ln.get("success") and ln.get("inferred_title_hint") == "YouTube"
+
+            seq_res = desktop_control.run_desktop_sequence([
+                {"action": "launch", "target": "notepad", "title_hint": "Notepad"},
+                {"action": "wait", "ms": 250},
+                {"action": "click", "id": 1},
+                {"action": "drag_drop", "start_id": 1, "end_id": 2},
+                {"action": "select_and_copy", "start_x": 120, "start_y": 300, "end_x": 450, "end_y": 320},
+                {"action": "scroll", "delta_y": -5, "id": 1},
+                {"action": "paste", "text": "Namaste Antigravity", "press_enter": True},
+                {"action": "hotkey", "keys": "ctrl+s"},
+            ], dry_run=True)
+            assert seq_res.get("success") and seq_res.get("completed") == 8 and len(seq_res.get("results") or []) == 8
+
+            # 3. Daemon /desktop/* HTTP router handles launch, act, seq, clipboard read/write & rejects bad path with 404
+            c_ok, p_launch = daemon._dispatch_desktop_http("/desktop/launch", {"target": "chrome", "dry_run": True})
+            assert c_ok == 200 and p_launch.get("success")
+            c_act, p_act = daemon._dispatch_desktop_http("/desktop/act", {"action": "click", "id": 2, "dry_run": True})
+            assert c_act == 200 and p_act.get("success")
+            c_seq, p_seq = daemon._dispatch_desktop_http("/desktop/seq", {"steps": [{"action": "wait", "ms": 100}], "dry_run": True})
+            assert c_seq == 200 and p_seq.get("success") and p_seq.get("completed") == 1
+            c_bad, p_bad = daemon._dispatch_desktop_http("/desktop/nonexistent", {})
+            assert c_bad == 404 and not p_bad.get("success")
+
+            # 4. Workspace flow.ps1 + rules injection + AsrHint protobuf encoding + live caption normalization
+            ws_dir = livetalk_service._ensure_livetalk_workspace_dir()
+            flow_ps1 = os.path.join(ws_dir, "flow.ps1")
+            rule_md = os.path.join(ws_dir, ".agent", "rules", "desktop-live.md")
+            assert os.path.isfile(flow_ps1) and os.path.isfile(rule_md)
+            with open(rule_md, "r", encoding="utf-8") as rf:
+                rtxt = rf.read()
+            assert "flow.ps1" in rtxt and "Doro Doro" in rtxt and "0..1000" in rtxt
+            # Validate flow.ps1 has zero PowerShell syntax errors via native PS parser
+            ps_check = subprocess.check_output(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    (
+                        "$errs = $null; "
+                        f"[System.Management.Automation.Language.Parser]::ParseFile('{flow_ps1}', [ref]$null, [ref]$errs) > $null; "
+                        "if ($errs -and $errs.Count -gt 0) { $errs | ForEach-Object { $_.Message }; exit 1 } else { 'PS_OK' }"
+                    ),
+                ],
+                text=True,
+            ).strip()
+            assert "PS_OK" in ps_check
+
+            hints = livetalk_service.build_vocabulary_asr_hints(max_items=20)
+            assert "Doro Doro" in hints["terms"]
+            asr_bin = livetalk_service.encode_asr_hint_proto(["Doro Doro", "AntigravityFlow"], target=1, mode=2)
+            setup_hints = livetalk_service.encode_voice_setup_asr_hints([asr_bin])
+            decoded_setup = livetalk_service._decode_wire_fields(setup_hints)
+            assert any(fn == 13 and wt == 2 for fn, wt, _ in decoded_setup)
+            assert livetalk_service.normalize_user_speech_text("play door door please") == "play Doro Doro please"
+    finally:
+        db.DATA_DIR = orig_data_dir
+        formatter.DATA_DIR = orig_data_dir
+        formatter.VOCAB_PATH = os.path.join(orig_data_dir, "vocabulary.json")
+        with formatter._VOCAB_CACHE_LOCK:
+            formatter._VOCAB_CACHE["key"] = None
+            formatter._VOCAB_CACHE["vocab"] = None
+    print("[PASS] LiveTalk Set-of-Mark Grid + Desktop Sequence Bridge + Vocab ASR Hints")
+
+
+def test_auth_timeout_system_prompt_and_realtime_refresh():
+    import llm_refiner
+    import assistant_service
+
+    # 1. Transient RPC timeout on Unified Login Hub or normal server must NOT falsely return logged_out=True
+    orig_local = llm_refiner.get_antigravity_local_auth_state
+    orig_find = llm_refiner._find_running_hub_servers
+    orig_probe_port = llm_refiner._probe_https_port
+    orig_probe_live = llm_refiner._probe_live_auth_on_server
+    orig_disc = llm_refiner.discover_server
+    orig_sleep = llm_refiner.time.sleep
+    try:
+        llm_refiner.time.sleep = lambda _s: None
+        llm_refiner._find_running_hub_servers = lambda: [{"port": 46105, "csrf_token": "tok", "is_host_bridge": True}]
+        llm_refiner._probe_https_port = lambda *a, **kw: True
+        llm_refiner.discover_server = lambda **kw: (46105, "tok")
+
+        # 1a. Unified Login (vscdb signed_in=False) + live Hub RPC timeout -> connection_busy, NOT logged_out
+        llm_refiner.get_antigravity_local_auth_state = lambda: {
+            "source": "state_vscdb",
+            "vscdb_present": True,
+            "signed_in": False,
+            "email": "",
+            "name": "",
+            "fingerprint": "signed_out",
+        }
+        llm_refiner._probe_live_auth_on_server = lambda *a, **kw: {
+            "reachable": False,
+            "grpc_status": "timeout",
+            "authenticated": False,
+            "explicit_signed_out": False,
+            "has_valid_auth": None,
+            "has_token": None,
+        }
+        st_hub_busy = llm_refiner.get_antigravity_auth_status()
+        assert st_hub_busy["logged_out"] is False and st_hub_busy["authenticated"] is True and st_hub_busy.get("connection_busy") is True, st_hub_busy
+
+        # 1b. Normal auth + explicit server rejection -> still correctly returns logged_out=True
+        llm_refiner._probe_live_auth_on_server = lambda *a, **kw: {
+            "reachable": True,
+            "grpc_status": "16",
+            "authenticated": False,
+            "explicit_signed_out": True,
+            "has_valid_auth": False,
+            "has_token": False,
+        }
+        st_explicit_out = llm_refiner.get_antigravity_auth_status()
+        assert st_explicit_out["logged_out"] is True and st_explicit_out["authenticated"] is False, st_explicit_out
+    finally:
+        llm_refiner.get_antigravity_local_auth_state = orig_local
+        llm_refiner._find_running_hub_servers = orig_find
+        llm_refiner._probe_https_port = orig_probe_port
+        llm_refiner._probe_live_auth_on_server = orig_probe_live
+        llm_refiner.discover_server = orig_disc
+        llm_refiner.time.sleep = orig_sleep
+
+    # 2. LiveTalk connects directly to native Antigravity /voice/ws (jetski-voice-proto) + Electron AEC WS relay
+    import llm_refiner
+    with open(os.path.join(ROOT_DIR, "livetalk_service.py"), "r", encoding="utf-8") as f:
+        lt_src = f.read()
+    assert "/voice/ws" in lt_src and "jetski-voice-proto" in lt_src
+    assert "encode_voice_mic_audio" in lt_src and "decode_voice_server_message" in lt_src
+    assert ".release(" not in lt_src, "audio_focus uses .restore(), not .release()"
+    assert '"conversationId": cid' in lt_src, "HandleCascadeUserInteractionRequest expects conversationId"
+    if llm_refiner.find_language_server_binary():
+        detected_ver = llm_refiner._get_installed_antigravity_version()
+        assert tuple(int(p) for p in detected_ver.split(".")[:2]) >= (2, 38), f"Stale Antigravity version detected: {detected_ver}"
+
+    # Verify JS protobuf encoder/decoder in ui/livetalk_ws.js matches Python wire format
+    import livetalk_service
+    ws_js_path = os.path.join(ROOT_DIR, "ui", "livetalk_ws.js")
+    assert os.path.isfile(ws_js_path), "Missing ui/livetalk_ws.js"
+    py_mic_hex = livetalk_service.encode_voice_mic_audio(b"\x10\x20\x30\x40", mic_seq=77).hex()
+    py_upd_hex = livetalk_service.encode_voice_settings_update(plan_model=1527, playback_speed=1.5).hex()
+    node_out = subprocess.check_output(
+        [
+            "node",
+            "-e",
+            (
+                "const m=require('./ui/livetalk_ws');"
+                "console.log(m.encodeVoiceMicAudio(Buffer.from([0x10,0x20,0x30,0x40]),77).toString('hex'));"
+                "console.log(m.encodeVoiceSettingsUpdate({planModel:1527,playbackSpeed:1.5}).toString('hex'));"
+            ),
+        ],
+        cwd=ROOT_DIR,
+        text=True,
+    ).strip().splitlines()
+    assert node_out[0] == py_mic_hex, f"Mic proto mismatch: js={node_out[0]} py={py_mic_hex}"
+    assert node_out[1] == py_upd_hex, f"Settings proto mismatch: js={node_out[1]} py={py_upd_hex}"
+    assert "hideFromConversationList" in lt_src, "LiveTalk StartCascade must hide utility conversations & toast spam"
+    assert "/livetalk/client-state" in open(os.path.join(ROOT_DIR, "daemon.py"), "r", encoding="utf-8").read()
+    with open(os.path.join(ROOT_DIR, "ui", "livetalk.html"), "r", encoding="utf-8") as f:
+        lt_html_src = f.read()
+    assert "res.allModels" in lt_html_src and "supportedThinkingLevels" in lt_html_src, "LiveTalk model dropdown must read res.allModels & thinking levels"
+    lt_mgr = livetalk_service.LiveTalkManager()
+    picked_live = lt_mgr._select_best_live_model({
+        "defaultAssistantModel": "MODEL_PLACEHOLDER_M198",
+        "allModels": [
+            {"key": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash Lite", "modelId": "MODEL_PLACEHOLDER_M198"},
+            {"key": "gemini-4-hydrogen", "label": "Gemini Hydrogen", "modelId": "MODEL_PLACEHOLDER_M525", "variantIds": {"low": "MODEL_PLACEHOLDER_M527", "medium": "MODEL_PLACEHOLDER_M526"}},
+        ],
+    })
+    assert picked_live == "MODEL_PLACEHOLDER_M527", f"Expected Gemini Hydrogen Low (M527), got {picked_live}"
+
+    # 3. AI lane does not persist into dictations; dictation lane emits history_updated; Flow Activity excludes AI rows
+    with open(os.path.join(ROOT_DIR, "daemon.py"), "r", encoding="utf-8") as f:
+        d_src = f.read()
+    ai_branch_idx = d_src.find("if is_ai_lane:")
+    else_branch_idx = d_src.find("else:", ai_branch_idx)
+    assert ai_branch_idx != -1 and else_branch_idx != -1
+    assert "save_dictation" not in d_src[ai_branch_idx:else_branch_idx], "AI queries must not be saved into Flow dictations table"
+    assert '"type": "history_updated"' in d_src, "Dictation save must emit real-time history_updated event"
+    assert "llm_refiner._parse_grpc_web_unary_body(raw_chunk_resp)" in d_src
+
+    with open(os.path.join(ROOT_DIR, "ui", "index.html"), "r", encoding="utf-8") as f:
+        idx_src = f.read()
+    assert "if (item.session_type === 'ai') return false;" in idx_src
+    assert "window.api.onHistoryUpdated" in idx_src
+    assert "dashRefreshConversations()" in idx_src
+
+    # 4. launch_app uses non-blocking os.startfile / detached Popen
+    with open(os.path.join(ROOT_DIR, "assistant_service.py"), "r", encoding="utf-8") as f:
+        asst_src = f.read()
+    assert "os.startfile(target)" in asst_src
+
+    print("[PASS] Auth Timeout Safety + SystemPrompt Folding + Live Refresh + AI Lane Separation")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -2009,6 +2387,9 @@ def main():
     test_assistant_cascade_error_and_multiframe_recovery()
     test_hp_emoji_macro_and_modifier_chord_isolation()
     test_quota_and_dict_grpc_response_parsing()
+    test_desktop_control_and_livetalk_pipeline()
+    test_livetalk_som_desktop_bridge_and_vocab_hints()
+    test_auth_timeout_system_prompt_and_realtime_refresh()
     print("\nAll automated security & architecture checks PASSED!")
 
 

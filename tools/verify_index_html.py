@@ -15,6 +15,9 @@ for sec_id in ["view-dictations", "view-dictation", "view-insights", "view-ai-ch
 for btn_id in [
     "nav-dictations", "nav-dictation", "nav-insights", "nav-ai-chat", "nav-vocab", "nav-ai", "nav-general",
     "btn-launch-assistant", "btn-quick-assistant",
+    "btn-launch-livetalk", "btn-quick-livetalk", "btn-ai-launch-livetalk",
+    "cfg-enable-livetalk-hotkey", "cfg-livetalk-hotkey", "cfg-livetalk-voice",
+    "cfg-livetalk-permission", "cfg-livetalk-speed",
     "dash-chat-conv-list", "dash-chat-input", "btn-dash-chat-send", "btn-dash-new-chat", "btn-dash-open-floating",
     "btn-save-vocab", "btn-save-ai", "btn-save-settings",
     "cfg-enable-system-commands", "cfg-enable-screen-vision",
@@ -65,12 +68,27 @@ for asst_id in [
     "btn-voice-finish", "btn-voice-cancel", "btn-prompt-mic", "btn-asst-scroll-latest",
     "ptab-btn-dictation", "ptab-dictation", "policy-tts-voice",
     "policy-secret-redaction", "policy-screen-res",
-    "policy-tts-service", "policy-dictation-hindi-mode", "asst-powered-ag"
+    "policy-tts-service", "policy-dictation-hindi-mode", "asst-powered-ag", "btn-open-livetalk"
 ]:
     assert f'id="{asst_id}"' in asst_html, f"Missing assistant element #{asst_id}"
 assert 'no-drag flex items-center gap-1.5 min-w-0 flex-1' not in asst_html, "Found no-drag blocking middle header bar in assistant.html"
 assert 'http-equiv="Content-Security-Policy"' in asst_html, "Missing Content-Security-Policy meta tag in assistant.html"
 print("[OK] Verified assistant.html customization controls and linear equalizer markup")
+
+# Check livetalk.html structure & CSP
+LT_PATH = os.path.join(BASE_DIR, "ui", "livetalk.html")
+assert os.path.exists(LT_PATH), "Missing ui/livetalk.html"
+with open(LT_PATH, "r", encoding="utf-8") as f:
+    lt_html = f.read()
+assert 'http-equiv="Content-Security-Policy"' in lt_html, "Missing Content-Security-Policy meta tag in livetalk.html"
+for lt_id in [
+    "lt-captions-list", "lt-policy-select", "lt-model-select", "lt-voice-select",
+    "lt-approval-box", "lt-details-wrap", "lt-details-body", "btn-lt-mute",
+    "btn-lt-speaker", "btn-lt-voice-speed", "btn-lt-collapse", "btn-lt-end",
+    "btn-lt-approve", "btn-lt-deny", "lt-text-input", "btn-lt-attach-screen"
+]:
+    assert f'id="{lt_id}"' in lt_html, f"Missing livetalk element #{lt_id}"
+print("[OK] Verified livetalk.html controls and CSP")
 
 # Check tag balance for <section>, <aside>, <main>, <script>, <div>
 for tag in ["section", "aside", "main", "script"]:

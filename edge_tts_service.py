@@ -475,6 +475,54 @@ def clean_text_for_speech(text: str) -> str:
     s = re.sub(r'\s+', ' ', s).strip()
     return s
 
+
+def split_speech_chunks(text: str, max_chars: int = 210) -> list:
+    """Splits spoken text cleanly into natural sentence-sized chunks for low-latency LiveTalk TTS streaming."""
+    cleaned = clean_text_for_speech(text or "")
+    if not cleaned:
+        return []
+    raw_sentences = re.split(r"(?<=[.!?।])\s+|\n+", cleaned)
+    chunks = []
+    buf = ""
+    limit = max(80, int(max_chars or 210))
+    for sent in raw_sentences:
+        part = sent.strip()
+        if not part:
+            continue
+        # Sub-split overly long clauses on commas/semicolons so first audio starts quickly
+        if len(part) > limit:
+            subparts = re.split(r"(?<=[,;:])\s+", part)
+        else:
+            subparts = [part]
+        for sub in subparts:
+            sub = sub.strip()
+            if not sub:
+                continue
+            if len(sub) > limit:
+                words = sub.split()
+                cur = ""
+                for w in words:
+                    if cur and len(cur) + 1 + len(w) > limit:
+                        chunks.append(cur)
+                        cur = w
+                    else:
+                        cur = f"{cur} {w}".strip()
+                if cur:
+                    sub = cur
+                else:
+                    continue
+            if not buf:
+                buf = sub
+            elif len(buf) + 1 + len(sub) <= limit and len(buf) < 75:
+                buf = f"{buf} {sub}"
+            else:
+                chunks.append(buf)
+                buf = sub
+    if buf:
+        chunks.append(buf)
+    return chunks
+
+
 if __name__ == "__main__":
     res = get_demo_audio("en-IN-NeerjaNeural")
     print("Demo synthesized:", res.get("success"), "Length:", len(res.get("data_url", "")))

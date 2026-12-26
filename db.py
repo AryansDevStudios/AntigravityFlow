@@ -86,7 +86,7 @@ DEFAULT_CONFIG = {
     "user_name": "",
     "auto_paste": True,
     "dictation_hindi_mode": "hinglish",
-    "enable_ai_polish": False,
+    "enable_ai_polish": True,
     "ai_model": "MODEL_PLACEHOLDER_M198",
     "ai_preset_mode": "flow",
     "ai_custom_prompt": PROMPT_DEFAULT_CUSTOM,
@@ -177,6 +177,13 @@ DEFAULT_CONFIG = {
     "enable_secret_redaction": True,
     "encrypt_text_history": True,
     "onboarding_completed": False,
+    "enable_livetalk_hotkey": True,
+    "livetalk_hotkey": "windows+alt+l",
+    "livetalk_voice": "Fola",
+    "livetalk_playback_speed": 1.0,
+    "livetalk_permission_preset": "turbo",
+    "livetalk_model": "",
+    "livetalk_always_on_top": True,
     "assistant_pinned_prompts": [
         "Look at my screen and explain what is shown.",
         "Inspect the active directory files and summarize the project status.",
@@ -2287,7 +2294,7 @@ def save_config(cfg: dict):
 def resolve_app_profile(app_name: str = "", window_title: str = "", cfg: dict = None) -> dict:
     """Resolves matching per-application dictation formatting/AI profile overrides."""
     config = cfg if isinstance(cfg, dict) else load_config()
-    base_polish = config.get("enable_ai_polish", False) is True
+    base_polish = config.get("enable_ai_polish", True) is not False
     base_mode = str(config.get("ai_preset_mode") or "flow")
     result = {
         "matched": False,

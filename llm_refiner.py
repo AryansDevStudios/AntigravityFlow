@@ -39,6 +39,8 @@ _SPAWNED_LS_PROC = None
 _SPAWNED_LS_PORT = None
 _SPAWNED_LS_TOKEN = None
 _LS_START_LOCK = threading.Lock()
+_LAST_LS_SPAWN_TS = 0.0
+_LS_SPAWN_COOLDOWN_SEC = 10.0
 
 # Thread-local keep-alive TLS connection pool for local Language Server (127.0.0.1)
 _TLS_LOCAL = threading.local()
@@ -726,23 +728,110 @@ def terminate_spawned_language_server():
         except Exception:
             pass
 
+def _read_asar_version(asar_path: str) -> str:
+    """Reads version / ideVersion from resources/app.asar package.json or product.json."""
+    try:
+        with open(asar_path, "rb") as f:
+            hdr = f.read(16)
+            if len(hdr) < 16:
+                return ""
+            size_len, json_len = int.from_bytes(hdr[8:12], "little"), int.from_bytes(hdr[12:16], "little")
+            if json_len <= 0 or json_len > 16 * 1024 * 1024:
+                return ""
+            meta = json.loads(f.read(json_len).decode("utf-8", errors="replace")) or {}
+            files = meta.get("files") or {}
+            data_offset = 8 + size_len
+            for fname in ("product.json", "package.json"):
+                ent = files.get(fname)
+                if not isinstance(ent, dict) or "offset" not in ent or "size" not in ent:
+                    continue
+                sz = int(ent["size"])
+                if sz <= 0 or sz > 512 * 1024:
+                    continue
+                f.seek(data_offset + int(ent["offset"]))
+                raw_txt = f.read(sz).decode("utf-8", errors="replace")
+                jstart = raw_txt.find("{")
+                if jstart >= 0:
+                    obj = json.loads(raw_txt[jstart:]) or {}
+                    ver = obj.get("ideVersion") or obj.get("version")
+                    if ver:
+                        return str(ver).strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _read_pe_file_version(exe_path: str) -> str:
+    """Reads Major.Minor.Patch from a Windows PE executable's VS_FIXEDFILEINFO."""
+    if os.name != "nt" or not exe_path or not os.path.isfile(exe_path):
+        return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        ver_dll = ctypes.windll.version
+        dummy = wintypes.DWORD(0)
+        size = ver_dll.GetFileVersionInfoSizeW(exe_path, ctypes.byref(dummy))
+        if not size:
+            return ""
+        buf = ctypes.create_string_buffer(size)
+        if not ver_dll.GetFileVersionInfoW(exe_path, 0, size, buf):
+            return ""
+        lp_buf = ctypes.c_void_p()
+        pu_len = wintypes.UINT(0)
+        if not ver_dll.VerQueryValueW(buf, "\\", ctypes.byref(lp_buf), ctypes.byref(pu_len)):
+            return ""
+        # VS_FIXEDFILEINFO: dwSignature (0xFEEF04BD) at offset 0, dwFileVersionMS at 8, dwFileVersionLS at 12
+        fixed = (ctypes.c_uint32 * 4).from_address(lp_buf.value)
+        if fixed[0] != 0xFEEF04BD:
+            return ""
+        ms, ls = fixed[2], fixed[3]
+        major, minor, patch = (ms >> 16) & 0xFFFF, ms & 0xFFFF, (ls >> 16) & 0xFFFF
+        if major or minor or patch:
+            return f"{major}.{minor}.{patch}"
+    except Exception:
+        pass
+    return ""
+
+
 def _get_installed_antigravity_version() -> str:
-    """Detects installed Antigravity desktop/IDE version dynamically for LS metadata headers."""
-    local_app = os.environ.get('LOCALAPPDATA', '')
-    for prod_path in (
-        os.path.join(local_app, 'Programs', 'Antigravity IDE', 'resources', 'app', 'product.json'),
-        os.path.join(local_app, 'Programs', 'Antigravity', 'resources', 'app', 'product.json'),
-    ):
-        if prod_path and os.path.isfile(prod_path):
-            try:
-                with open(prod_path, 'r', encoding='utf-8') as f:
-                    pj = json.load(f) or {}
-                ver = pj.get('ideVersion') or pj.get('version')
-                if ver:
-                    return str(ver).strip()
-            except Exception:
-                pass
-    if os.name == 'nt':
+    """Detects installed Antigravity desktop/IDE version accurately (asar & PE first, registry last)."""
+    roots = list(_get_antigravity_search_roots())
+    # Prioritize non-IDE Antigravity Hub install dir if present, or derive root from language_server binary
+    ls_bin = find_language_server_binary()
+    if ls_bin:
+        ls_root = os.path.dirname(os.path.dirname(os.path.dirname(ls_bin)))
+        if ls_root and ls_root not in roots:
+            roots.insert(0, ls_root)
+
+    for root in roots:
+        if not root or not os.path.isdir(root):
+            continue
+        for rel in (
+            os.path.join("resources", "app", "product.json"),
+            os.path.join("resources", "app", "package.json"),
+        ):
+            jp = os.path.join(root, rel)
+            if os.path.isfile(jp):
+                try:
+                    with open(jp, "r", encoding="utf-8") as f:
+                        pj = json.load(f) or {}
+                    ver = pj.get("ideVersion") or pj.get("version")
+                    if ver:
+                        return str(ver).strip()
+                except Exception:
+                    pass
+        asar_p = os.path.join(root, "resources", "app.asar")
+        if os.path.isfile(asar_p):
+            asar_ver = _read_asar_version(asar_p)
+            if asar_ver:
+                return asar_ver
+        for exe_name in ("Antigravity.exe", "Antigravity IDE.exe"):
+            pe_ver = _read_pe_file_version(os.path.join(root, exe_name))
+            if pe_ver:
+                return pe_ver
+
+    if os.name == "nt":
         try:
             import winreg
             for root_hive, sub_base in (
@@ -769,7 +858,7 @@ def _get_installed_antigravity_version() -> str:
                                                 return str(dv).strip()
                                         except Exception:
                                             pass
-                                        m = re.search(r'(\d+\.\d+(?:\.\d+)?)', str(disp))
+                                        m = re.search(r"(\d+\.\d+(?:\.\d+)?)", str(disp))
                                         if m:
                                             return m.group(1)
                             except Exception:
@@ -982,7 +1071,11 @@ def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5)
         and (has_token is not False)
         and (email or name)
     )
-    explicit_signed_out = bool((has_valid_auth is False) or (has_token is False))
+    explicit_signed_out = bool(
+        (has_valid_auth is False)
+        or (has_token is False)
+        or (str(gs_us) == "16")
+    )
     return {
         "reachable": bool(ok_us or ok_as or ok_ht),
         "grpc_status": gs_us,
@@ -1305,12 +1398,18 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
     if local_auth.get("vscdb_present") and local_auth.get("signed_in") is False:
         # Verify whether a live Antigravity Desktop Hub overrides or confirms signed-out state
         hub_live = None
+        hub_busy_candidate = False
         for hub in _find_running_hub_servers():
-            if hub.get("is_host_bridge") and _probe_https_port(hub["port"], hub["csrf_token"], timeout=0.5):
-                cand_live = _probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=1.0)
+            if hub.get("is_host_bridge") and _probe_https_port(hub["port"], hub["csrf_token"], timeout=0.8):
+                cand_live = _probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=2.5)
+                if not cand_live.get("authenticated") and not cand_live.get("explicit_signed_out"):
+                    time.sleep(0.25)
+                    cand_live = _probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=2.5)
                 if cand_live.get("authenticated") and cand_live.get("email"):
                     hub_live = cand_live
                     break
+                if not cand_live.get("explicit_signed_out"):
+                    hub_busy_candidate = True
                 if hub_live is None:
                     hub_live = cand_live
         if hub_live and hub_live.get("authenticated") and hub_live.get("email"):
@@ -1325,6 +1424,20 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
                 "has_token": True,
                 "is_hub_connected": True,
                 "user_status": hub_live.get("user_status") or {},
+            }
+        if hub_busy_candidate and hub_live is not None and not hub_live.get("explicit_signed_out"):
+            return {
+                "installed": True,
+                "authenticated": True,
+                "logged_out": False,
+                "connection_busy": True,
+                "email": local_auth.get("email") or "",
+                "name": local_auth.get("name") or "",
+                "fingerprint": local_auth.get("fingerprint") or "",
+                "has_valid_auth": hub_live.get("has_valid_auth"),
+                "has_token": hub_live.get("has_token"),
+                "is_hub_connected": True,
+                "user_status": {},
             }
         return {
             "installed": detect_antigravity_installation(check_running_process=False).get("installed", False),
@@ -1341,12 +1454,21 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
 
     p, tok = (port, csrf_token) if (port and csrf_token) else discover_server(raise_on_error=False, auto_start=allow_start)
     if p and tok:
-        live = _probe_live_auth_on_server(p, tok, timeout=1.5)
+        live = _probe_live_auth_on_server(p, tok, timeout=2.5)
+        if not live.get("authenticated") and not live.get("explicit_signed_out"):
+            # Retry once before declaring auth degraded to absorb transient RPC timeouts / warm-up stalls
+            time.sleep(0.30)
+            live = _probe_live_auth_on_server(p, tok, timeout=2.5)
         if not live.get("authenticated"):
             local_signed_in = bool(local_auth.get("vscdb_present") and local_auth.get("signed_in") is True)
-            # Only treat backend response as signed-out when either local storage agrees OR the server explicitly
-            # reports missing/invalid auth rather than a transient RPC timeout/warm-up blip.
-            if local_signed_in and not live.get("explicit_signed_out"):
+            transient_rpc = bool(
+                not live.get("reachable")
+                or str(live.get("grpc_status")) in ("timeout", "14", "4")
+                or local_auth.get("read_error")
+            )
+            # Only treat backend response as signed-out when the server explicitly rejects auth OR
+            # local storage agrees it's signed out — never on transient RPC timeout / Unified Login busy blip.
+            if not live.get("explicit_signed_out") and (local_signed_in or transient_rpc):
                 return {
                     "installed": True,
                     "authenticated": True,
@@ -1415,11 +1537,33 @@ def discover_server_with_meta(raise_on_error=True, auto_start=True):
         return None, None, {}
 
     if auto_start:
+        global _LAST_LS_SPAWN_TS
         with _LS_START_LOCK:
             port, csrf_token, meta = _probe_running_servers(return_meta=True)
             if port and csrf_token:
                 return port, csrf_token, meta
 
+            # Wait briefly if a standalone language_server we just spawned is still binding its port
+            now_mono = time.monotonic()
+            if (
+                _SPAWNED_LS_PROC is not None
+                and _SPAWNED_LS_PROC.poll() is None
+                and _SPAWNED_LS_PORT
+                and _SPAWNED_LS_TOKEN
+                and (now_mono - _LAST_LS_SPAWN_TS) < _LS_SPAWN_COOLDOWN_SEC
+            ):
+                wait_dl = time.time() + 3.0
+                while time.time() < wait_dl and _SPAWNED_LS_PROC.poll() is None:
+                    if _is_loopback_tcp_open(_SPAWNED_LS_PORT, timeout=0.08) and _probe_https_port(_SPAWNED_LS_PORT, _SPAWNED_LS_TOKEN, timeout=0.6):
+                        return _SPAWNED_LS_PORT, _SPAWNED_LS_TOKEN, {"is_hub": False, "live_auth": None}
+                    time.sleep(0.15)
+                if _SPAWNED_LS_PROC.poll() is None:
+                    return None, None, {}
+
+            if (now_mono - _LAST_LS_SPAWN_TS) < _LS_SPAWN_COOLDOWN_SEC:
+                return None, None, {}
+
+            _LAST_LS_SPAWN_TS = now_mono
             proc = start_language_server_process()
             if proc and _SPAWNED_LS_PORT and _SPAWNED_LS_TOKEN:
                 port = _SPAWNED_LS_PORT
@@ -1867,6 +2011,11 @@ def call_model_response(
             flat_prompt, flat_media = _messages_to_prompt_and_media(
                 msg_list, fallback_prompt=prompt, fallback_media=media
             )
+            # Antigravity's language_server.exe silently ignores top-level systemPrompt when
+            # prompt mode is used without tools; fold system instructions into prompt directly.
+            if system_prompt and not include_tools:
+                sys_block = f"[SYSTEM INSTRUCTIONS]\n{system_prompt.strip()}\n[END SYSTEM INSTRUCTIONS]"
+                flat_prompt = f"{sys_block}\n\n{flat_prompt}".strip() if flat_prompt else sys_block
             if flat_prompt:
                 body["prompt"] = flat_prompt
             if flat_media:

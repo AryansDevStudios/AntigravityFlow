@@ -488,6 +488,12 @@
 
       <!-- Bottom Action & Settings Group -->
       <div class="flex flex-col items-center space-y-2 w-full pt-2 border-t border-[#1a1c24]">
+        <!-- LiveTalk Real-Time Call Launcher -->
+        <button id="btn-launch-livetalk" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/25 transition shadow-sm cursor-pointer" title="Start Antigravity Live Voice Call (Win+Alt+L)">
+          <span class="inline-flex items-center justify-center" data-icon="radio" data-icon-class="w-4 h-4"></span>
+          <span class="text-[9px] font-semibold tracking-tight leading-none">LiveTalk</span>
+        </button>
+
         <!-- Floating AntigravityFlow AI Assistant Launcher -->
         <button id="btn-launch-assistant" class="w-full py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-amber-400 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 transition shadow-sm cursor-pointer" title="Open Floating AntigravityFlow AI Panel">
           <span class="inline-flex items-center justify-center" data-icon="sparkles" data-icon-class="w-4 h-4"></span>
@@ -512,51 +518,58 @@
       <section id="view-dictations" class="absolute inset-0 p-5 sm:p-7 lg:p-8 overflow-y-auto custom-scroll flex flex-col space-y-6">
         
         <!-- Header & Live Dictation Hotkey Indicator -->
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-1">
-          <div class="min-w-0">
+        <div class="flex flex-col gap-2.5 pb-1">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 id="user-greeting" class="text-xl sm:text-2xl font-bold text-white tracking-tight">Welcome back</h1>
-            <p class="text-xs text-slate-400 mt-1 flex items-center gap-1.5 flex-wrap">
-              <span>Hold</span>
-              <kbd id="header-ptt-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-[#2b2e3b] font-mono text-[11px] text-slate-200 font-semibold shadow-inner">WINDOWS + ALT</kbd>
-              <span>for Push-to-Talk, tap</span>
-              <kbd id="header-toggle-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-[#2b2e3b] font-mono text-[11px] text-emerald-400 font-semibold shadow-inner">WINDOWS + ALT + H</kbd>
-              <span>for hands-free</span>
-              <span id="header-ai-container" class="inline-flex items-center gap-1.5 flex-wrap">
-                <span class="text-slate-500">• or press</span>
-                <kbd id="header-ai-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-[#2b2e3b] font-mono text-[11px] text-amber-300 font-semibold shadow-inner">WINDOWS + CTRL</kbd>
-                <span class="text-slate-300 font-medium">for AntigravityFlow AI</span>
-              </span>
-            </p>
-          </div>
-          <div class="flex items-center gap-2 flex-wrap shrink-0">
-            <!-- Quota Quick Pill -->
-            <button id="quick-quota-pill" class="flex items-center space-x-2 bg-[#14151b] hover:bg-[#1a1d26] border border-[#242735] hover:border-emerald-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition group cursor-pointer" title="Click to view live Quota &amp; Account Details in Insights">
-              <span class="text-emerald-400 inline-flex items-center group-hover:scale-110 transition-transform" data-icon="zap" data-icon-class="w-3 h-3"></span>
-              <span id="quick-quota-plan" class="text-emerald-400 font-semibold font-mono text-[10px] tracking-wide">ACCOUNT</span>
-              <span class="text-slate-500 font-bold text-[10px]">|</span>
-              <span id="quick-quota-pct" class="text-slate-200 font-mono font-semibold text-[11px]">Active</span>
-              <span id="quick-quota-reset" class="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">Ready</span>
-            </button>
+            <div class="flex items-center gap-2 flex-wrap">
+              <!-- Quota Quick Pill -->
+              <button id="quick-quota-pill" class="flex items-center space-x-2 bg-[#14151b] hover:bg-[#1a1d26] border border-[#242735] hover:border-emerald-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition group cursor-pointer" title="Click to view live Quota &amp; Account Details in Insights">
+                <span class="text-emerald-400 inline-flex items-center group-hover:scale-110 transition-transform" data-icon="zap" data-icon-class="w-3 h-3"></span>
+                <span id="quick-quota-plan" class="text-emerald-400 font-semibold font-mono text-[10px] tracking-wide">ACCOUNT</span>
+                <span class="text-slate-500 font-bold text-[10px]">|</span>
+                <span id="quick-quota-pct" class="text-slate-200 font-mono font-semibold text-[11px]">Active</span>
+                <span id="quick-quota-reset" class="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">Ready</span>
+              </button>
 
-            <!-- AntigravityFlow AI Quick Launch Pill -->
-            <button id="btn-quick-assistant" class="flex items-center space-x-1.5 bg-[#14151b] hover:bg-[#1a1d26] border border-[#242735] hover:border-amber-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition group cursor-pointer" title="Launch AntigravityFlow AI Assistant">
-              <span class="text-amber-400 inline-flex items-center group-hover:scale-110 transition-transform" data-icon="sparkles" data-icon-class="w-3 h-3"></span>
-              <span class="text-slate-200 font-semibold font-mono text-[10px] tracking-wide">AI ASSISTANT</span>
-              <kbd id="quick-ai-badge" class="px-1.5 py-0.5 rounded bg-[#1d202b] border border-[#2e3244] font-mono text-[9px] text-amber-300">Win+Ctrl</kbd>
-            </button>
+              <!-- LiveTalk Quick Launch Pill -->
+              <button id="btn-quick-livetalk" class="flex items-center space-x-1.5 bg-[#14151b] hover:bg-[#1a1d26] border border-emerald-500/35 hover:border-emerald-400/60 px-3 py-1.5 rounded-full text-xs shadow-sm transition group cursor-pointer" title="Start Antigravity Live Voice Call">
+                <span class="text-emerald-400 inline-flex items-center group-hover:scale-110 transition-transform" data-icon="radio" data-icon-class="w-3 h-3"></span>
+                <span class="text-emerald-300 font-semibold font-mono text-[10px] tracking-wide">LIVETALK</span>
+                <kbd id="quick-livetalk-badge" class="px-1.5 py-0.5 rounded bg-[#1d202b] border border-[#2e3244] font-mono text-[9px] text-emerald-300">Win+Alt+L</kbd>
+              </button>
 
-            <!-- Live Update Status Quick Pill -->
-            <button id="quick-update-badge" type="button" class="hidden items-center space-x-1.5 bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition cursor-pointer" title="Application update available — Click to inspect">
-              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span id="quick-update-text" class="text-emerald-300 font-semibold font-mono text-[10px] tracking-wide">UPDATE</span>
-            </button>
+              <!-- AntigravityFlow AI Quick Launch Pill -->
+              <button id="btn-quick-assistant" class="flex items-center space-x-1.5 bg-[#14151b] hover:bg-[#1a1d26] border border-[#242735] hover:border-amber-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition group cursor-pointer" title="Launch AntigravityFlow AI Assistant">
+                <span class="text-amber-400 inline-flex items-center group-hover:scale-110 transition-transform" data-icon="sparkles" data-icon-class="w-3 h-3"></span>
+                <span class="text-slate-200 font-semibold font-mono text-[10px] tracking-wide">AI ASSISTANT</span>
+                <kbd id="quick-ai-badge" class="px-1.5 py-0.5 rounded bg-[#1d202b] border border-[#2e3244] font-mono text-[9px] text-amber-300">Win+Ctrl</kbd>
+              </button>
 
-            <!-- Live Engine Status Badge -->
-            <div id="engine-status-badge" class="flex items-center space-x-2 bg-[#14151b] border border-[#20232c] px-3.5 py-1.5 rounded-full text-xs shadow-sm select-none" title="Background Daemon Status">
-              <span id="engine-status-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-              <span id="engine-status-text" class="text-slate-300 font-medium">Checking Engine...</span>
+              <!-- Live Update Status Quick Pill -->
+              <button id="quick-update-badge" type="button" class="hidden items-center space-x-1.5 bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/40 px-3 py-1.5 rounded-full text-xs shadow-sm transition cursor-pointer" title="Application update available — Click to inspect">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span id="quick-update-text" class="text-emerald-300 font-semibold font-mono text-[10px] tracking-wide">UPDATE</span>
+              </button>
+
+              <!-- Live Engine Status Badge -->
+              <div id="engine-status-badge" class="flex items-center space-x-2 bg-[#14151b] border border-[#20232c] px-3.5 py-1.5 rounded-full text-xs shadow-sm select-none" title="Background Daemon Status">
+                <span id="engine-status-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                <span id="engine-status-text" class="text-slate-300 font-medium">Checking Engine...</span>
+              </div>
             </div>
           </div>
+          <p class="text-xs text-slate-400 flex items-center gap-1.5 flex-wrap">
+            <span>Hold</span>
+            <kbd id="header-ptt-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-[#2b2e3b] font-mono text-[11px] text-slate-200 font-semibold shadow-inner">WINDOWS + ALT</kbd>
+            <span>for Push-to-Talk, tap</span>
+            <kbd id="header-toggle-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-[#2b2e3b] font-mono text-[11px] text-emerald-400 font-semibold shadow-inner">WINDOWS + ALT + H</kbd>
+            <span>for hands-free</span>
+            <span id="header-ai-container" class="inline-flex items-center gap-1.5 flex-wrap">
+              <span class="text-slate-500">• or press</span>
+              <kbd id="header-ai-badge" class="px-2 py-0.5 rounded-md bg-[#191b22] border border-[#2b2e3b] font-mono text-[11px] text-amber-300 font-semibold shadow-inner">WINDOWS + CTRL</kbd>
+              <span class="text-slate-300 font-medium">for AntigravityFlow AI</span>
+            </span>
+          </p>
         </div>
 
         <!-- Real 3-Card Metrics Deck -->
@@ -609,15 +622,13 @@
               <span class="text-xs font-semibold tracking-wider text-slate-300 uppercase">Recent Activity</span>
               <span id="dictations-count-badge" class="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">0</span>
               <div id="dictation-lane-filters" role="tablist" aria-label="Activity lane filter" class="flex items-center space-x-1 pl-1">
-                <button type="button" role="tab" aria-selected="true" data-lane="all" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition">All</button>
-                <button type="button" role="tab" aria-selected="false" data-lane="dictation" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-slate-200 cursor-pointer transition">Dictations</button>
-                <button type="button" role="tab" aria-selected="false" data-lane="ai" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-[#15161d] text-slate-400 border border-[#232632] hover:text-slate-200 cursor-pointer transition inline-flex items-center gap-1"><span data-icon="sparkles" data-icon-class="w-2.5 h-2.5"></span><span>AI Queries</span></button>
+                <button type="button" role="tab" aria-selected="true" data-lane="dictation" class="btn-lane-filter px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition">Dictations Only</button>
               </div>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               <div class="relative flex items-center">
                 <span class="text-slate-400 absolute left-2.5 pointer-events-none inline-flex items-center" data-icon="search" data-icon-class="w-3 h-3"></span>
-                <input id="search-input" type="text" placeholder="Search dictations &amp; AI queries..." 
+                <input id="search-input" type="text" placeholder="Search dictations..." 
                   class="bg-[#15161d] border border-[#232632] rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition w-52 focus:w-72">
                 <button id="btn-clear-search" type="button" class="hidden absolute right-2 text-slate-400 hover:text-white p-0.5 rounded cursor-pointer inline-flex items-center justify-center" title="Clear search">
                   <span data-icon="x" data-icon-class="w-3 h-3"></span>
@@ -1806,6 +1817,86 @@
                   <span>10 dictations</span>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Native Antigravity Live Voice Settings -->
+        <div class="bg-[#14151b] border border-[#20232c] rounded-2xl p-5 space-y-4 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#20232c]">
+            <div class="space-y-0.5">
+              <div class="text-sm text-slate-200 font-semibold flex items-center gap-2">
+                <span class="text-emerald-400 inline-flex items-center" data-icon="radio" data-icon-class="w-4 h-4"></span>
+                <span>LiveTalk — Native Antigravity Live</span>
+                <span class="text-[9px] font-mono text-slate-300 bg-[#181a22] border border-[#2b2e3b] px-2 py-0.5 rounded">DIRECT /voice/ws</span>
+              </div>
+              <div class="text-slate-400 text-xs">
+                Direct two-way audio connection to Antigravity's native Talker + Thinker engine with built-in tool calling and Antigravity voices.
+              </div>
+            </div>
+            <button id="btn-ai-launch-livetalk" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer shrink-0">
+              <span data-icon="phone" data-icon-class="w-3.5 h-3.5"></span>
+              <span>Start Live Call</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <label class="flex items-start gap-3 p-3 rounded-xl bg-[#181a22] border border-[#242733] cursor-pointer">
+              <input id="cfg-enable-livetalk-hotkey" type="checkbox" class="w-4 h-4 rounded mt-0.5 cursor-pointer" checked>
+              <div>
+                <div class="text-slate-200 font-medium">Enable Global LiveTalk Shortcut</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Open and start/stop Antigravity Live anywhere in Windows</div>
+              </div>
+            </label>
+
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <label class="block text-slate-200 font-medium">LiveTalk Launch Shortcut</label>
+              <div class="flex items-center gap-2">
+                <input id="cfg-livetalk-hotkey" type="text" readonly class="flex-1 min-w-0 bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-100 font-mono text-xs focus:outline-none focus:border-emerald-500" value="windows+alt+l">
+                <button id="btn-record-livetalk-hotkey" type="button" class="px-2.5 py-1.5 bg-[#222530] hover:bg-[#2c303f] text-slate-200 text-[11px] font-semibold rounded-lg border border-[#323646] cursor-pointer">Record</button>
+              </div>
+            </div>
+
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <label for="cfg-livetalk-voice" class="text-slate-200 font-medium">Antigravity Voice Persona</label>
+              <select id="cfg-livetalk-voice" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 text-xs focus:outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="Fola">Fola (Default)</option>
+                <option value="Arlo">Arlo</option>
+                <option value="Cleo">Cleo</option>
+                <option value="Finn">Finn</option>
+                <option value="Gero">Gero</option>
+                <option value="Lora">Lora</option>
+                <option value="Neno">Neno</option>
+                <option value="Olin">Olin</option>
+                <option value="Tari">Tari</option>
+                <option value="Zephyr">Zephyr</option>
+              </select>
+            </div>
+
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <label for="cfg-livetalk-permission" class="text-slate-200 font-medium">Cascade Permission Preset</label>
+              <select id="cfg-livetalk-permission" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-[11px] focus:outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="turbo">Turbo — Fast Autonomous Tool Execution (Default)</option>
+                <option value="auto">Auto — Automatic with Safety Guardrails</option>
+                <option value="default">Default — Standard Antigravity Policy</option>
+                <option value="request_review">Request Review — Confirm Commands</option>
+              </select>
+            </div>
+
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] space-y-1.5">
+              <label for="cfg-livetalk-speed" class="text-slate-200 font-medium">Default Playback Speed</label>
+              <select id="cfg-livetalk-speed" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-lg px-2.5 py-1.5 text-slate-200 font-mono text-[11px] focus:outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="0.75">0.75x</option>
+                <option value="1">1.0x (Default)</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.5x</option>
+                <option value="1.75">1.75x</option>
+                <option value="2">2.0x</option>
+              </select>
+            </div>
+
+            <div class="p-3 rounded-xl bg-[#181a22] border border-[#242733] flex items-center text-[11px] text-slate-400">
+              All spoken audio, tool calls, and replies stream natively through Antigravity Live (<span class="font-mono text-slate-300 mx-1">/voice/ws</span>) using your live selected model.
             </div>
           </div>
         </div>
@@ -3826,6 +3917,12 @@
       });
     }
 
+    ['btn-launch-livetalk', 'btn-quick-livetalk', 'btn-ai-launch-livetalk'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('click', () => {
+        if (window.api && window.api.openLiveTalk) window.api.openLiveTalk({ autoStart: true });
+      });
+    });
+
     const AI_PRESETS = {
       flow: `You are the core intelligence of AntigravityFlow, an elite, context-aware speech-to-text refinement engine.
 Your mission is to find the perfect 'Golden Middle Ground': keep the output faithful to the speaker's natural voice, cadence, and vocabulary, while gently elevating it into clean, beautifully formatted text. Never rewrite speech into stiff, alien, or overly corporate jargon that doesn't sound like the user.
@@ -4236,6 +4333,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     setupKeyRecorder('btn-record-undo-paste', 'cfg-undo-paste-hotkey');
     setupKeyRecorder('btn-record-ai-hotkey', 'cfg-ai-hotkey');
     setupKeyRecorder('btn-record-ai-toggle', 'cfg-ai-toggle-hotkey');
+    setupKeyRecorder('btn-record-livetalk-hotkey', 'cfg-livetalk-hotkey');
     setupKeyRecorder('ob-btn-record-ptt', 'ob-ptt-hotkey', 'cfg-ptt-hotkey');
 
     const DEFAULT_PINNED_PROMPTS_LIST = [
@@ -4506,6 +4604,19 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setVal('cfg-ai-hotkey', cfg.ai_ptt_hotkey || cfg.ai_hotkey || 'windows+ctrl');
       setVal('cfg-ai-toggle-hotkey', cfg.ai_toggle_hotkey || 'windows+ctrl+h');
 
+      setCheck('cfg-enable-livetalk-hotkey', cfg.enable_livetalk_hotkey !== false);
+      setVal('cfg-livetalk-hotkey', cfg.livetalk_hotkey || 'windows+alt+l');
+      const quickLtBadge = document.getElementById('quick-livetalk-badge');
+      if (quickLtBadge) {
+        quickLtBadge.textContent = String(cfg.livetalk_hotkey || 'windows+alt+l')
+          .split('+')
+          .map((s) => s.trim().replace(/^windows$/i, 'Win').replace(/^ctrl$/i, 'Ctrl').replace(/^alt$/i, 'Alt').replace(/^shift$/i, 'Shift').replace(/^[a-z]$/, (c) => c.toUpperCase()))
+          .join('+');
+      }
+      setVal('cfg-livetalk-voice', cfg.livetalk_voice || 'Fola');
+      setVal('cfg-livetalk-permission', cfg.livetalk_permission_preset || 'turbo');
+      setVal('cfg-livetalk-speed', String(cfg.livetalk_playback_speed || 1));
+
       setCheck('cfg-enable-system-commands', cfg.enable_system_commands !== false);
       setCheck('cfg-enable-screen-vision', cfg.enable_screen_vision !== false);
       setCheck('cfg-sound', cfg.enable_sound !== false);
@@ -4560,7 +4671,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setCheck('cfg-auto-download-updates', cfg.auto_download_updates === true);
       setCheck('cfg-auto-install-on-quit', cfg.auto_install_on_quit === true);
       
-      const aiEnabled = cfg.enable_ai_polish === true;
+      const aiEnabled = cfg.enable_ai_polish !== false;
       setCheck('cfg-ai-enabled', aiEnabled);
       const hindiModeVal = ['devanagari', 'english', 'hinglish'].includes(String(cfg.dictation_hindi_mode || '').toLowerCase())
         ? String(cfg.dictation_hindi_mode).toLowerCase()
@@ -4973,7 +5084,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const screenNativeRes = screenCapRes !== '720p';
 
       const aiPolishEl = document.getElementById('cfg-ai-enabled');
-      const aiPolishVal = aiPolishEl ? aiPolishEl.checked : (currentConfig.enable_ai_polish === true);
+      const aiPolishVal = aiPolishEl ? aiPolishEl.checked : (currentConfig.enable_ai_polish !== false);
 
       const aiModelEl = document.getElementById('cfg-ai-model');
       const aiModelVal = (aiModelEl && aiModelEl.value) ? aiModelEl.value : (currentConfig.ai_model || 'MODEL_PLACEHOLDER_M198');
@@ -5050,6 +5161,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         ai_ptt_hotkey: aiHotkey,
         ai_toggle_hotkey: aiToggleHotkey,
         ai_hotkey: aiHotkey,
+        enable_livetalk_hotkey: document.getElementById('cfg-enable-livetalk-hotkey')?.checked !== false,
+        livetalk_hotkey: (document.getElementById('cfg-livetalk-hotkey')?.value || currentConfig.livetalk_hotkey || 'windows+alt+l').trim(),
+        livetalk_voice: document.getElementById('cfg-livetalk-voice')?.value || currentConfig.livetalk_voice || 'Fola',
+        livetalk_permission_preset: document.getElementById('cfg-livetalk-permission')?.value || currentConfig.livetalk_permission_preset || 'turbo',
+        livetalk_playback_speed: parseFloat(document.getElementById('cfg-livetalk-speed')?.value || currentConfig.livetalk_playback_speed || '1') || 1.0,
         enable_system_commands: sysCommands,
         ai_execution_mode: execMode,
         command_timeout_seconds: cmdTimeout,
@@ -5829,7 +5945,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       renderAiPinnedPromptsUI(DEFAULT_PINNED_PROMPTS_LIST);
       saveAllConfig();
     });
-    ['cfg-user-name'].forEach(id => {
+    ['cfg-user-name', 'cfg-enable-livetalk-hotkey', 'cfg-livetalk-voice', 'cfg-livetalk-permission', 'cfg-livetalk-speed'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('change', () => saveAllConfig());
     });
@@ -6264,14 +6380,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const btnWinClose = document.getElementById('btn-win-close');
     if (btnWinClose) btnWinClose.addEventListener('click', () => window.api.close());
 
-    let activeLaneFilter = 'all';
+    let activeLaneFilter = 'dictation';
 
     function getFilteredHistory() {
       const searchEl = document.getElementById('search-input');
       const q = searchEl ? searchEl.value.toLowerCase().trim() : '';
       return (allHistory || []).filter(item => {
-        if (activeLaneFilter === 'ai' && item.session_type !== 'ai') return false;
-        if (activeLaneFilter === 'dictation' && item.session_type === 'ai') return false;
+        // AI spoken queries belong strictly in AI Chat history, never inside Flow Dictations
+        if (item.session_type === 'ai') return false;
         if (q && !(item.text || '').toLowerCase().includes(q) && !(item.app_name || '').toLowerCase().includes(q)) return false;
         return true;
       });
@@ -7518,6 +7634,17 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     }
 
+    if (window.api && window.api.onHistoryUpdated) {
+      window.api.onHistoryUpdated(() => {
+        loadData();
+      });
+    }
+    if (window.api && window.api.onConversationsUpdated) {
+      window.api.onConversationsUpdated(() => {
+        if (typeof dashRefreshConversations === 'function') dashRefreshConversations();
+      });
+    }
+
     // Auto-refresh when pre-warmed window is shown/focused, and low-frequency refresh if kept open and visible
     window.addEventListener('focus', () => loadData());
     setInterval(() => {
@@ -8388,7 +8515,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setC('ob-voice-commands', cfg.enable_voice_commands !== false);
       setV('ob-pill-visibility', cfg.pill_visibility || 'active_only');
       setC('ob-pill-show-transcript', cfg.pill_show_transcript !== false);
-      obSelectedStyle = cfg.enable_ai_polish === true ? (cfg.ai_preset_mode === 'generative' ? 'generative' : 'flow') : 'raw';
+      obSelectedStyle = cfg.enable_ai_polish !== false ? (cfg.ai_preset_mode === 'generative' ? 'generative' : 'flow') : 'raw';
       setC('ob-app-profiles', cfg.enable_app_profiles !== false);
       setC('ob-offline-fallback', cfg.enable_offline_fallback !== false);
       const obHindiMode = ['devanagari', 'english', 'hinglish'].includes(String(cfg.dictation_hindi_mode || '').toLowerCase())

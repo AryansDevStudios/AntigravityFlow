@@ -61,13 +61,14 @@
 
 ---
 
-## 4. Mandatory Verification Commands Before Any Commit
+## 4. Verification & Build Policy
 
-Run this full verification chain after your final edit and confirm exit code `0`:
+- **Incremental tweaks & fine-tuning (default):** Apply targeted edits quickly and commit each completed change locally (see Section 5.1). Do **not** run `python build_app.py` or the full verification suite after small changes unless the user explicitly asks to verify, build, or prepare a release (run full checks & build at the end when requested).
+- **Full verification (before push/release or when requested):** Run this complete chain after the final edit and confirm exit code `0`:
 
 ```powershell
 npm --prefix ui run build:css
-python -W error::SyntaxWarning -m py_compile daemon.py assistant_service.py audio_focus.py db.py llm_refiner.py quota_service.py edge_tts_service.py formatter.py retranscribe.py system_context.py batch_transcriber.py accumulator.py dsp_pipeline.py context_peeker.py pill.py prompts.py crypto_audio.py offline_fallback.py build_app.py tests/run_all_checks.py tools/verify_index_html.py
+python -W error::SyntaxWarning -m py_compile daemon.py assistant_service.py audio_focus.py db.py llm_refiner.py quota_service.py edge_tts_service.py formatter.py retranscribe.py system_context.py batch_transcriber.py accumulator.py dsp_pipeline.py context_peeker.py desktop_control.py livetalk_service.py pill.py prompts.py crypto_audio.py offline_fallback.py build_app.py tests/run_all_checks.py tools/verify_index_html.py
 python tools/verify_index_html.py
 python tests/run_all_checks.py
 node --check ui/main.js
@@ -75,7 +76,8 @@ node --check ui/preload.js
 node --check ui/icons.js
 node --check ui/updater.js
 node --check ui/markdown_helper.js
-node -e "const fs=require('fs'), vm=require('vm'); for (const f of ['ui/index.html','ui/assistant.html']) { const html=fs.readFileSync(f,'utf8'); let idx=0; const re=/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/gi; let m; while((m=re.exec(html))){ idx++; new vm.Script(m[1], {filename: f+'#'+idx}); } console.log('[OK]', f, 'inline scripts parsed:', idx); }"
+node --check ui/livetalk_ws.js
+node -e "const fs=require('fs'), vm=require('vm'); for (const f of ['ui/index.html','ui/assistant.html','ui/livetalk.html']) { const html=fs.readFileSync(f,'utf8'); let idx=0; const re=/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/gi; let m; while((m=re.exec(html))){ idx++; new vm.Script(m[1], {filename: f+'#'+idx}); } console.log('[OK]', f, 'inline scripts parsed:', idx); }"
 ```
 
 ---
@@ -83,7 +85,7 @@ node -e "const fs=require('fs'), vm=require('vm'); for (const f of ['ui/index.ht
 ## 5. Commit, Push & Release Policy
 
 ### 5.1 Commits
-- **Never commit or push unless explicitly requested by the user** (exception: when the user asks to commit/push or release).
+- **Commit locally after every change (do NOT push unless explicitly requested):** Stage touched source files and create a clean semantic commit whenever you complete a change/fix, while never pushing (`git push`) or publishing/tagging a release unless the user explicitly asks to push or release.
 - **Never commit runtime/user/build artifacts**: keep `%APPDATA%\AntigravityFlow`, `data/`, `*.db*`, `bridge.token`, `*.dpapi`, `*.log`, `dist/`, `build/`, `node_modules/`, and temporary scratch files out of git.
 - **Commit Message Convention** (Concise Imperative Semantic Prefixes):
   - `feat: ...` — new user-facing capability or backend module
