@@ -1,21 +1,31 @@
-## AntigravityFlow v3.1.1
+## AntigravityFlow v3.1.2
 
-**Ultra-Fast LiveTalk Desktop Automation: Native C++ UIA Element Caching, Flash Lite Default Routing, Accurate Fuzzy/Leaf Click Targeting & 1-Turn MCP Visual Recovery.**
+**Fail-Proof & Ultra-Fast LiveTalk Desktop Engine: Crash-Free MCP Stdio, Non-Blocking Two-Phase C++ `CUIAutomation8` Scanning, Ghost/Tab-Focus Fixes, Flash Lite Default Routing & 1-Turn Recovery.**
 
 ---
 
-### ⚡ Speed & Accuracy Improvements
+### 🛡️ Stability, Crash-Proofing & Focus Fixes
 
-- **🚀 Native C++ UIA `FindAllBuildCache` + `1.8s` Hot Cache ([`desktop_control.py`](desktop_control.py))**:
-  - Replaced Python per-node COM traversal in `get_ui_elements()` with a single native C++ `IUIAutomation::FindAllBuildCache` + `CreateCacheRequest` pass (`IsOffscreen == False`) and a `1.8s` TTL `_UIA_CACHE` automatically invalidated on mouse/keyboard/focus changes.
-  - Added `<20ms` open-window fast switching in `launch_app_and_focus()`, persistent `startapps_cache.json` (`24h` UWP/Start-menu resolution cache), `sticky_window`/`sticky_process` focus carry-over across `run_desktop_sequence()` steps, and tightened Win32 settle sleeps.
-- **🎯 Accurate Fuzzy + Leaf Bounding-Box Click Matching ([`desktop_control.py`](desktop_control.py))**:
-  - Upgraded `click_ui_element()` with normalized/consonant-skeleton ASR matching (`"Banjare"` -> `"Banjaare"`, `SequenceMatcher >= 0.78`) and compact leaf bounding-box tie-breaking (`(score, -area)`) so clicks land on the inner clickable video/link/button instead of outer containers.
-- **🖼️ 1-Turn Miss Recovery & Smart Typing ([`mcp_desktop.py`](mcp_desktop.py))**:
-  - When `desktop_click(name=...)` misses in UIA, `fallback_inspect=True` immediately returns the cropped Set-of-Mark JPEG screenshot + `marks` inside the same tool response so Cascade doesn't waste turns calling `desktop_inspect` or `read_file`.
-  - Added automatic `focus` step before `x,y`/`mark_id` clicks when `window_title` is provided, and `optional=True` handling for generic composer `target_name` hints in `desktop_type`.
-- **⚡ Flash Lite Default Model & Slim Rules ([`livetalk_service.py`](livetalk_service.py), [`ui/livetalk.html`](ui/livetalk.html))**:
-  - Updated `_select_best_live_model()` and `loadLiveModels()` to prefer Flash Lite (`MODEL_PLACEHOLDER_M198` -> `M50` -> Flash Lite / 3 Flash -> `MODEL_PLACEHOLDER_M527` fallback), removed duplicate `AGENTS.md` prompt bloat, streamlined single-turn desktop instructions, and tightened `_cascade_step_watcher()` active poll interval to `0.065s`.
+- **Crash-Proof `antigravityflow_desktop` MCP Server & Clean Bridge HTTP ([`mcp_desktop.py`](mcp_desktop.py), [`daemon.py`](daemon.py), [`ui/main.js`](ui/main.js))**:
+  - Hardened `serve_stdio()`, `handle_rpc_request()`, and `_exec_tool()` with safe numeric coercion (`_safe_int`/`_safe_float`), full exception isolation, and UTF-8 surrogate scrubbing so malformed LLM arguments or Win32 titles never crash the MCP process (`exit status 1`).
+  - Eliminated stale keep-alive socket timeouts (`ConnectionAbortedError: WinError 10053` and sticky `5s` timeouts) by using per-call `Connection: close` loopback requests paired with explicit `Content-Length` + broken-pipe-safe responses in `DaemonControlHandler._send_json()`.
+  - Added `%APPDATA%\AntigravityFlow\daemon.pid` lifecycle isolation in `daemon.py` and `ui/main.js` so restarting or quitting the Electron UI never kills Antigravity IDE's running `--mcp-desktop` process.
+- **Non-Blocking Two-Phase C++ `CUIAutomation8` UIA ([`desktop_control.py`](desktop_control.py))**:
+  - Replaced heavy `TreeScope_Descendants` queries (which could stall Chromium/Brave DOM rendering and trigger `dwm.exe` Ghost Windows) with a two-phase `CUIAutomation8` (`IUIAutomation2` `TransactionTimeout=500ms`, `ConnectionTimeout=350ms`) `FindAllBuildCache(TreeScope_Children)` walk: browser tabs/toolbars scan in `~175ms` while visible web DOM elements load cleanly inside deadline without freezing the browser.
+- **Accurate Window Targeting & Input Safeguards ([`desktop_control.py`](desktop_control.py))**:
+  - Fixed `_is_antigravityflow_window()` wrongly blocking `brave.exe` or IDEs whenever an open webpage/workspace title included `"AntigravityFlow"`.
+  - Added `IsHungAppWindow` & `dwm.exe` Ghost Window deprioritization plus non-blocking focus safety in `focus_window()`, and process-name fallback (`"Brave"` -> `brave.exe`) when long page titles truncate `" - Brave"`.
+  - Added seamless schema & hotkey aliases across `mcp_desktop.py` and `desktop_control.py` (`hotkey` / list chords `["ctrl", "end"]`, `window_title` on `desktop_window`, `force=True` forwarding, `set_theme` / `brightness_status`, and shorthand sequence steps).
+
+---
+
+### ⚡ Speed & LiveTalk Automation Highlights (v3.1.1 + v3.1.2)
+
+- **1-Turn Miss Recovery & Compact Inline Screenshots ([`desktop_control.py`](desktop_control.py), [`mcp_desktop.py`](mcp_desktop.py))**:
+  - Compacted inline Set-of-Mark JSON payloads in `_image_to_content()` (removing redundant `image_path` when inline JPEG is attached) so screenshots stay inline without spilling to `output.txt`, and enabled automatic `fallback_inspect=True` on UIA misses.
+  - Added fuzzy/consonant-skeleton ASR matching (`"Banjare"` -> `"Banjaare"`) and leaf bounding-box preference (`(score, -area)`), `<20ms` open-window fast switching, and `24h` `startapps_cache.json` UWP resolution.
+- **Flash Lite Default Model Routing & Slim Rules ([`livetalk_service.py`](livetalk_service.py), [`ui/livetalk.html`](ui/livetalk.html))**:
+  - Prioritized Flash Lite (`MODEL_PLACEHOLDER_M198` -> `M50` -> Flash Lite / 3 Flash -> `MODEL_PLACEHOLDER_M527` fallback), streamlined workspace desktop rules, and tightened `_cascade_step_watcher` active poll interval to `0.065s`.
 
 *(Includes all v3.1.0 CoreAudio, Display/System control, isolated New Chat, per-user installer & close-and-launch updater features.)*
 
@@ -25,7 +35,7 @@
 
 Each installer below is an **all-in-one standalone installer & updater** bundling the Electron UI, native daemon, stdio MCP desktop engine, Edge TTS voices, and Antigravity bridges (no Python installation required):
 
-- **[AntigravityFlow-Installer-3.1.1-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.1/AntigravityFlow-Installer-3.1.1-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
-- **[AntigravityFlow-Setup-3.1.1-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.1/AntigravityFlow-Setup-3.1.1-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
-- **[AntigravityFlow-Setup-3.1.1-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.1/AntigravityFlow-Setup-3.1.1-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
-- **[AntigravityFlow-Setup-3.1.1-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.1/AntigravityFlow-Setup-3.1.1-x32.exe)**: Windows 32-bit (x86 PCs)
+- **[AntigravityFlow-Installer-3.1.2-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.2/AntigravityFlow-Installer-3.1.2-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
+- **[AntigravityFlow-Setup-3.1.2-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.2/AntigravityFlow-Setup-3.1.2-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
+- **[AntigravityFlow-Setup-3.1.2-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.2/AntigravityFlow-Setup-3.1.2-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
+- **[AntigravityFlow-Setup-3.1.2-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.2/AntigravityFlow-Setup-3.1.2-x32.exe)**: Windows 32-bit (x86 PCs)

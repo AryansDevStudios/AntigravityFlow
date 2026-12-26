@@ -2,7 +2,19 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
-## [3.1.1] - 2026-12-26
+## [3.1.2] - 2026-12-26
+
+### Fixed & Improved
+- **Crash-Proof `antigravityflow_desktop` MCP Server & Clean HTTP Lifecycle ([`mcp_desktop.py`](mcp_desktop.py), [`daemon.py`](daemon.py), [`ui/main.js`](ui/main.js))**:
+  - Wrapped `serve_stdio()`, `handle_rpc_request()`, and `_exec_tool()` with full exception and UTF-8 surrogate handling (`_safe_int`, `_safe_float`, `_safe_json_dumps`) so invalid tool arguments or Win32 titles never terminate the stdio server (`exit status 1`).
+  - Replaced the single shared `_CONN` client (which inherited stale sockets and a `5.0s` timeout across longer calls) with per-call `Connection: close` requests + explicit `Content-Length` and broken-pipe handling in `DaemonControlHandler._send_json()`, eliminating `ConnectionAbortedError` (`WinError 10053`) and spurious request drops.
+  - Added `%APPDATA%\AntigravityFlow\daemon.pid` tracking so stale-daemon recycling and UI exit in `ui/main.js` only stop the background daemon and never terminate Antigravity IDE's `--mcp-desktop` server mid-conversation.
+  - Compacted inline Set-of-Mark JSON payloads in `_image_to_content()` (omitting `image_path` when `image_b64` is attached inline) so Antigravity keeps screenshots inline without spilling to `output.txt`, and forwarded `hotkey` aliases (`["ctrl", "end"]`, `window_title`, `force`, `set_theme`, `brightness_status`, shorthand strings).
+- **Non-Blocking Two-Phase C++ `CUIAutomation8` UIA & Ghost/Focus Safety ([`desktop_control.py`](desktop_control.py), [`livetalk_service.py`](livetalk_service.py))**:
+  - Replaced unbounded `TreeScope_Descendants` + `IsOffscreen==False` predicates with two-phase `CUIAutomation8` (`IUIAutomation2` `TransactionTimeout=500ms`, `ConnectionTimeout=350ms`) `TreeScope_Children` BFS: Phase A extracts window chrome/tabs/toolbars (`~175ms`) and Phase B scans visible `Document` controls within deadline, eliminating Brave freezes and `dwm.exe` Ghost Windows.
+  - Fixed `_is_antigravityflow_window()` wrongly blocking `brave.exe` and other external apps whenever a tab title contained `"AntigravityFlow"`, added `IsHungAppWindow` / `dwm.exe` ghost window deprioritization and `AttachThreadInput` guards in `focus_window()`, and added process-name fallback (`brave` -> `brave.exe`) when long tab titles omit the browser suffix.
+
+## [3.1.1] - 2026-12-26 (Local Build)
 
 ### Improved & Fixed
 - **Native C++ UIA `FindAllBuildCache` + `1.8s` Hot Cache ([`desktop_control.py`](desktop_control.py))**:
