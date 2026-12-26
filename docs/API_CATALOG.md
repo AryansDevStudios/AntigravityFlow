@@ -1529,9 +1529,9 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 
 ---
 
-## 3. AntigravityFlow Companion MCP & Daemon Local Control API (v3.0.0)
+## 3. AntigravityFlow Companion MCP & Daemon Local Control API (v3.0.1)
 
-In addition to upstream Antigravity Language Server RPCs (`StartCascade`, `SendUserCascadeMessage`, `GetCascadeTrajectorySteps`, `UpdateConversationAnnotations`, `HandleCascadeUserInteraction`, `RefreshMcpServers`), AntigravityFlow v3.0.0 exposes its own authenticated local bridges (`127.0.0.1:48198` with `X-AntigravityFlow-Token`) and stdio MCP server (`daemon.py --mcp-desktop`):
+In addition to upstream Antigravity Language Server RPCs (`StartCascade`, `SendUserCascadeMessage`, `GetCascadeTrajectorySteps`, `UpdateConversationAnnotations`, `HandleCascadeUserInteraction`, `RefreshMcpServers`), AntigravityFlow v3.0.1 exposes its own authenticated local bridges (`127.0.0.1:48198` with `X-AntigravityFlow-Token`) and stdio MCP server (`daemon.py --mcp-desktop`):
 
 ### 3.1 `antigravityflow_desktop` Stdio MCP Tools (`mcp_desktop.py`)
 

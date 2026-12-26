@@ -2,7 +2,14 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
-## [3.0.0] - 2026-12-26
+## [3.0.1] - 2026-12-26
+
+### Fixed
+- **In-Place Upgrade Daemon Respawn Race & Zlib Header Corruption (`ui/installer.nsh`, `ui/updater.js`, `ui/main.js`, `daemon.py`)**: Fixed upgrades leaving a pre-update `AntigravityFlowDaemon.exe` process running while NSIS replaced `_internal` and `AntigravityFlowDaemon.exe` on disk (which caused `Error -3 while decompressing data: incorrect header check`, dropped HTTP responses on `/livetalk/status` & `/tts/voices`, and broken Pill/Dictation sessions). Added NSIS `!macro customCheckAppRunning` terminating `AntigravityFlow.exe` before `AntigravityFlowDaemon.exe`, updated `Stop-AppLocks` in `ui/updater.js` with the same ordering, added non-PII `exe_sig` size+mtime verification on `/health` with automatic stale-daemon restart (`restartStaleDaemonIfNeeded`) in `ui/main.js`, and added JSON HTTP `500` error handling across `DaemonControlHandler.do_GET`.
+- **Saved Pill Custom Position & LiveTalk Discovery (`pill.py`, `livetalk_service.py`)**: Fixed `FloatingPill.apply_config()` skipping saved `pill_custom_x`/`pill_custom_y` coordinates on startup, and fixed `LiveTalkManager._discover_voice_server()` calling `llm_refiner.discover_server(allow_start=True)` instead of `auto_start=True`.
+- **Regression Coverage (`tests/run_all_checks.py`)**: Added `test_installer_daemon_lifecycle_and_runtime_guards()` covering `/health` non-PII `exe_sig`, `do_GET` JSON 500 handling, NSIS/updater process termination order, `ui/main.js` signature recycling, `discover_server(auto_start=True)`, and `FloatingPill` saved position restoration.
+
+## [3.0.0] - 2026-12-26 (Superseded by v3.0.1)
 
 ### Added
 - **Native Full-Duplex Antigravity LiveTalk (`Win+Alt+L`, `livetalk_service.py`, `ui/livetalk.html`, `ui/livetalk_ws.js`, `daemon.py`, `ui/main.js`)**:
