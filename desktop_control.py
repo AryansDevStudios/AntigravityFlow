@@ -327,11 +327,15 @@ def _prepare_input_target(
             }
         fg = _foreground_dict()
         if not allow_self and _is_antigravityflow_window(fg["app"], fg["title"]):
-            return False, {
-                "success": False,
-                "error": "Target focus remained on AntigravityFlow instead of the external app.",
-                "foreground": fg,
-            }
+            time.sleep(0.06)
+            focus_window(title_query=tq, process_name=pq)
+            fg = _foreground_dict()
+            if _is_antigravityflow_window(fg["app"], fg["title"]):
+                return False, {
+                    "success": False,
+                    "error": "Target focus remained on AntigravityFlow instead of the external app.",
+                    "foreground": fg,
+                }
         return True, {"foreground": fg}
 
     if dry_run:
@@ -551,8 +555,96 @@ def _is_window_cloaked(hwnd: int) -> bool:
         return False
 
 
+_SHELL_WINDOW_DEFS = (
+    ("Shell_TrayWnd", "Taskbar", "explorer.exe", ("taskbar", "system tray", "tray", "notification area", "start bar", "shell_traywnd")),
+    ("ControlCenterWindow", "Quick Settings", "ShellHost.exe", ("quick settings", "control center", "action center", "controlcenterwindow")),
+    ("TopLevelWindowForOverflowXamlIsland", "System tray overflow", "explorer.exe", ("tray overflow", "hidden icons", "overflow")),
+)
+
+
+def _get_shell_tray_windows() -> list:
+    """Returns visible Windows shell surfaces (Taskbar, Quick Settings, Tray Overflow) that have empty/special Win32 titles."""
+    if os.name != "nt" or user32 is None:
+        return []
+    out = []
+    fg_hwnd = user32.GetForegroundWindow()
+    for cls_name, default_title, default_proc, aliases in _SHELL_WINDOW_DEFS:
+        try:
+            hwnd = int(user32.FindWindowW(cls_name, None) or 0)
+        except Exception:
+            hwnd = 0
+        if not hwnd or not user32.IsWindowVisible(hwnd):
+            continue
+        rect = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        if int(rect.right - rect.left) <= 0 or int(rect.bottom - rect.top) <= 0:
+            continue
+        tlen = user32.GetWindowTextLengthW(hwnd)
+        title = default_title
+        if tlen > 0:
+            buf = ctypes.create_unicode_buffer(tlen + 1)
+            user32.GetWindowTextW(hwnd, buf, tlen + 1)
+            if (buf.value or "").strip():
+                title = buf.value.strip()
+        pid = wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        proc = _get_process_name_for_pid(int(pid.value or 0)) or default_proc
+        out.append({
+            "hwnd": hwnd,
+            "title": title[:160],
+            "process": proc,
+            "pid": int(pid.value or 0),
+            "rect": [int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)],
+            "is_minimized": False,
+            "is_foreground": int(hwnd) == int(fg_hwnd or 0),
+            "is_shell": True,
+            "shell_aliases": aliases,
+        })
+    return out
+
+
+def _resolve_target_window_record(title_query: str = "", process_name: str = "", hwnd: int = 0) -> dict | None:
+    """Shared scorer resolving open app windows AND Windows shell surfaces (Taskbar, Quick Settings, Tray Overflow)."""
+    tq = (title_query or "").strip().lower()
+    pq = (process_name or "").strip().lower()
+    shell_wins = _get_shell_tray_windows()
+    listed = list_open_windows(max_windows=60)
+    app_wins = list(listed.get("windows") or [])
+    seen_hwnds = {int(w.get("hwnd", 0)) for w in app_wins}
+    all_wins = app_wins + [sw for sw in shell_wins if int(sw.get("hwnd", 0)) not in seen_hwnds]
+
+    if hwnd:
+        for w in all_wins:
+            if int(w.get("hwnd", 0)) == int(hwnd):
+                return w
+    if not tq and not pq:
+        return None
+
+    # Exact or alias match against Taskbar / Quick Settings / Tray Overflow first
+    if tq:
+        for sw in shell_wins:
+            aliases = sw.get("shell_aliases") or ()
+            if any(al == tq or (len(tq) >= 4 and (al in tq or tq in al)) for al in aliases):
+                return sw
+
+    best = None
+    best_score = -1
+    for w in all_wins:
+        wt = (w.get("title") or "").lower()
+        wp = (w.get("process") or "").lower()
+        score = 0
+        if pq and pq in wp:
+            score += 4 if wp.startswith(pq) else 2
+        if tq and tq in wt:
+            score += 5 if wt == tq else 3
+        if score > best_score and score > 0:
+            best_score = score
+            best = w
+    return best
+
+
 def list_open_windows(max_windows: int = 35) -> dict:
-    """Enumerates visible top-level non-cloaked Windows applications cleanly."""
+    """Enumerates visible top-level non-cloaked Windows applications cleanly (plus Taskbar/Quick Settings)."""
     if os.name != "nt" or user32 is None:
         return {"success": False, "error": "Windows desktop required", "windows": []}
     results = []
@@ -597,6 +689,19 @@ def list_open_windows(max_windows: int = 35) -> dict:
 
         user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
 
+    seen_hw = {int(w.get("hwnd", 0)) for w in results}
+    for sw in _get_shell_tray_windows():
+        if int(sw.get("hwnd", 0)) not in seen_hw and len(results) < limit:
+            results.append({
+                "hwnd": sw["hwnd"],
+                "title": sw["title"],
+                "process": sw["process"],
+                "pid": sw["pid"],
+                "rect": sw["rect"],
+                "is_minimized": False,
+                "is_foreground": sw["is_foreground"],
+            })
+
     return {"success": True, "count": len(results), "windows": results}
 
 
@@ -632,28 +737,7 @@ def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -
     except Exception:
         pass
 
-    listed = list_open_windows(max_windows=60)
-    windows = listed.get("windows") or []
-    target_win = None
-
-    if hwnd:
-        for w in windows:
-            if int(w.get("hwnd", 0)) == int(hwnd):
-                target_win = w
-                break
-    if not target_win and (tq or pq):
-        best_score = -1
-        for w in windows:
-            wt = (w.get("title") or "").lower()
-            wp = (w.get("process") or "").lower()
-            score = 0
-            if pq and pq in wp:
-                score += 4 if wp.startswith(pq) else 2
-            if tq and tq in wt:
-                score += 5 if wt == tq else (3 if tq in wt else 0)
-            if score > best_score and score > 0:
-                best_score = score
-                target_win = w
+    target_win = _resolve_target_window_record(title_query=tq, process_name=pq, hwnd=hwnd)
 
     if not target_win:
         return {"success": False, "error": f"No matching open window found for title='{title_query}' process='{process_name}'"}
@@ -747,21 +831,12 @@ def get_ui_elements(
     max_depth = 11 if (include_text or need_fb) else 8
     max_visited = 1000 if (include_text or need_fb) else 600
 
-    # Resolve target HWND in <2ms via Win32 so UIA jumps straight to that window with ControlFromHandle
+    # Resolve target HWND in <2ms via Win32 (supporting both app windows and Taskbar/Quick Settings shell surfaces)
     matched_hwnd = 0
     if w_filter:
-        best_score = -1
-        for w in (list_open_windows(max_windows=50).get("windows") or []):
-            wt = (w.get("title") or "").lower()
-            wp = (w.get("process") or "").lower()
-            score = 0
-            if w_filter in wt:
-                score += 6 if wt == w_filter else 4
-            if w_filter in wp:
-                score += 2
-            if score > best_score and score > 0:
-                best_score = score
-                matched_hwnd = int(w.get("hwnd") or 0)
+        rec = _resolve_target_window_record(title_query=w_filter)
+        if rec:
+            matched_hwnd = int(rec.get("hwnd") or 0)
 
     def _worker():
         import uiautomation as auto
@@ -1003,9 +1078,13 @@ def press_hotkey(
                     "Use close_window with title/process to close a specific app, or end_call to close LiveTalk."
                 ),
             }
-        # Media keys are OS-global and do not target a text window; standard keys obey focus guard
+        # Media keys and OS-global Windows shell hotkeys (win, win+a, win+i, win+b, alt+tab) are system-level
+        has_win = (0x5B in vk_set) or (0x5C in vk_set)
+        is_alt_tab = (0x12 in vk_set or 0xA4 in vk_set or 0xA5 in vk_set) and (0x09 in vk_set)
         is_media_only = bool(vk_set) and vk_set.issubset({0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB2, 0xB3})
-        if not is_media_only:
+        explicit_target = bool(str(window_title or "").strip() or str(process_name or "").strip())
+        is_global_shell = is_media_only or (not explicit_target and (has_win or is_alt_tab))
+        if not is_global_shell:
             ok_t, t_err = _prepare_input_target(
                 window_title=window_title,
                 process_name=process_name,
@@ -1189,6 +1268,267 @@ def media_control(command: str = "play_pause", dry_run: bool = False) -> dict:
         res["action"] = "media_control"
         res["command"] = norm
     return res
+
+
+def _enumerate_coreaudio_playback(target_device: str = "") -> dict:
+    """Queries or updates Windows CoreAudio master volume, mute, and active playback devices cleanly via COM."""
+    import comtypes
+    from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
+    from ctypes import POINTER, byref, c_float, c_int, c_uint
+    from ctypes.wintypes import BOOL, DWORD, LPWSTR
+
+    class _PROPERTYKEY(ctypes.Structure):
+        _fields_ = [("fmtid", GUID), ("pid", DWORD)]
+
+    class _PROPVARIANT(ctypes.Structure):
+        _fields_ = [
+            ("vt", ctypes.c_ushort),
+            ("r1", ctypes.c_ushort),
+            ("r2", ctypes.c_ushort),
+            ("r3", ctypes.c_ushort),
+            ("val", ctypes.c_void_p),
+            ("extra", ctypes.c_void_p),
+        ]
+
+    class _IPropertyStore(IUnknown):
+        _iid_ = GUID("{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "GetCount", (["out"], POINTER(DWORD), "cProps")),
+            COMMETHOD([], HRESULT, "GetAt", (["in"], DWORD, "iProp"), (["out"], POINTER(_PROPERTYKEY), "pkey")),
+            COMMETHOD([], HRESULT, "GetValue", (["in"], POINTER(_PROPERTYKEY), "key"), (["out"], POINTER(_PROPVARIANT), "pv")),
+        ]
+
+    class _IAudioEndpointVolume(IUnknown):
+        _iid_ = GUID("{5CDF2C82-841E-4546-9722-0CF74078229A}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "RegisterControlChangeNotify"),
+            COMMETHOD([], HRESULT, "UnregisterControlChangeNotify"),
+            COMMETHOD([], HRESULT, "GetChannelCount", (["out"], POINTER(c_uint), "pnChannelCount")),
+            COMMETHOD([], HRESULT, "SetMasterVolumeLevel"),
+            COMMETHOD([], HRESULT, "SetMasterVolumeLevelScalar", (["in"], c_float, "fLevel"), (["in"], POINTER(GUID), "pguidEventContext")),
+            COMMETHOD([], HRESULT, "GetMasterVolumeLevel"),
+            COMMETHOD([], HRESULT, "GetMasterVolumeLevelScalar", (["out"], POINTER(c_float), "pfLevel")),
+            COMMETHOD([], HRESULT, "SetChannelVolumeLevel"),
+            COMMETHOD([], HRESULT, "SetChannelVolumeLevelScalar"),
+            COMMETHOD([], HRESULT, "GetChannelVolumeLevel"),
+            COMMETHOD([], HRESULT, "GetChannelVolumeLevelScalar"),
+            COMMETHOD([], HRESULT, "SetMute", (["in"], BOOL, "bMute"), (["in"], POINTER(GUID), "pguidEventContext")),
+            COMMETHOD([], HRESULT, "GetMute", (["out"], POINTER(BOOL), "pbMute")),
+        ]
+
+    class _IMMDevice(IUnknown):
+        _iid_ = GUID("{D666063F-1587-4E43-81F1-B948E807363F}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "Activate", (["in"], POINTER(GUID), "iid"), (["in"], DWORD, "dwClsCtx"), (["in"], POINTER(DWORD), "pActivationParams"), (["out"], POINTER(POINTER(IUnknown)), "ppInterface")),
+            COMMETHOD([], HRESULT, "OpenPropertyStore", (["in"], DWORD, "stgmAccess"), (["out"], POINTER(POINTER(_IPropertyStore)), "ppProperties")),
+            COMMETHOD([], HRESULT, "GetId", (["out"], POINTER(LPWSTR), "ppstrId")),
+            COMMETHOD([], HRESULT, "GetState", (["out"], POINTER(DWORD), "pdwState")),
+        ]
+
+    class _IMMDeviceCollection(IUnknown):
+        _iid_ = GUID("{0BD7A1BE-7A1A-44DB-8397-CC5392387B5E}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "GetCount", (["out"], POINTER(c_uint), "pcDevices")),
+            COMMETHOD([], HRESULT, "Item", (["in"], c_uint, "nDevice"), (["out"], POINTER(POINTER(_IMMDevice)), "ppDevice")),
+        ]
+
+    class _IMMDeviceEnumerator(IUnknown):
+        _iid_ = GUID("{A95664D2-9614-4F35-A746-DE8DB63617E6}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "EnumAudioEndpoints", (["in"], c_int, "dataFlow"), (["in"], DWORD, "dwStateMask"), (["out"], POINTER(POINTER(_IMMDeviceCollection)), "ppDevices")),
+            COMMETHOD([], HRESULT, "GetDefaultAudioEndpoint", (["in"], c_int, "dataFlow"), (["in"], c_int, "role"), (["out"], POINTER(POINTER(_IMMDevice)), "ppEndpoint")),
+        ]
+
+    class _IPolicyConfig(IUnknown):
+        _iid_ = GUID("{f8679f50-850a-41cf-9c72-430f290290c8}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "GetMixFormat"),
+            COMMETHOD([], HRESULT, "GetDeviceFormat"),
+            COMMETHOD([], HRESULT, "ResetDeviceFormat"),
+            COMMETHOD([], HRESULT, "SetDeviceFormat"),
+            COMMETHOD([], HRESULT, "GetProcessingPeriod"),
+            COMMETHOD([], HRESULT, "SetProcessingPeriod"),
+            COMMETHOD([], HRESULT, "GetShareMode"),
+            COMMETHOD([], HRESULT, "SetShareMode"),
+            COMMETHOD([], HRESULT, "GetPropertyValue"),
+            COMMETHOD([], HRESULT, "SetPropertyValue"),
+            COMMETHOD([], HRESULT, "SetDefaultEndpoint", (["in"], LPWSTR, "wszDeviceId"), (["in"], c_int, "role")),
+            COMMETHOD([], HRESULT, "SetEndpointVisibility"),
+        ]
+
+    pk = _PROPERTYKEY(GUID("{A45C254E-DF1C-4EFD-8020-67D146A850E0}"), 14)
+
+    def _dev_name(dev_obj) -> str:
+        try:
+            ps = dev_obj.OpenPropertyStore(0)
+            pv = ps.GetValue(byref(pk))
+            if pv.vt == 31 and pv.val:
+                return ctypes.wstring_at(pv.val)
+        except Exception:
+            pass
+        return ""
+
+    comtypes.CoInitialize()
+    try:
+        en = comtypes.CoCreateInstance(GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}"), _IMMDeviceEnumerator)
+        if target_device:
+            q = target_device.strip().lower()
+            col = en.EnumAudioEndpoints(0, 1)
+            chosen_id = ""
+            chosen_name = ""
+            all_names = []
+            for idx in range(int(col.GetCount())):
+                d = col.Item(idx)
+                did = str(d.GetId() or "")
+                dname = _dev_name(d) or did
+                all_names.append(dname)
+                if did.lower() == q or q in dname.lower():
+                    chosen_id = did
+                    chosen_name = dname
+                    if did.lower() == q or dname.lower().startswith(q):
+                        break
+            if not chosen_id:
+                return {"success": False, "error": f"Audio output device matching '{target_device}' not found.", "available_devices": all_names}
+            pc = comtypes.CoCreateInstance(GUID("{870af99c-171d-4f9e-af0d-e63df40c2bc9}"), _IPolicyConfig)
+            for role in (0, 1, 2):
+                pc.SetDefaultEndpoint(chosen_id, role)
+            time.sleep(0.05)
+
+        def_dev = en.GetDefaultAudioEndpoint(0, 1)
+        def_id = str(def_dev.GetId() or "")
+        def_name = _dev_name(def_dev)
+        unk = def_dev.Activate(byref(_IAudioEndpointVolume._iid_), 23, None)
+        ep_vol = unk.QueryInterface(_IAudioEndpointVolume)
+
+        devices = []
+        col = en.EnumAudioEndpoints(0, 1)
+        for idx in range(int(col.GetCount())):
+            d = col.Item(idx)
+            did = str(d.GetId() or "")
+            devices.append({
+                "id": did,
+                "name": _dev_name(d) or did,
+                "is_default": (did == def_id),
+            })
+
+        return {
+            "success": True,
+            "default_device": {"id": def_id, "name": def_name},
+            "volume_percent": int(round(float(ep_vol.GetMasterVolumeLevelScalar()) * 100.0)),
+            "muted": bool(ep_vol.GetMute()),
+            "devices": devices,
+            "_ep_vol": ep_vol,
+        }
+    finally:
+        comtypes.CoUninitialize()
+
+
+def system_sound(
+    action: str = "status",
+    level: float = None,
+    delta: float = None,
+    device: str = "",
+    dry_run: bool = False,
+) -> dict:
+    """Gets/sets Windows system volume (0..100%), mute state, default output device, or opens Sound Settings/Quick Settings."""
+    act = str(action or "status").strip().lower().replace("-", "_").replace(" ", "_")
+    alias_map = {
+        "get": "status",
+        "info": "status",
+        "volume": "set_volume",
+        "set": "set_volume",
+        "up": "change_volume",
+        "down": "change_volume",
+        "adjust": "change_volume",
+        "vol_up": "change_volume",
+        "vol_down": "change_volume",
+        "devices": "list_devices",
+        "switch_device": "set_device",
+        "device": "set_device",
+        "settings": "open_settings",
+        "mixer": "open_mixer",
+        "quick_settings": "open_quick_settings",
+    }
+    raw_act = act
+    act = alias_map.get(act, act)
+
+    if dry_run:
+        return {
+            "success": True,
+            "action": "system_sound",
+            "command": act,
+            "level": level,
+            "delta": delta,
+            "device": device,
+            "dry_run": True,
+        }
+
+    if act == "open_settings":
+        return launch_app_and_focus("ms-settings:sound", title_hint="Settings", process_hint="ApplicationFrameHost", wait_sec=3.5)
+    if act == "open_mixer":
+        return launch_app_and_focus("ms-settings:apps-volume", title_hint="Settings", process_hint="ApplicationFrameHost", wait_sec=3.5)
+    if act == "open_quick_settings":
+        return press_hotkey("win+a", allow_self=True)
+
+    if os.name != "nt":
+        return {"success": False, "error": "Windows desktop required"}
+
+    try:
+        if act == "set_device":
+            if not str(device or "").strip():
+                return {"success": False, "error": "Provide device name (e.g. 'Speakers' or 'Headphones')."}
+            state = _enumerate_coreaudio_playback(target_device=str(device))
+            state.pop("_ep_vol", None)
+            state["action"] = "system_sound"
+            state["command"] = act
+            return state
+
+        import comtypes
+        comtypes.CoInitialize()
+        try:
+            state = _enumerate_coreaudio_playback()
+            ep_vol = state.pop("_ep_vol", None)
+            if not state.get("success") or ep_vol is None:
+                return state
+            if act == "set_volume":
+                if level is None:
+                    return {"success": False, "error": "Provide volume level (0..100)."}
+                pct = max(0, min(100, int(round(float(level)))))
+                ep_vol.SetMasterVolumeLevelScalar(pct / 100.0, None)
+                if pct > 0 and state.get("muted"):
+                    ep_vol.SetMute(False, None)
+            elif act == "change_volume":
+                cur = int(state.get("volume_percent") or 0)
+                if delta is not None:
+                    d_val = int(round(float(delta)))
+                elif level is not None:
+                    d_val = int(round(float(level)))
+                elif raw_act in ("down", "vol_down"):
+                    d_val = -10
+                else:
+                    d_val = 10
+                pct = max(0, min(100, cur + d_val))
+                ep_vol.SetMasterVolumeLevelScalar(pct / 100.0, None)
+                if pct > 0 and state.get("muted"):
+                    ep_vol.SetMute(False, None)
+            elif act == "mute":
+                ep_vol.SetMute(True, None)
+            elif act == "unmute":
+                ep_vol.SetMute(False, None)
+            elif act == "toggle_mute":
+                ep_vol.SetMute(not bool(state.get("muted")), None)
+            elif act not in ("status", "list_devices"):
+                return {"success": False, "error": f"Unsupported sound action '{act}'"}
+
+            state["volume_percent"] = int(round(float(ep_vol.GetMasterVolumeLevelScalar()) * 100.0))
+            state["muted"] = bool(ep_vol.GetMute())
+            state["action"] = "system_sound"
+            state["command"] = act
+            return state
+        finally:
+            comtypes.CoUninitialize()
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 
 def _get_data_dir() -> str:
@@ -1428,25 +1768,24 @@ def capture_annotated_screen(
         if window_only and wf_low:
             sw = max(1, metrics["width"])
             sh = max(1, metrics["height"])
-            for w in (wins.get("windows") or []):
-                if not w.get("is_minimized") and (wf_low in (w.get("title") or "").lower() or wf_low in (w.get("process") or "").lower()):
-                    r = w.get("rect") or []
-                    if len(r) == 4:
-                        cx1 = max(0, min(raw_im.width - 1, int(round((float(r[0]) / sw) * raw_im.width))))
-                        cy1 = max(0, min(raw_im.height - 1, int(round((float(r[1]) / sh) * raw_im.height))))
-                        cx2 = max(cx1 + 1, min(raw_im.width, int(round((float(r[2]) / sw) * raw_im.width))))
-                        cy2 = max(cy1 + 1, min(raw_im.height, int(round((float(r[3]) / sh) * raw_im.height))))
-                        if (cx2 - cx1) >= 120 and (cy2 - cy1) >= 120:
-                            orig_w = max(1, raw_im.width - 1)
-                            orig_h = max(1, raw_im.height - 1)
-                            raw_im = raw_im.crop((cx1, cy1, cx2, cy2))
-                            view_norm = (
-                                (float(cx1) / orig_w) * 1000.0,
-                                (float(cy1) / orig_h) * 1000.0,
-                                (float(cx2 - 1) / orig_w) * 1000.0,
-                                (float(cy2 - 1) / orig_h) * 1000.0,
-                            )
-                    break
+            w_rec = _resolve_target_window_record(title_query=window_title_filter)
+            if w_rec and not w_rec.get("is_minimized"):
+                r = w_rec.get("rect") or []
+                if len(r) == 4:
+                    cx1 = max(0, min(raw_im.width - 1, int(round((float(r[0]) / sw) * raw_im.width))))
+                    cy1 = max(0, min(raw_im.height - 1, int(round((float(r[1]) / sh) * raw_im.height))))
+                    cx2 = max(cx1 + 1, min(raw_im.width, int(round((float(r[2]) / sw) * raw_im.width))))
+                    cy2 = max(cy1 + 1, min(raw_im.height, int(round((float(r[3]) / sh) * raw_im.height))))
+                    if (cx2 - cx1) >= 80 and (cy2 - cy1) >= 24:
+                        orig_w = max(1, raw_im.width - 1)
+                        orig_h = max(1, raw_im.height - 1)
+                        raw_im = raw_im.crop((cx1, cy1, cx2, cy2))
+                        view_norm = (
+                            (float(cx1) / orig_w) * 1000.0,
+                            (float(cy1) / orig_h) * 1000.0,
+                            (float(cx2 - 1) / orig_w) * 1000.0,
+                            (float(cy2 - 1) / orig_h) * 1000.0,
+                        )
 
         annotated, marks = annotate_screenshot_image(
             raw_im,
@@ -1778,6 +2117,60 @@ def _spawn_detached_process(cmd: list):
     )
 
 
+_WINDOWS_URI_ALIASES = {
+    "settings": "ms-settings:home",
+    "windows settings": "ms-settings:home",
+    "sound": "ms-settings:sound",
+    "sound settings": "ms-settings:sound",
+    "audio settings": "ms-settings:sound",
+    "volume mixer": "ms-settings:apps-volume",
+    "sound devices": "ms-settings:sound-devices",
+    "display settings": "ms-settings:display",
+    "wifi settings": "ms-settings:network-wifi",
+    "network settings": "ms-settings:network-wifi",
+    "bluetooth": "ms-settings:bluetooth",
+    "bluetooth settings": "ms-settings:bluetooth",
+    "taskbar settings": "ms-settings:taskbar",
+}
+_START_APPS_CACHE = None
+
+
+def _resolve_uwp_app_id(target: str) -> str:
+    """Resolves Microsoft Store / UWP app names (e.g. 'WhatsApp', 'Unigram', 'Clock') via Start Apps once."""
+    global _START_APPS_CACHE
+    clean = str(target or "").strip().lower()
+    if not clean or os.name != "nt":
+        return ""
+    if _START_APPS_CACHE is None:
+        try:
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-StartApps | ConvertTo-Json -Compress"],
+                capture_output=True,
+                text=True,
+                timeout=4.0,
+                creationflags=_NO_WINDOW,
+            )
+            parsed = json.loads(proc.stdout or "[]")
+            if isinstance(parsed, dict):
+                parsed = [parsed]
+            _START_APPS_CACHE = [(str(item.get("Name") or "").strip(), str(item.get("AppID") or "").strip()) for item in (parsed or []) if item.get("AppID")]
+        except Exception:
+            _START_APPS_CACHE = []
+    exact_match = ""
+    prefix_match = ""
+    partial_match = ""
+    for name, app_id in (_START_APPS_CACHE or ()):
+        nl = name.lower()
+        if nl == clean:
+            exact_match = app_id
+            break
+        if nl.startswith(clean) and not prefix_match:
+            prefix_match = app_id
+        elif clean in nl and not partial_match:
+            partial_match = app_id
+    return exact_match or prefix_match or partial_match
+
+
 def launch_app_and_focus(
     target: str,
     args: str = "",
@@ -1786,18 +2179,26 @@ def launch_app_and_focus(
     wait_sec: float = 4.5,
     dry_run: bool = False,
 ) -> dict:
-    """Launches a URL or Windows application cleanly, waits for its window, restores & focuses it."""
+    """Launches a URL, Windows Settings URI, UWP Store app, or desktop executable cleanly and focuses it."""
     raw_target = str(target or "").strip()
     if not raw_target:
         return {"success": False, "error": "Target app, path, or URL is required"}
     raw_args = str(args or "").strip()
+    mapped_uri = _WINDOWS_URI_ALIASES.get(raw_target.lower())
+    if mapped_uri:
+        raw_target = mapped_uri
 
-    is_url = raw_target.lower().startswith(("http://", "https://", "ms-", "mailto:", "spotify:"))
+    is_url = raw_target.lower().startswith(("http://", "https://", "ms-", "mailto:", "spotify:", "shell:"))
     # Infer reasonable title/process hints when caller leaves them blank
     inferred_proc = (process_hint or "").strip()
     inferred_title = (title_hint or "").strip()
     if not inferred_title and ("youtube.com" in raw_target.lower()):
         inferred_title = "YouTube"
+    if raw_target.lower().startswith("ms-settings:"):
+        if not inferred_title:
+            inferred_title = "Settings"
+        if not inferred_proc:
+            inferred_proc = "ApplicationFrameHost"
     if not inferred_proc and not is_url:
         base_tok = os.path.basename(raw_target).lower()
         if base_tok.endswith(".exe"):
@@ -1824,8 +2225,17 @@ def launch_app_and_focus(
 
     try:
         resolved_exe = "" if is_url else _resolve_windows_app_exe(raw_target)
+        uwp_app_id = ""
+        if not is_url and not raw_args and (not resolved_exe or not os.path.isfile(resolved_exe)):
+            uwp_app_id = _resolve_uwp_app_id(raw_target)
+
         if is_url or (not raw_args and raw_target.lower().endswith((".lnk", ".url"))):
             os.startfile(raw_target)
+        elif uwp_app_id:
+            if not inferred_title:
+                inferred_title = str(target or "").strip()
+            inferred_proc = ""
+            _spawn_detached_process(["explorer.exe", f"shell:AppsFolder\\{uwp_app_id}"])
         elif resolved_exe and os.path.isfile(resolved_exe):
             cmd = [resolved_exe] + (shlex.split(raw_args, posix=False) if raw_args else [])
             _spawn_detached_process(cmd)
@@ -2122,6 +2532,14 @@ def run_desktop_sequence(
         elif act == "media":
             res = media_control(
                 command=str(raw_step.get("command") or raw_step.get("key") or "play_pause"),
+                dry_run=dry_run,
+            )
+        elif act in ("sound", "audio", "volume"):
+            res = system_sound(
+                action=str(raw_step.get("subaction") or raw_step.get("command") or "status"),
+                level=raw_step.get("level"),
+                delta=raw_step.get("delta"),
+                device=str(raw_step.get("device") or ""),
                 dry_run=dry_run,
             )
         elif act in ("end_call", "end_livetalk", "livetalk_end", "new_chat"):

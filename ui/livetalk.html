@@ -1259,13 +1259,17 @@
             case 'auto_start':
               if (!state.active && !state.booting) {
                 freezeOpenTurnText();
-                const isForcedNew = Boolean(evt.opts && evt.opts.force_new);
-                if (isForcedNew) {
-                  resetTranscript();
-                }
+                resetConversationUI('Connecting...');
                 state.sessionEpoch += 1;
                 bootSession(evt.opts || {});
               }
+              break;
+            case 'session_reset':
+              clearAudioWithRamp();
+              resetConversationUI('New chat...');
+              state.sessionEpoch += 1;
+              state.wsListening = false;
+              refreshHeaderLabel();
               break;
             case 'window_hidden':
               state.bootGen = (state.bootGen || 0) + 1;
@@ -1507,10 +1511,30 @@
         if (api.controlLiveTalk) api.controlLiveTalk('policy', { permission_preset: policySelect.value }).then(updateStatusUI);
       });
 
+      function resetConversationUI(statusText) {
+        resetTranscript();
+        state.lastPlannerText = '';
+        state.waitingStep = null;
+        state.workingStepLabel = '';
+        state.startedAtMs = 0;
+        if (timerEl) timerEl.textContent = '0:00';
+        if (detailsWrap) detailsWrap.classList.add('hidden');
+        if (detailsBody) detailsBody.innerHTML = '';
+        if (bgBox) bgBox.classList.add('hidden');
+        if (bgThinkingEl) bgThinkingEl.textContent = '';
+        if (bgStepsEl) bgStepsEl.innerHTML = '';
+        if (bgMeta) {
+          bgMeta.dataset.baseCount = '';
+          bgMeta.textContent = 'Hide';
+        }
+        if (approvalBox) approvalBox.classList.add('hidden');
+        if (speakerLabel && statusText) speakerLabel.textContent = statusText;
+      }
+
       function startNewConversation() {
         popover.classList.add('hidden');
         clearAudioWithRamp();
-        resetTranscript();
+        resetConversationUI('New chat...');
         state.sessionEpoch += 1;
         state.wsListening = false;
         refreshHeaderLabel();

@@ -1885,18 +1885,22 @@ function connectDirectLiveTalkWs(relayInfo, forceReconnect = false) {
     return true;
   }
   stopDirectLiveTalkWs();
+  const sessionGen = Number(relayInfo.session_gen || 0);
   const client = new DirectVoiceWsClient({
     onAudio: (pcmUint8) => {
+      if (liveTalkWsClient !== client) return;
       if (livetalkWindow && !livetalkWindow.isDestroyed()) {
         livetalkWindow.webContents.send('livetalk-audio', pcmUint8);
       }
     },
     onEvent: (evt) => {
+      if (liveTalkWsClient !== client) return;
       if (evt && evt.type === 'status') {
         callDaemonControl('/livetalk/client-state', {
           state: evt.state || '',
           cascade_id: evt.cascade_id || '',
           error: evt.error || '',
+          session_gen: sessionGen,
         }, 2000).catch(() => {});
       }
       if (livetalkWindow && !livetalkWindow.isDestroyed()) {
@@ -2361,6 +2365,18 @@ function startAssistantBridgeServer() {
             return res.end(JSON.stringify({ success: true }));
           } else if (data.action === 'livetalk-close') {
             hideLiveTalkWindow();
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ success: true }));
+          } else if (data.action === 'livetalk-new-chat') {
+            stopDirectLiveTalkWs();
+            if (livetalkWindow && !livetalkWindow.isDestroyed()) {
+              livetalkWindow.webContents.send('livetalk-event', { type: 'session_reset', cascade_id: data.text || '' });
+            }
+            callDaemonControlGet('/livetalk/status?include_relay=1', 3500).then((st) => {
+              if (st && st.success && st.client_audio && st.ws_url && st.ls_csrf) {
+                connectDirectLiveTalkWs(st, true);
+              }
+            }).catch(() => {});
             res.writeHead(200, { 'Content-Type': 'application/json' });
             return res.end(JSON.stringify({ success: true }));
           } else if (data.action === 'reload') {
@@ -3588,6 +3604,9 @@ ipcMain.handle('livetalk-start', async (event, opts) => {
     ...(opts || {}),
     client_audio: (opts && opts.client_audio === false) ? false : true,
   };
+  if (payload.force_new) {
+    stopDirectLiveTalkWs();
+  }
   try {
     const res = await callDaemonControl('/livetalk/start', payload, 15000);
     if (res && res.success && payload.client_audio && res.ws_url && res.ls_csrf) {
@@ -3627,6 +3646,9 @@ ipcMain.handle('livetalk-control', async (event, req) => {
   const reqPayload = { ...((req && req.payload) || {}) };
   if (action === 'new-chat' && reqPayload.client_audio === undefined) {
     reqPayload.client_audio = true;
+  }
+  if (action === 'new-chat' || action === 'voice') {
+    stopDirectLiveTalkWs();
   }
   if (action === 'speed' && liveTalkWsClient && liveTalkWsClient.connected) {
     liveTalkWsClient.sendSettingsUpdate({ playbackSpeed: Number(reqPayload.speed || 1.0) });

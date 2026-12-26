@@ -1358,7 +1358,12 @@ def _handle_desktop_livetalk_cmd(daemon_instance, action_name: str, data: dict =
     if act == "new_chat":
         if payload.get("dry_run"):
             return {"success": True, "action": "new_chat", "dry_run": True}
-        return lt_mgr.new_conversation()
+        res = lt_mgr.new_conversation()
+        try:
+            notify_assistant_bridge("livetalk-new-chat", str((res or {}).get("cascade_id") or ""))
+        except Exception:
+            pass
+        return res
     if act == "mute":
         return lt_mgr.set_muted(True)
     if act == "unmute":
@@ -1411,6 +1416,14 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None,
     if req_path == "/desktop/windows":
         max_w = int(data.get("max_windows") or (query.get("max_windows") or [25])[0] or 25)
         return 200, desktop_control.list_open_windows(max_windows=max_w)
+    if req_path == "/desktop/sound":
+        return 200, desktop_control.system_sound(
+            action=_q_str("action", _q_str("command", "status")),
+            level=data.get("level"),
+            delta=data.get("delta"),
+            device=_q_str("device", ""),
+            dry_run=bool(data.get("dry_run", False)),
+        )
     if req_path == "/desktop/livetalk":
         act = _q_str("action", "end")
         return 200, _handle_desktop_livetalk_cmd(daemon_instance, act, data)
@@ -1662,7 +1675,9 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     return
                 elif req_path == "/livetalk/status":
                     lt_mgr = daemon_instance.get_livetalk_manager()
-                    self._send_json(200, lt_mgr.get_status())
+                    qs_map = parse_qs(parsed_url.query or "")
+                    inc_relay = str((qs_map.get("include_relay") or [""])[0]).strip().lower() in ("1", "true", "yes")
+                    self._send_json(200, lt_mgr.get_status(include_relay=inc_relay))
                     return
                 elif req_path == "/livetalk/events":
                     lt_mgr = daemon_instance.get_livetalk_manager()
@@ -2171,6 +2186,7 @@ def start_daemon_control_server(daemon_instance, port=48198):
                         state=str(data.get("state") or ""),
                         cascade_id=str(data.get("cascade_id") or ""),
                         error=str(data.get("error") or ""),
+                        session_gen=int(data.get("session_gen") or 0),
                     ))
                     return
                 elif req_path.startswith("/desktop/"):

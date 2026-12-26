@@ -2720,6 +2720,90 @@ def test_installer_daemon_lifecycle_and_runtime_guards():
     print("[PASS] Installer Lock Order + Daemon Signature Auto-Recycle + Pill Position + LiveTalk Discover")
 
 
+def test_livetalk_sound_taskbar_and_chat_isolation():
+    import db
+    import pathlib
+    import desktop_control
+    import livetalk_service
+    import mcp_desktop
+
+    # 1. MCP desktop schema exposes desktop_sound + desktop_window aliases (windows/close_window/sound)
+    tool_names = [t.get("name") for t in mcp_desktop.TOOLS]
+    assert "desktop_sound" in tool_names, f"Missing desktop_sound in MCP TOOLS: {tool_names}"
+    dw_tool = next(t for t in mcp_desktop.TOOLS if t.get("name") == "desktop_window")
+    dw_enum = dw_tool["inputSchema"]["properties"]["action"]["enum"]
+    for act in ("list", "windows", "close", "close_window", "focus", "media", "sound", "hotkey"):
+        assert act in dw_enum, f"Missing desktop_window enum '{act}'"
+
+    # 2. Sound dry-run & live CoreAudio status read + UWP/ms-settings launch mapping + win+a global shell hotkey
+    s_dry = desktop_control.system_sound(action="set_volume", level=45, dry_run=True)
+    assert s_dry.get("success") and s_dry.get("command") == "set_volume" and s_dry.get("level") == 45
+    if os.name == "nt":
+        s_live = desktop_control.system_sound(action="status")
+        assert s_live.get("success") and isinstance(s_live.get("volume_percent"), int) and isinstance(s_live.get("devices"), list)
+        tb = desktop_control._resolve_target_window_record(title_query="Taskbar")
+        assert tb and "taskbar" in (tb.get("title") or "").lower(), f"Expected Taskbar resolution, got {tb}"
+
+    hk_dry = desktop_control.press_hotkey("win+a", dry_run=True)
+    assert hk_dry.get("success") and hk_dry.get("keys") == "win+a"
+    ms_dry = desktop_control.launch_app_and_focus("sound settings", dry_run=True)
+    assert ms_dry.get("success") and ms_dry.get("target") == "ms-settings:sound"
+
+    # 3. LiveTalk session isolation: unique session workspace (no home dir), stop() clears/retires cascade, retired IDs ignored
+    orig_data_dir = db.DATA_DIR
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db.DATA_DIR = tmpdir
+        livetalk_service._WORKSPACE_SYNC_SIG = None
+        ws1 = livetalk_service._ensure_livetalk_workspace_dir(session_tag="iso_one")
+        ws2 = livetalk_service._ensure_livetalk_workspace_dir(session_tag="iso_two")
+        assert ws1 != ws2 and os.path.isdir(ws1) and os.path.isdir(ws2)
+        rule1 = open(os.path.join(ws1, ".agent", "rules", "desktop-live.md"), "r", encoding="utf-8").read()
+        assert "desktop_sound" in rule1 and "Taskbar" in rule1 and "<talker_agent_context>" in rule1
+
+        mgr = livetalk_service.LiveTalkManager()
+        mgr.active = True
+        mgr._conn_gen = 4
+        mgr.cascade_id = "cid-old-111"
+        mgr.stop()
+        assert mgr.cascade_id == "" and "cid-old-111" in mgr._retired_cascade_ids
+
+        # Late status event from retired WS must never resurrect old cascade_id
+        mgr.active = True
+        mgr._conn_gen = 5
+        mgr.cascade_id = "cid-new-222"
+        mgr.set_client_state(state="listening", cascade_id="cid-old-111", session_gen=5)
+        assert mgr.cascade_id == "cid-new-222"
+        mgr.set_client_state(state="listening", cascade_id="cid-other-333", session_gen=4)
+        assert mgr.cascade_id == "cid-new-222"
+
+        # _ensure_cascade sends only the isolated session URI (not ~ home dir)
+        captured_payloads = []
+        import llm_refiner
+        orig_post = llm_refiner._post_grpc_json
+        try:
+            def _fake_post(_port, _csrf, method, payload, timeout=4.0):
+                if method == "StartCascade":
+                    captured_payloads.append(payload)
+                    return True, None, {"cascadeId": f"cid-iso-{len(captured_payloads)}"}
+                return True, None, {}
+            llm_refiner._post_grpc_json = _fake_post
+            mgr._ls_port = 46105
+            mgr._ls_csrf = "tok"
+            c1 = mgr._ensure_cascade(force_new=True)
+            c2 = mgr._ensure_cascade(force_new=True)
+            assert c1 != c2 and len(captured_payloads) == 2
+            u1 = captured_payloads[0].get("workspaceUris") or []
+            u2 = captured_payloads[1].get("workspaceUris") or []
+            assert len(u1) == 1 and len(u2) == 1 and u1[0] != u2[0], f"Expected distinct isolated URIs, got {u1} vs {u2}"
+            home_uri = pathlib.Path(os.path.expanduser("~")).resolve().as_uri().lower()
+            assert home_uri not in [u.lower() for u in (u1 + u2)]
+        finally:
+            llm_refiner._post_grpc_json = orig_post
+    db.DATA_DIR = orig_data_dir
+    livetalk_service._WORKSPACE_SYNC_SIG = None
+    print("[PASS] LiveTalk Sound COM + Taskbar + New Chat Workspace Isolation")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -2747,6 +2831,7 @@ def main():
     test_livetalk_som_desktop_bridge_and_vocab_hints()
     test_auth_timeout_system_prompt_and_realtime_refresh()
     test_installer_daemon_lifecycle_and_runtime_guards()
+    test_livetalk_sound_taskbar_and_chat_isolation()
     print("\nAll automated security & architecture checks PASSED!")
 
 

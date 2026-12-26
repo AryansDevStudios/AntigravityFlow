@@ -380,7 +380,7 @@ def resolve_plan_model_int(model_id: str) -> int:
 
 _FLOW_PS1_SCRIPT = r"""$ErrorActionPreference = 'Stop'
 if ($args.Count -lt 1) {
-    Write-Output '{"success":false,"error":"Usage: flow.ps1 <inspect|elements|launch|click|move|drag|select|scroll|type|paste|copy|hotkey|focus|wait|waitwin|windows|clipboard|seq|camera|close-window|media|end|new-chat> [args]"}'
+    Write-Output '{"success":false,"error":"Usage: flow.ps1 <inspect|elements|launch|click|move|drag|select|scroll|type|paste|copy|hotkey|focus|wait|waitwin|windows|sound|clipboard|seq|camera|close-window|media|end|new-chat> [args]"}'
     exit 1
 }
 
@@ -625,6 +625,15 @@ try {
             $mcmd = [string](Get-Opt @("command", "key") $(if ($pos.Count -ge 1) { $pos[0] } else { "play_pause" }))
             Call-Flow "POST" "/desktop/act" @{ action = "media"; command = $mcmd }
         }
+        { $_ -in @("sound", "audio", "volume") } {
+            $sact = [string](Get-Opt @("action", "command") $(if ($pos.Count -ge 1) { $pos[0] } else { "status" }))
+            $p = @{ action = $sact }
+            if ($opts.ContainsKey("level")) { $p["level"] = [double]$opts["level"] }
+            elseif ($pos.Count -ge 2 -and $pos[1] -match '^-?\d+(\.\d+)?$') { $p["level"] = [double]$pos[1] }
+            if ($opts.ContainsKey("delta")) { $p["delta"] = [double]$opts["delta"] }
+            if ($opts.ContainsKey("device")) { $p["device"] = [string]$opts["device"] }
+            Call-Flow "POST" "/desktop/sound" $p
+        }
         { $_ -in @("end", "end-call", "endcall", "close-call") } {
             $dly = [double](Get-Opt @("delaysec", "delay") 0.25)
             Call-Flow "POST" "/desktop/livetalk" @{ action = "end"; delay_sec = $dly }
@@ -747,34 +756,35 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         "trigger: always_on\n"
         "---\n\n"
         "# AntigravityFlow LiveTalk - Autonomous Windows Execution\n\n"
-        "You are the Cascade Thinker in a real-time Windows voice call.\n\n"
+        "You are the Cascade Thinker in a real-time Windows voice call with FULL Windows OS, Sound/Audio, Taskbar, Settings, Browser, App, and PowerShell execution capabilities.\n\n"
         "## Primary Tooling: `antigravityflow_desktop` MCP Server (Fastest, Zero Shell)\n"
         "Prefer the native **`antigravityflow_desktop`** MCP tools first — they execute directly over persistent HTTP with **inline screenshots (zero `view_file` step needed)** and zero PowerShell startup delay:\n"
-        "- `desktop_click(name=\"...\", window_title=\"...\", control_type=\"TabItem|Button|ListItem|Edit\", [text=\"...\", press_enter=True])` -> **ZERO-SCREENSHOT UIA click** (plus optional compound paste/Enter in 1 turn): focuses the target window and clicks tabs/buttons/contacts/edits by accessible name/text in ~100ms! Also supports `mark_id` (Set-of-Mark box) or `x`/`y` (`0..1000` normalized).\n"
-        "- `desktop_inspect(title=\"...\", [window_only=True])` -> Captures screen (`WDA_EXCLUDEFROMCAPTURE` hides LiveTalk), overlays `0..1000` cyan grid + Set-of-Mark boxes, returns compact marks + **inline image** directly in tool output (no separate `read_file`/`view_file` needed). Set `window_only=True` with `title` for a crisp cropped window view with true global `0..1000` coords.\n"
-        "- `desktop_seq(steps=[...])` -> Runs multi-step workflows atomically (`launch`, `focus`, `close_window`, `elements`, `inspect`, `click`, `paste`, `type`, `hotkey`, `scroll`, `close_window`, ...). Can return `elements` list cleanly with `{\"action\": \"elements\", \"window_title\": \"Brave\"}`.\n"
+        "- `desktop_sound(action=\"status|set_volume|change_volume|mute|unmute|toggle_mute|list_devices|set_device|open_settings|open_mixer|open_quick_settings\", [level=0..100, delta=+/-10, device=\"Speakers\"])` -> Direct instant Windows CoreAudio control (exact volume %, mute, switching output devices like Speakers vs Headphones, opening Sound Settings / Volume Mixer / Quick Settings).\n"
+        "- `desktop_click(name=\"...\", window_title=\"...\", control_type=\"TabItem|Button|ListItem|Edit\", [text=\"...\", press_enter=True])` -> **ZERO-SCREENSHOT UIA click** (plus optional compound paste/Enter in 1 turn): focuses the target window (including `window_title=\"Taskbar\"` or `\"Quick Settings\"`) and clicks tabs/buttons/contacts/edits by accessible name/text in ~100ms! Also supports `mark_id` (Set-of-Mark box) or `x`/`y` (`0..1000` normalized).\n"
+        "- `desktop_inspect(title=\"...\", [window_only=True])` -> Captures screen (`WDA_EXCLUDEFROMCAPTURE` hides LiveTalk), overlays `0..1000` cyan grid + Set-of-Mark boxes, returns compact marks + **inline image** directly in tool output (no separate `read_file`/`view_file` needed). Pass `title=\"Taskbar\"` or `title=\"Quick Settings\"` or any app title (`window_only=True` crops cleanly).\n"
+        "- `desktop_seq(steps=[...])` -> Runs multi-step workflows atomically (`launch`, `focus`, `close_window`, `elements`, `inspect`, `click`, `paste`, `type`, `hotkey`, `scroll`, `sound`, `media`, ...). Can return `elements` list cleanly with `{\"action\": \"elements\", \"window_title\": \"Brave\"}` (or `\"Taskbar\"`).\n"
         "- `desktop_type(text=\"...\", [target_name=\"Type a message\"], window_title=\"...\", press_enter=True)` -> Optionally clicks a named UIA field AND types/pastes Unicode/Hinglish text safely with LiveTalk self-foreground guard in 1 turn.\n"
-        "- `desktop_launch(target=\"...\")` -> Launches Chrome/Brave/WhatsApp/URLs cleanly detached outside Cascade process trees and focuses them.\n"
-        "- `desktop_window(action=\"focus|close_window|windows|media\", ...)` -> Safe window switching, targeted `WM_CLOSE`, and OS playback control (`play_pause`, `next`, `prev`).\n"
+        "- `desktop_launch(target=\"...\")` -> Launches desktop apps (`chrome`, `brave`, `notepad`), Microsoft Store/UWP apps (`WhatsApp`, `Unigram`, `Clock`), Windows Settings (`ms-settings:sound`, `sound settings`, `volume mixer`), or URLs completely detached and focuses them.\n"
+        "- `desktop_window(action=\"focus|close|list|elements|hotkey|scroll|media|sound\", ...)` -> Safe window switching (including `title=\"Taskbar\"`), targeted `WM_CLOSE`, hotkeys (`win+a`, `win+b`, `win+i`, `ctrl+w`), and OS media playback (`play_pause`, `next`, `prev`). (`close_window` and `windows` aliases also work.)\n"
         "- `desktop_camera()` -> Captures webcam photo and returns image inline (skipping shuttered/black feeds automatically).\n"
         "- `desktop_livetalk(action=\"end|new_chat\")` -> Ends/closes THIS LiveTalk call or starts a new chat cleanly.\n\n"
         "## CLI Fallback: `flow.ps1`\n"
         f"If MCP tools are temporarily unavailable, use `{ps_prefix} <command>` instead of writing custom scripts:\n"
-        "- `inspect [-Title \"...\"]` | `elements -Title \"Brave\"` | `camera` | `launch -Target \"...\"`\n"
+        "- `inspect [-Title \"...\"]` | `elements -Title \"Taskbar\"` | `camera` | `launch -Target \"...\"`\n"
+        "- `sound -Action set_volume -Level 50` | `sound -Action set_device -Device \"Speakers\"` | `sound -Action open_settings`\n"
         "- `click -Name \"...\" -Window \"Brave\"` OR `click -Id 3` OR `click -X 310 -Y 420 [-Double] [-Right]`\n"
         "- `drag` / `select` / `scroll` / `type` / `paste` / `hotkey` / `focus` / `close-window` / `media` / `end` / `new-chat` / `seq -Json '[...]'`\n\n"
-        "## Mandatory Operating Rules\n"
-        "1. **Zero-Screenshot UIA First, Then Visual Verify:** For known buttons, browser tabs (`control_type=\"TabItem\"`), menu items, or named controls, try `desktop_click(name=..., window_title=...)` or `desktop_seq([{\"action\":\"elements\",\"window_title\":\"...\"}])` BEFORE taking screenshots. If UIA name lookup misses or you need spatial verification, call `desktop_inspect`.\n"
-        "2. **Verify BEFORE Claiming Done:** NEVER say 'Sent', 'Closed', or 'Resumed' until AFTER tool execution AND confirmation (`desktop_inspect` image or verified result). Speak in past tense only after confirmation.\n"
-        "3. **Never spawn GUI apps with `Start-Process` or `& chrome`:** Always use `desktop_launch` (or `flow.ps1 launch`) so launched apps stay alive.\n"
-        "4. **Ending LiveTalk vs Closing External Apps:**\n"
-        "   - To end THIS voice call: call `desktop_livetalk(action=\"end\")` (or `flow.ps1 end`). NEVER try to inspect or click LiveTalk's End button (hidden via `WDA_EXCLUDEFROMCAPTURE`) and NEVER press `Alt+F4`.\n"
-        "   - To close external apps like WhatsApp: call `desktop_window(action=\"close_window\", title=\"WhatsApp\")` — NEVER press blind `Alt+F4`.\n"
-        "5. **WhatsApp / Chat Apps (NEVER paste into LiveTalk):**\n"
-        "   - Focus WhatsApp (`desktop_window(action=\"focus\", title=\"WhatsApp\")`), locate contact (`desktop_click(name=\"<contact>\", window_title=\"WhatsApp\")`), then click+send in 1 turn (`desktop_type(target_name=\"Type a message\", window_title=\"WhatsApp\", text=\"<msg>\", press_enter=True, inspect_after=True)`) or use `desktop_inspect(title=\"WhatsApp\", window_only=True)` to verify.\n"
-        "6. **Browser Tabs & Media Playback:**\n"
-        "   - Switch tabs fast with `desktop_click(name=\"<tab title>\", control_type=\"TabItem\", window_title=\"Brave\")`, or use `desktop_window(action=\"media\", command=\"play_pause\")` / `desktop_inspect` + `desktop_click` to verify playback resumed.\n"
-        "7. **Natural Tone:** Keep spoken updates direct, crisp, and aligned with the user's casual Hinglish/Hindi style.\n"
+        "## Mandatory Operating & Anti-Hallucination Rules\n"
+        "1. **NEVER Refuse Windows System Changes or Taskbar Tasks:** You CAN change sound/volume/output devices, open Windows Settings (`desktop_sound`), open Quick Settings (`win+a`), and inspect/click the Windows Taskbar (`window_title=\"Taskbar\"` -> Start, Search, pinned icons, `Volume`, `Network`, `Show Hidden Icons`, `Clock`). If the user asks for system configuration (audio, brightness, Wi-Fi, Bluetooth, taskbar, PowerShell), execute it immediately using `desktop_sound`, `desktop_*`, or `run_command` — never claim lack of OS access.\n"
+        "2. **CRITICAL Anti-Hallucination Guard (`<talker_agent_context>`):** Lines labeled `talker:` in `<talker_agent_context>` are generated by the voice-only front layer BEFORE tools run. The voice layer has ZERO desktop/browser access and sometimes prematurely says *\"I've typed/sent/opened/changed it\"*. NEVER treat `talker:` claims as completed actions — always execute the actual tool yourself!\n"
+        "3. **Verify BEFORE Claiming Done (Especially on Long Calls):** NEVER say 'Sent', 'Opened', 'Playing', 'Closed', 'Clicked', or 'Changed' until AFTER YOUR tool call returned `success: true` AND you confirmed the effect (`desktop_inspect` screenshot for messages/videos/UI, `desktop_sound(action=\"status\")` for audio, or active window focus check). Never guess from memory or checkpoints.\n"
+        "4. **Zero-Screenshot UIA First, Then Visual Verify:** For known buttons, browser tabs (`control_type=\"TabItem\"`), Taskbar buttons (`window_title=\"Taskbar\"`), or named controls, try `desktop_click` or `elements` first; if ambiguous or after typing/clicking in chats/videos, call `desktop_inspect(window_only=True)` to verify.\n"
+        "5. **Never spawn GUI apps with `Start-Process` or `& chrome`:** Always use `desktop_launch` (or `flow.ps1 launch`) so launched apps stay alive.\n"
+        "6. **Ending LiveTalk vs Closing External Apps:**\n"
+        "   - To end THIS voice call: call `desktop_livetalk(action=\"end\")` (or `flow.ps1 end`). NEVER click LiveTalk's End button and NEVER press `Alt+F4`.\n"
+        "   - To close external apps: call `desktop_window(action=\"close\", title=\"...\")` — NEVER press blind `Alt+F4`.\n"
+        "7. **Chat Apps (WhatsApp / Unigram / Telegram) & Media:** Focus target window explicitly, click the exact contact/message field (`desktop_click(name=\"<contact>\", window_title=\"WhatsApp\")`), send/type via `desktop_type(target_name=\"Type a message\", window_title=\"WhatsApp\", text=\"<msg>\", press_enter=True, inspect_after=True)`, and verify via `desktop_inspect(title=..., window_only=True)` before saying sent.\n"
+        "8. **Natural Tone:** Keep spoken updates direct, crisp, and aligned with the user's casual Hinglish/Hindi style.\n"
         + vocab_block
     )
 
@@ -880,12 +890,14 @@ def ensure_livetalk_mcp_registered(
     }
 
 
-def _ensure_livetalk_workspace_dir(force: bool = False) -> str:
-    """Creates/updates the dedicated LiveTalk Cascade workspace (mtime-cached after initial sync)."""
+def _ensure_livetalk_workspace_dir(force: bool = False, session_tag: str = "") -> str:
+    """Creates/updates the LiveTalk workspace (and isolated per-session workspace dir so new chats never inherit old Cascade history)."""
     global _WORKSPACE_SYNC_SIG
     base_dir = os.path.join(getattr(db, "DATA_DIR", os.path.expanduser("~")), "livetalk_workspace")
     flow_ps1 = os.path.join(base_dir, "flow.ps1")
-    rules_dir = os.path.join(base_dir, ".agent", "rules")
+    clean_tag = re.sub(r"[^A-Za-z0-9._-]", "_", str(session_tag or "").strip())[:64]
+    target_dir = os.path.join(base_dir, "sessions", clean_tag) if clean_tag else base_dir
+    rules_dir = os.path.join(target_dir, ".agent", "rules")
     rule_md = os.path.join(rules_dir, "desktop-live.md")
     vocab_file = getattr(formatter, "VOCAB_PATH", "")
     macros_file = getattr(db, "MACROS_PATH", "") if hasattr(db, "MACROS_PATH") else ""
@@ -896,17 +908,29 @@ def _ensure_livetalk_workspace_dir(force: bool = False) -> str:
     except OSError:
         v_mt, v_sz, m_mt = 0.0, -1, 0.0
     sig = (base_dir, round(v_mt, 6), int(v_sz), round(m_mt, 6))
-    if not force and _WORKSPACE_SYNC_SIG == sig and os.path.isfile(flow_ps1) and os.path.isfile(rule_md):
+
+    # Sync shared flow.ps1 when uncached or forced
+    if force or _WORKSPACE_SYNC_SIG != sig or not os.path.isfile(flow_ps1):
+        os.makedirs(base_dir, exist_ok=True)
+        try:
+            prev_ps1 = ""
+            if os.path.isfile(flow_ps1):
+                with open(flow_ps1, "r", encoding="utf-8") as f:
+                    prev_ps1 = f.read()
+            if prev_ps1 != _FLOW_PS1_SCRIPT:
+                with open(flow_ps1, "w", encoding="utf-8") as f:
+                    f.write(_FLOW_PS1_SCRIPT)
+        except Exception:
+            pass
+    elif not clean_tag and os.path.isfile(rule_md):
         return base_dir
 
     os.makedirs(rules_dir, exist_ok=True)
     rules_text = _build_livetalk_workspace_rules(flow_ps1)
-    files_to_sync = (
-        (flow_ps1, _FLOW_PS1_SCRIPT),
-        (os.path.join(base_dir, "AGENTS.md"), rules_text),
+    for target, expected in (
+        (os.path.join(target_dir, "AGENTS.md"), rules_text),
         (rule_md, rules_text),
-    )
-    for target, expected in files_to_sync:
+    ):
         try:
             prev = ""
             if os.path.isfile(target):
@@ -917,8 +941,27 @@ def _ensure_livetalk_workspace_dir(force: bool = False) -> str:
                     f.write(expected)
         except Exception:
             pass
-    _WORKSPACE_SYNC_SIG = sig
-    return base_dir
+
+    if clean_tag:
+        # Prune old per-session folders (keep newest 10)
+        sessions_root = os.path.join(base_dir, "sessions")
+        try:
+            dirs = [
+                os.path.join(sessions_root, d)
+                for d in os.listdir(sessions_root)
+                if os.path.isdir(os.path.join(sessions_root, d))
+            ]
+            if len(dirs) > 10:
+                import shutil
+                dirs.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+                for stale in dirs[10:]:
+                    if stale != target_dir:
+                        shutil.rmtree(stale, ignore_errors=True)
+        except Exception:
+            pass
+    else:
+        _WORKSPACE_SYNC_SIG = sig
+    return target_dir
 
 
 class LiveTalkManager:
@@ -957,6 +1000,9 @@ class LiveTalkManager:
         self._stop_event = threading.Event()
         self._conn_gen = 0
         self._pending_user_transcripts = set()
+        self._retired_cascade_ids = set()
+        self._session_tag = ""
+        self._session_workspace_dir = ""
 
     def register_listener(self) -> queue.Queue:
         q = queue.Queue(maxsize=160)
@@ -1058,6 +1104,7 @@ class LiveTalkManager:
                 "model": mid,
                 "plan_model_int": plan_int,
                 "cascade_id": self.cascade_id,
+                "session_gen": int(self._conn_gen),
                 "mic_device": str(cfg.get("mic_device") or ""),
                 "started_at_ms": int(self.started_at_ms or 0),
                 "pending_approval": self.pending_approval,
@@ -1152,28 +1199,47 @@ class LiveTalkManager:
         except Exception:
             pass
 
+    def _retire_current_cascade_locked(self):
+        """Retires any active/prior Cascade ID and clears transient visual marks so next session starts clean."""
+        old_cid = str(self.cascade_id or "").strip()
+        if old_cid:
+            retired = getattr(self, "_retired_cascade_ids", None)
+            if retired is None:
+                retired = set()
+                self._retired_cascade_ids = retired
+            retired.add(old_cid)
+            if len(retired) > 64:
+                self._retired_cascade_ids = set(list(retired)[-32:])
+        self.cascade_id = ""
+        self._session_tag = ""
+        self._session_workspace_dir = ""
+        self.pending_approval = None
+        try:
+            import desktop_control
+            desktop_control.save_som_marks([])
+        except Exception:
+            pass
+
     def _ensure_cascade(self, force_new: bool = False) -> str:
         if self.cascade_id and not force_new:
             return self.cascade_id
+        if force_new:
+            self._retire_current_cascade_locked()
         payload = {
             "source": "CORTEX_TRAJECTORY_SOURCE_CASCADE_CLIENT",
             "sourceMetadata": {"hideFromConversationList": True},
         }
         uris = []
         try:
-            ws_dir = _ensure_livetalk_workspace_dir()
+            self._session_tag = f"s_{int(time.time())}_{os.urandom(3).hex()}"
+            ws_dir = _ensure_livetalk_workspace_dir(session_tag=self._session_tag)
             if ws_dir and os.path.isdir(ws_dir):
+                self._session_workspace_dir = ws_dir
                 uris.append(pathlib.Path(ws_dir).resolve().as_uri())
         except Exception:
             pass
         try:
             ensure_livetalk_mcp_registered(ls_port=self._ls_port, ls_csrf=self._ls_csrf)
-        except Exception:
-            pass
-        try:
-            home_dir = os.path.expanduser("~")
-            if home_dir and os.path.isdir(home_dir):
-                uris.append(pathlib.Path(home_dir).resolve().as_uri())
         except Exception:
             pass
         if uris:
@@ -1196,20 +1262,26 @@ class LiveTalkManager:
             )
         cid = (data or {}).get("cascadeId") if (ok and isinstance(data, dict)) else ""
         if cid:
+            retired = getattr(self, "_retired_cascade_ids", None)
+            if retired is not None:
+                retired.discard(cid)
             self.cascade_id = cid
             self._apply_cascade_permissions(cid, self.permission_preset)
         return self.cascade_id
 
-    def set_client_state(self, state: str = "", cascade_id: str = "", error: str = "") -> dict:
-        """Synchronizes status reported by Electron's DirectVoiceWsClient without bouncing back to 'connecting'."""
+    def set_client_state(self, state: str = "", cascade_id: str = "", error: str = "", session_gen: int = 0) -> dict:
+        """Synchronizes status reported by Electron's DirectVoiceWsClient without allowing stale WS IDs to revert a new chat."""
         with self._state_lock:
             if not self.active:
+                return self.get_status()
+            if session_gen and int(session_gen) != int(self._conn_gen):
                 return self.get_status()
             clean_state = str(state or "").strip().lower()
             if clean_state in ("connecting", "listening", "retrying", "idle", "error"):
                 self.state = clean_state
             cid = str(cascade_id or "").strip()
-            if cid and cid != self.cascade_id:
+            retired = getattr(self, "_retired_cascade_ids", set())
+            if cid and cid not in retired and cid != self.cascade_id:
                 self.cascade_id = cid
                 threading.Thread(target=self._apply_cascade_permissions, args=(cid, self.permission_preset), daemon=True).start()
             if error:
@@ -1281,7 +1353,7 @@ class LiveTalkManager:
             if conversation_id and not force_new:
                 self.cascade_id = str(conversation_id).strip()
             elif force_new:
-                self.cascade_id = ""
+                self._retire_current_cascade_locked()
             self.started_at_ms = int(time.time() * 1000)
             self._mic_seq = 0
             self._dsp = dsp_pipeline.AudioDSP()
@@ -1345,7 +1417,7 @@ class LiveTalkManager:
             self.state = "idle"
             self.started_at_ms = 0
             self.mic_level = 0.0
-            self.pending_approval = None
+            self._retire_current_cascade_locked()
             self._close_ws()
             self._close_microphone()
             try:
@@ -1805,7 +1877,8 @@ class LiveTalkManager:
             state_num = int(st.get("state") or 0)
             new_cid = str(st.get("cascade_id") or "").strip()
             with self._state_lock:
-                if new_cid and new_cid != self.cascade_id:
+                retired = getattr(self, "_retired_cascade_ids", set())
+                if new_cid and new_cid not in retired and new_cid != self.cascade_id:
                     self.cascade_id = new_cid
                     threading.Thread(target=self._apply_cascade_permissions, args=(new_cid, self.permission_preset), daemon=True).start()
                 if state_num in (1, 2):
@@ -1905,7 +1978,8 @@ class LiveTalkManager:
             any_running = False
             try:
                 cid = self.cascade_id
-                if cid and self._ls_port and self._ls_csrf:
+                retired = getattr(self, "_retired_cascade_ids", set())
+                if cid and cid not in retired and self._ls_port and self._ls_csrf:
                     ok, _gs, data = llm_refiner._post_grpc_json(
                         self._ls_port,
                         self._ls_csrf,

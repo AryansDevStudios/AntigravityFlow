@@ -20,7 +20,8 @@ TOOLS = [
         "name": "desktop_inspect",
         "description": (
             "Capture the Windows screen right now with a 0..1000 cyan coordinate grid, "
-            "numbered Set-of-Mark UI boxes [1]..[N], and open windows list. Returns the "
+            "numbered Set-of-Mark UI boxes [1]..[N], and open windows list (including Taskbar / Quick Settings). "
+            "Pass title='Taskbar' or title='Quick Settings' to inspect taskbar & tray icons. Returns the "
             "JPEG screenshot INLINE in this tool response so you see it immediately "
             "without calling read_file or view_file."
         ),
@@ -126,24 +127,50 @@ TOOLS = [
     {
         "name": "desktop_window",
         "description": (
-            "Control windows, tabs, UI element discovery, scroll, hotkeys, or OS media playback "
-            "(action: list, focus, close, elements, hotkey, scroll, media, clipboard_read)."
+            "Control windows, tabs, Taskbar/Quick Settings, UI element discovery, scroll, hotkeys, or OS media playback "
+            "(action: list, windows, focus, close, close_window, elements, hotkey, scroll, media, sound, clipboard_read)."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["list", "focus", "close", "elements", "hotkey", "scroll", "media", "clipboard_read"],
+                    "enum": ["list", "windows", "focus", "close", "close_window", "elements", "hotkey", "scroll", "media", "sound", "clipboard_read"],
                 },
                 "title": {"type": "string"},
                 "process": {"type": "string"},
-                "keys": {"type": "string", "description": "For hotkey, e.g. 'ctrl+l', 'ctrl+w'."},
-                "command": {"type": "string", "description": "For media: play_pause, next, prev, stop, mute, vol_up, vol_down."},
+                "keys": {"type": "string", "description": "For hotkey, e.g. 'ctrl+l', 'ctrl+w', 'win+a', 'win+i'."},
+                "command": {"type": "string", "description": "For media: play_pause, next, prev, stop, mute, vol_up, vol_down. For sound: status, set_volume, change_volume, mute, unmute, list_devices, set_device, open_settings, open_mixer, open_quick_settings."},
+                "level": {"type": "number", "description": "For sound set_volume (0..100)."},
+                "delta": {"type": "number", "description": "For sound change_volume (-100..100)."},
+                "device": {"type": "string", "description": "For sound set_device (e.g. 'Speakers', 'Headphones')."},
                 "delta_y": {"type": "integer", "default": -4},
                 "x": {"type": "number"},
                 "y": {"type": "number"},
                 "include_text": {"type": "boolean", "default": False},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "desktop_sound",
+        "description": (
+            "Read or change Windows system sound directly: get current volume/mute & playback devices (status), "
+            "set exact volume percentage (set_volume, level=0..100), adjust volume (change_volume, delta=+/-10), "
+            "mute/unmute/toggle_mute, switch output device (set_device, device='Speakers'), or open "
+            "Windows Sound Settings (open_settings), Volume Mixer (open_mixer), or Quick Settings (open_quick_settings)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "set_volume", "change_volume", "mute", "unmute", "toggle_mute", "list_devices", "set_device", "open_settings", "open_mixer", "open_quick_settings"],
+                },
+                "level": {"type": "number", "description": "Target volume percentage 0..100 for set_volume."},
+                "delta": {"type": "number", "description": "Relative volume change e.g. +15 or -15."},
+                "device": {"type": "string", "description": "Playback device name substring (e.g. 'Speakers', 'Headphones')."},
+                "inspect_after": {"type": "boolean", "default": False},
             },
             "required": ["action"],
         },
@@ -393,9 +420,28 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
                 break
         return _image_to_content(res), not bool(res.get("success"))
 
+    if name == "desktop_sound":
+        payload = {
+            "action": str(a.get("action") or "status"),
+        }
+        if a.get("level") is not None:
+            payload["level"] = a["level"]
+        if a.get("delta") is not None:
+            payload["delta"] = a["delta"]
+        if a.get("device") is not None:
+            payload["device"] = str(a["device"])
+        res = _call_daemon("POST", "/desktop/sound", payload, timeout=10.0)
+        if a.get("inspect_after"):
+            shot = _call_daemon("POST", "/desktop/inspect", {"include_b64": True}, timeout=12.0)
+            if shot.get("image_b64"):
+                res["image_b64"] = shot["image_b64"]
+                res["mime_type"] = shot.get("mime_type", "image/jpeg")
+            return _image_to_content(res), not bool(res.get("success"))
+        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+
     if name == "desktop_window":
         act = str(a.get("action") or "").strip().lower()
-        if act == "list":
+        if act in ("list", "windows"):
             res = _call_daemon("GET", "/desktop/windows", timeout=5.0)
         elif act == "clipboard_read":
             res = _call_daemon("GET", "/desktop/clipboard", timeout=5.0)
@@ -405,7 +451,7 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
                 "title": str(a.get("title") or ""),
                 "process": str(a.get("process") or ""),
             }, timeout=5.0)
-        elif act == "close":
+        elif act in ("close", "close_window"):
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "close_window",
                 "title": str(a.get("title") or ""),
@@ -435,6 +481,15 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
                 "action": "media",
                 "command": str(a.get("command") or "play_pause"),
             }, timeout=5.0)
+        elif act == "sound":
+            sp = {"action": str(a.get("command") or "status")}
+            if a.get("level") is not None:
+                sp["level"] = a["level"]
+            if a.get("delta") is not None:
+                sp["delta"] = a["delta"]
+            if a.get("device") is not None:
+                sp["device"] = str(a["device"])
+            res = _call_daemon("POST", "/desktop/sound", sp, timeout=10.0)
         else:
             res = {"success": False, "error": f"Unknown action '{act}'"}
         return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
