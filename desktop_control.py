@@ -49,6 +49,7 @@ MOUSEEVENTF_VIRTUALDESK = 0x4000
 WHEEL_DELTA = 120
 SW_RESTORE = 9
 DWMWA_CLOAKED = 14
+WM_CLOSE = 0x0010
 
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
@@ -111,6 +112,7 @@ _VK_MAP = {
     "playpause": 0xB3,
     "nexttrack": 0xB0,
     "prevtrack": 0xB1,
+    "mediastop": 0xB2,
 }
 for _i in range(1, 25):
     _VK_MAP[f"f{_i}"] = 0x6F + _i
@@ -274,6 +276,68 @@ def _send_input_items(items: list) -> bool:
     return sent == len(arr)
 
 
+def _foreground_dict() -> dict:
+    try:
+        app_name, win_title = system_context.get_fast_foreground_app_info()
+    except Exception:
+        app_name, win_title = "", ""
+    return {"app": str(app_name or ""), "title": str(win_title or "")}
+
+
+def _is_antigravityflow_window(app_name: str = "", win_title: str = "") -> bool:
+    app_l = str(app_name or "").strip().lower()
+    tit_l = str(win_title or "").strip().lower()
+    if app_l in ("antigravityflow", "antigravityflow.exe", "antigravityflowdaemon", "antigravityflowdaemon.exe"):
+        return True
+    if "antigravityflow" in tit_l:
+        return True
+    return False
+
+
+def _prepare_input_target(
+    window_title: str = "",
+    process_name: str = "",
+    allow_self: bool = False,
+    dry_run: bool = False,
+) -> tuple[bool, dict]:
+    """Ensures keyboard/paste actions go to the intended external app and NEVER blindly into AntigravityFlow itself."""
+    tq = str(window_title or "").strip()
+    pq = str(process_name or "").strip()
+    if tq or pq:
+        if dry_run:
+            return True, {"focused_target": {"title": tq, "process": pq}}
+        fres = focus_window(title_query=tq, process_name=pq)
+        if not fres.get("success"):
+            return False, {
+                "success": False,
+                "error": fres.get("error") or f"Could not focus target window '{tq or pq}' before input.",
+                "foreground": _foreground_dict(),
+            }
+        fg = _foreground_dict()
+        if not allow_self and _is_antigravityflow_window(fg["app"], fg["title"]):
+            return False, {
+                "success": False,
+                "error": "Target focus remained on AntigravityFlow instead of the external app.",
+                "foreground": fg,
+            }
+        return True, {"foreground": fg}
+
+    if dry_run:
+        return True, {}
+
+    fg = _foreground_dict()
+    if not allow_self and _is_antigravityflow_window(fg["app"], fg["title"]):
+        return False, {
+            "success": False,
+            "error": (
+                "Refused: active foreground window is AntigravityFlow Live itself, not your target app. "
+                "Focus or click the target app window/input box first (or pass window_title='-Window ...')."
+            ),
+            "foreground": fg,
+        }
+    return True, {"foreground": fg}
+
+
 def click_screen(
     x: float,
     y: float,
@@ -300,7 +364,8 @@ def click_screen(
                 ok = _send_input_items(events)
             if not ok:
                 return {"success": False, "error": "Win32 SendInput mouse click failed", **meta}
-        return {
+            time.sleep(0.03)
+        out = {
             "success": True,
             "action": "click_screen",
             "button": btn,
@@ -308,6 +373,9 @@ def click_screen(
             "event_count": len(events),
             **meta,
         }
+        if not dry_run:
+            out["foreground_after"] = _foreground_dict()
+        return out
     except Exception as e:
         return {"success": False, "error": str(e)}
 
@@ -758,12 +826,41 @@ def build_hotkey_events(vks: list) -> list:
     return events
 
 
-def press_hotkey(keys: str, dry_run: bool = False) -> dict:
-    """Dispatches a keyboard shortcut or single navigation key via Win32 SendInput."""
+def press_hotkey(
+    keys: str,
+    window_title: str = "",
+    process_name: str = "",
+    allow_self: bool = False,
+    dry_run: bool = False,
+) -> dict:
+    """Dispatches a keyboard shortcut or navigation key cleanly via Win32 SendInput with target safety guards."""
     try:
         vks = parse_hotkey_string(keys)
         if not vks:
             return {"success": False, "error": "No keys specified"}
+        # Prevent accidental termination of random focused apps (e.g. Brave/IDE) via blind Alt+F4
+        vk_set = set(vks)
+        is_alt_f4 = (0x12 in vk_set or 0xA4 in vk_set or 0xA5 in vk_set) and (0x73 in vk_set)
+        if is_alt_f4 and not (str(window_title or "").strip() or str(process_name or "").strip()):
+            return {
+                "success": False,
+                "error": (
+                    "Blocked blind Alt+F4 (risks closing wrong app like Brave or IDE). "
+                    "Use close_window with title/process to close a specific app, or end_call to close LiveTalk."
+                ),
+            }
+        # Media keys are OS-global and do not target a text window; standard keys obey focus guard
+        is_media_only = bool(vk_set) and vk_set.issubset({0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB2, 0xB3})
+        if not is_media_only:
+            ok_t, t_err = _prepare_input_target(
+                window_title=window_title,
+                process_name=process_name,
+                allow_self=allow_self,
+                dry_run=dry_run,
+            )
+            if not ok_t:
+                return t_err
+
         events = build_hotkey_events(vks)
         if not dry_run:
             if os.name != "nt" or user32 is None:
@@ -772,48 +869,172 @@ def press_hotkey(keys: str, dry_run: bool = False) -> dict:
             system_context._dispatch_key_events([(0x10, True), (0x12, True), (0x5B, True), (0x5C, True)])
             time.sleep(0.015)
             system_context._dispatch_key_events(events)
-        return {
+        res = {
             "success": True,
             "action": "press_hotkey",
             "keys": keys,
             "vk_codes": vks,
             "event_count": len(events),
         }
+        if not dry_run:
+            res["foreground_after"] = _foreground_dict()
+        return res
     except Exception as e:
         return {"success": False, "error": str(e)}
 
 
-def type_text(text: str, press_enter: bool = False, clear_first: bool = False) -> dict:
-    """Types text cleanly into the active focused input using AntigravityFlow's non-polluting engine."""
+def type_text(
+    text: str,
+    press_enter: bool = False,
+    clear_first: bool = False,
+    window_title: str = "",
+    process_name: str = "",
+    allow_self: bool = False,
+    dry_run: bool = False,
+) -> dict:
+    """Types text cleanly into the focused external app, refusing to accidentally type into AntigravityFlow Live."""
     try:
         s = str(text or "")
         if not s and not press_enter and not clear_first:
             return {"success": False, "error": "No text or key action provided"}
-        if os.name != "nt":
-            return {"success": False, "error": "Windows desktop required"}
+        ok_t, t_err = _prepare_input_target(
+            window_title=window_title,
+            process_name=process_name,
+            allow_self=allow_self,
+            dry_run=dry_run,
+        )
+        if not ok_t:
+            return t_err
 
-        if clear_first:
-            press_hotkey("ctrl+a")
-            time.sleep(0.03)
-            press_hotkey("backspace")
-            time.sleep(0.03)
+        if not dry_run:
+            if os.name != "nt":
+                return {"success": False, "error": "Windows desktop required"}
+            if clear_first:
+                press_hotkey("ctrl+a", allow_self=True)
+                time.sleep(0.03)
+                press_hotkey("backspace", allow_self=True)
+                time.sleep(0.03)
+            if s:
+                system_context.paste_cleanly(s, mode="auto")
+                time.sleep(0.04)
+            if press_enter:
+                press_hotkey("enter", allow_self=True)
 
-        if s:
-            system_context.paste_cleanly(s, mode="auto")
-            time.sleep(0.04)
-
-        if press_enter:
-            press_hotkey("enter")
-
-        return {
+        res = {
             "success": True,
             "action": "type_text",
             "chars_typed": len(s),
             "press_enter": bool(press_enter),
             "clear_first": bool(clear_first),
+            "dry_run": bool(dry_run),
         }
+        if not dry_run:
+            res["foreground_after"] = _foreground_dict()
+        return res
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+
+def close_window(
+    title_query: str = "",
+    process_name: str = "",
+    hwnd: int = 0,
+    dry_run: bool = False,
+) -> dict:
+    """Closes a specific external window cleanly via targeted WM_CLOSE (never blind Alt+F4 or self-close)."""
+    tq = (title_query or "").strip()
+    pq = (process_name or "").strip()
+    if not tq and not pq and not hwnd:
+        return {"success": False, "error": "Provide title_query, process_name, or hwnd to close a window."}
+
+    if dry_run:
+        return {"success": True, "action": "close_window", "dry_run": True, "title_query": tq, "process_name": pq}
+    if os.name != "nt" or user32 is None:
+        return {"success": False, "error": "Windows desktop required"}
+
+    listed = list_open_windows(max_windows=60)
+    windows = listed.get("windows") or []
+    target_win = None
+    tql = tq.lower()
+    pql = pq.lower()
+
+    for w in windows:
+        if _is_antigravityflow_window(w.get("process"), w.get("title")):
+            continue
+        if hwnd and int(w.get("hwnd", 0)) == int(hwnd):
+            target_win = w
+            break
+    if not target_win and (tql or pql):
+        best_score = -1
+        for w in windows:
+            if _is_antigravityflow_window(w.get("process"), w.get("title")):
+                continue
+            wt = (w.get("title") or "").lower()
+            wp = (w.get("process") or "").lower()
+            score = 0
+            if pql and pql in wp:
+                score += 4 if wp.startswith(pql) else 2
+            if tql and tql in wt:
+                score += 5 if wt == tql else 3
+            if score > best_score and score > 0:
+                best_score = score
+                target_win = w
+
+    if not target_win:
+        return {"success": False, "error": f"No matching external window found for title='{tq}' process='{pq}'"}
+
+    tgt_hwnd = int(target_win["hwnd"])
+    posted = bool(user32.PostMessageW(tgt_hwnd, WM_CLOSE, 0, 0))
+    closed = False
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline:
+        if not user32.IsWindow(tgt_hwnd) or not user32.IsWindowVisible(tgt_hwnd):
+            closed = True
+            break
+        time.sleep(0.1)
+
+    return {
+        "success": bool(posted),
+        "action": "close_window",
+        "window": target_win,
+        "closed": closed,
+    }
+
+
+def media_control(command: str = "play_pause", dry_run: bool = False) -> dict:
+    """Dispatches OS-level hardware media keys (play_pause, next, prev, stop, mute, vol_up, vol_down)."""
+    aliases = {
+        "play": "playpause",
+        "pause": "playpause",
+        "resume": "playpause",
+        "play_pause": "playpause",
+        "play-pause": "playpause",
+        "playpause": "playpause",
+        "next": "nexttrack",
+        "nexttrack": "nexttrack",
+        "prev": "prevtrack",
+        "previous": "prevtrack",
+        "prevtrack": "prevtrack",
+        "stop": "mediastop",
+        "mediastop": "mediastop",
+        "mute": "volumemute",
+        "volumemute": "volumemute",
+        "vol_up": "volumeup",
+        "volup": "volumeup",
+        "volumeup": "volumeup",
+        "vol_down": "volumedown",
+        "voldown": "volumedown",
+        "volumedown": "volumedown",
+    }
+    norm = str(command or "play_pause").strip().lower().replace(" ", "_")
+    mapped = aliases.get(norm)
+    if not mapped:
+        return {"success": False, "error": f"Unsupported media command '{command}'"}
+    res = press_hotkey(mapped, allow_self=True, dry_run=dry_run)
+    if res.get("success"):
+        res["action"] = "media_control"
+        res["command"] = norm
+    return res
 
 
 def _get_data_dir() -> str:
@@ -1107,10 +1328,26 @@ def read_clipboard() -> dict:
         return {"success": False, "error": str(e)}
 
 
-def write_clipboard(text: str, paste_now: bool = False, press_enter: bool = False) -> dict:
-    """Writes text privately to clipboard (excluded from Win+V history) and optionally pastes it."""
+def write_clipboard(
+    text: str,
+    paste_now: bool = False,
+    press_enter: bool = False,
+    window_title: str = "",
+    process_name: str = "",
+    allow_self: bool = False,
+) -> dict:
+    """Writes text privately to clipboard (excluded from Win+V history) and optionally pastes cleanly."""
     try:
         val = str(text or "")
+        if paste_now:
+            ok_t, t_err = _prepare_input_target(
+                window_title=window_title,
+                process_name=process_name,
+                allow_self=allow_self,
+                dry_run=False,
+            )
+            if not ok_t:
+                return t_err
         if os.name == "nt":
             if not system_context.set_private_clipboard(val):
                 import pyperclip
@@ -1120,17 +1357,20 @@ def write_clipboard(text: str, paste_now: bool = False, press_enter: bool = Fals
             pyperclip.copy(val)
         if paste_now:
             time.sleep(0.03)
-            press_hotkey("ctrl+v")
+            press_hotkey("ctrl+v", allow_self=True)
             if press_enter:
-                time.sleep(0.04)
-                press_hotkey("enter")
-        return {
+                time.sleep(0.05)
+                press_hotkey("enter", allow_self=True)
+        res = {
             "success": True,
             "action": "write_clipboard",
             "chars": len(val),
             "pasted": bool(paste_now),
             "pressed_enter": bool(paste_now and press_enter),
         }
+        if paste_now and os.name == "nt":
+            res["foreground_after"] = _foreground_dict()
+        return res
     except Exception as e:
         return {"success": False, "error": str(e)}
 
@@ -1466,14 +1706,24 @@ def _seq_step_scroll(step: dict, dry_run: bool = False) -> dict:
 def _seq_step_paste(step: dict, dry_run: bool = False) -> dict:
     txt = step.get("text")
     enter = bool(step.get("press_enter", False))
+    win_t = str(step.get("window_title") or step.get("window") or "")
+    proc_n = str(step.get("process") or "")
+    allow_s = bool(step.get("allow_self", False))
     if txt is not None and str(txt) != "":
         if dry_run:
             return {"success": True, "action": "paste", "dry_run": True, "chars": len(str(txt))}
-        return write_clipboard(str(txt), paste_now=True, press_enter=enter)
-    r = press_hotkey("ctrl+v", dry_run=dry_run)
+        return write_clipboard(
+            str(txt),
+            paste_now=True,
+            press_enter=enter,
+            window_title=win_t,
+            process_name=proc_n,
+            allow_self=allow_s,
+        )
+    r = press_hotkey("ctrl+v", window_title=win_t, process_name=proc_n, allow_self=allow_s, dry_run=dry_run)
     if r.get("success") and enter and not dry_run:
-        time.sleep(0.04)
-        press_hotkey("enter")
+        time.sleep(0.05)
+        press_hotkey("enter", allow_self=True)
     return r
 
 
@@ -1482,6 +1732,7 @@ def run_desktop_sequence(
     stop_on_error: bool = True,
     default_delay_ms: int = 110,
     dry_run: bool = False,
+    livetalk_handler=None,
 ) -> dict:
     """Executes an arbitrarily long sequence of desktop automation steps synchronously in one call."""
     if not isinstance(steps, list) or not steps:
@@ -1562,26 +1813,60 @@ def run_desktop_sequence(
         elif act == "scroll":
             res = _seq_step_scroll(raw_step, dry_run=dry_run)
         elif act == "type":
-            if dry_run:
-                res = {"success": True, "action": "type_text", "dry_run": True, "chars": len(str(raw_step.get("text") or ""))}
-            else:
-                res = type_text(
-                    str(raw_step.get("text") or ""),
-                    press_enter=bool(raw_step.get("press_enter", False)),
-                    clear_first=bool(raw_step.get("clear_first", False)),
-                )
+            res = type_text(
+                str(raw_step.get("text") or ""),
+                press_enter=bool(raw_step.get("press_enter", False)),
+                clear_first=bool(raw_step.get("clear_first", False)),
+                window_title=str(raw_step.get("window_title") or raw_step.get("window") or ""),
+                process_name=str(raw_step.get("process") or ""),
+                allow_self=bool(raw_step.get("allow_self", False)),
+                dry_run=dry_run,
+            )
         elif act == "paste":
             res = _seq_step_paste(raw_step, dry_run=dry_run)
         elif act == "copy":
             if dry_run:
                 res = {"success": True, "action": "copy", "dry_run": True}
             else:
-                r = press_hotkey("ctrl+c")
+                r = press_hotkey(
+                    "ctrl+c",
+                    window_title=str(raw_step.get("window_title") or raw_step.get("window") or ""),
+                    process_name=str(raw_step.get("process") or ""),
+                    allow_self=bool(raw_step.get("allow_self", False)),
+                )
                 time.sleep(0.06)
                 clip = read_clipboard()
                 res = {"success": bool(r.get("success")), "text": clip.get("text", ""), "chars": clip.get("chars", 0)}
+                if not r.get("success") and r.get("error"):
+                    res["error"] = r["error"]
         elif act == "hotkey":
-            res = press_hotkey(str(raw_step.get("keys") or ""), dry_run=dry_run)
+            res = press_hotkey(
+                str(raw_step.get("keys") or ""),
+                window_title=str(raw_step.get("window_title") or raw_step.get("window") or ""),
+                process_name=str(raw_step.get("process") or ""),
+                allow_self=bool(raw_step.get("allow_self", False)),
+                dry_run=dry_run,
+            )
+        elif act in ("close_window", "close_app"):
+            res = close_window(
+                title_query=str(raw_step.get("title") or raw_step.get("title_hint") or raw_step.get("window") or ""),
+                process_name=str(raw_step.get("process") or ""),
+                hwnd=int(raw_step.get("hwnd") or 0),
+                dry_run=dry_run,
+            )
+        elif act == "media":
+            res = media_control(
+                command=str(raw_step.get("command") or raw_step.get("key") or "play_pause"),
+                dry_run=dry_run,
+            )
+        elif act in ("end_call", "end_livetalk", "livetalk_end", "new_chat"):
+            lt_cmd = "new_chat" if act == "new_chat" else str(raw_step.get("command") or "end")
+            if dry_run:
+                res = {"success": True, "action": act, "dry_run": True}
+            elif callable(livetalk_handler):
+                res = livetalk_handler(lt_cmd, raw_step)
+            else:
+                res = {"success": False, "error": "LiveTalk handler unavailable outside daemon."}
         elif act == "windows":
             res = list_open_windows(max_windows=int(raw_step.get("max_windows") or 25))
         elif act == "read_clipboard":

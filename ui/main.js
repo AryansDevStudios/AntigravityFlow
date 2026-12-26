@@ -1782,8 +1782,15 @@ function showLiveTalkWindow(autoStart = false, opts = {}) {
   if (!livetalkWindow || livetalkWindow.isDestroyed()) {
     createLiveTalkWindow();
   }
-  livetalkWindow.show();
-  livetalkWindow.focus();
+  const stealFocus = Boolean(opts && opts.stealFocus);
+  if (stealFocus) {
+    livetalkWindow.show();
+    livetalkWindow.focus();
+  } else if (typeof livetalkWindow.showInactive === 'function') {
+    livetalkWindow.showInactive();
+  } else {
+    livetalkWindow.show();
+  }
   startDaemonLiveTalkStream();
   if (autoStart && livetalkWindow && !livetalkWindow.isDestroyed()) {
     const dispatchStart = () => {

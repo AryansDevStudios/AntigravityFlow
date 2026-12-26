@@ -2192,8 +2192,27 @@ def test_livetalk_som_desktop_bridge_and_vocab_hints():
             assert c_act == 200 and p_act.get("success")
             c_seq, p_seq = daemon._dispatch_desktop_http("/desktop/seq", {"steps": [{"action": "wait", "ms": 100}], "dry_run": True})
             assert c_seq == 200 and p_seq.get("success") and p_seq.get("completed") == 1
+            c_lt, p_lt = daemon._dispatch_desktop_http("/desktop/livetalk", {"action": "end", "dry_run": True})
+            assert c_lt == 200 and p_lt.get("success") and p_lt.get("action") == "end_call"
             c_bad, p_bad = daemon._dispatch_desktop_http("/desktop/nonexistent", {})
             assert c_bad == 404 and not p_bad.get("success")
+
+            # Safety guards: block blind Alt+F4, targeted WM_CLOSE + OS media keys + self-foreground guard
+            alt_f4_res = desktop_control.press_hotkey("alt+f4", dry_run=True)
+            assert not alt_f4_res.get("success") and "Alt+F4" in alt_f4_res.get("error", "")
+            cw_res = desktop_control.close_window("WhatsApp", dry_run=True)
+            assert cw_res.get("success") and cw_res.get("action") == "close_window"
+            med_res = desktop_control.media_control("play_pause", dry_run=True)
+            assert med_res.get("success") and med_res.get("action") == "media_control"
+            assert desktop_control._is_antigravityflow_window("AntigravityFlow", "AntigravityFlow Live")
+            assert not desktop_control._is_antigravityflow_window("WhatsApp", "Ayushman")
+            orig_fg_fn = desktop_control._foreground_dict
+            try:
+                desktop_control._foreground_dict = lambda: {"app": "AntigravityFlow", "title": "AntigravityFlow Live"}
+                ok_guard, g_res = desktop_control._prepare_input_target(allow_self=False, dry_run=False)
+                assert not ok_guard and "AntigravityFlow Live" in g_res.get("error", "")
+            finally:
+                desktop_control._foreground_dict = orig_fg_fn
 
             # 4. Workspace flow.ps1 + rules injection + AsrHint protobuf encoding + live caption normalization
             ws_dir = livetalk_service._ensure_livetalk_workspace_dir()
@@ -2203,6 +2222,7 @@ def test_livetalk_som_desktop_bridge_and_vocab_hints():
             with open(rule_md, "r", encoding="utf-8") as rf:
                 rtxt = rf.read()
             assert "flow.ps1" in rtxt and "Doro Doro" in rtxt and "0..1000" in rtxt
+            assert "flow.ps1 end" in rtxt and "close-window" in rtxt and "media play_pause" in rtxt
             # Validate flow.ps1 has zero PowerShell syntax errors via native PS parser
             ps_check = subprocess.check_output(
                 [

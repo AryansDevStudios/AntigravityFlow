@@ -1303,7 +1303,48 @@ def is_conversational_query(text: str) -> bool:
         return True
     return False
 
-def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None) -> tuple[int, dict]:
+def _handle_desktop_livetalk_cmd(daemon_instance, action_name: str, data: dict = None) -> dict:
+    """Allows LiveTalk Cascade Thinker to cleanly end/restart/mute the LiveTalk voice call itself."""
+    act = str(action_name or "end").strip().lower().replace("-", "_")
+    payload = dict(data or {})
+    if act in ("end", "end_call", "end_livetalk", "livetalk_end", "close", "close_livetalk"):
+        if payload.get("dry_run"):
+            return {"success": True, "action": "end_call", "dry_run": True}
+        try:
+            delay_s = max(0.05, min(2.0, float(payload.get("delay_sec") if payload.get("delay_sec") is not None else 0.25)))
+        except Exception:
+            delay_s = 0.25
+
+        def _close_later():
+            try:
+                notify_assistant_bridge("livetalk-close", "")
+            except Exception:
+                pass
+            if daemon_instance is not None:
+                try:
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    lt_mgr.stop()
+                except Exception:
+                    pass
+
+        threading.Timer(delay_s, _close_later).start()
+        return {"success": True, "action": "end_call", "closing_in_sec": delay_s}
+
+    if daemon_instance is None:
+        return {"success": False, "error": "Daemon unavailable"}
+    lt_mgr = daemon_instance.get_livetalk_manager()
+    if act == "new_chat":
+        if payload.get("dry_run"):
+            return {"success": True, "action": "new_chat", "dry_run": True}
+        return lt_mgr.new_conversation()
+    if act == "mute":
+        return lt_mgr.set_muted(True)
+    if act == "unmute":
+        return lt_mgr.set_muted(False)
+    return {"success": False, "error": f"Unknown LiveTalk command '{action_name}'"}
+
+
+def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None, daemon_instance=None) -> tuple[int, dict]:
     """Dispatches authenticated /desktop/* HTTP requests to Per-Monitor DPI desktop_control."""
     import desktop_control
 
@@ -1344,6 +1385,9 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None)
     if req_path == "/desktop/windows":
         max_w = int(data.get("max_windows") or (query.get("max_windows") or [25])[0] or 25)
         return 200, desktop_control.list_open_windows(max_windows=max_w)
+    if req_path == "/desktop/livetalk":
+        act = _q_str("action", "end")
+        return 200, _handle_desktop_livetalk_cmd(daemon_instance, act, data)
     if req_path == "/desktop/clipboard":
         act = str(data.get("action") or "").strip().lower()
         if "text" in data or act in ("write", "set", "paste"):
@@ -1351,6 +1395,9 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None)
                 text=str(data.get("text") or ""),
                 paste_now=_q_bool("paste_now", act == "paste"),
                 press_enter=_q_bool("press_enter", False),
+                window_title=_q_str("window_title", _q_str("window", "")),
+                process_name=_q_str("process", ""),
+                allow_self=_q_bool("allow_self", False),
             )
         return 200, desktop_control.read_clipboard()
     if req_path == "/desktop/launch":
@@ -1368,6 +1415,7 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None)
             stop_on_error=True,
             default_delay_ms=0,
             dry_run=bool(data.get("dry_run", False)),
+            livetalk_handler=lambda c, p: _handle_desktop_livetalk_cmd(daemon_instance, c, p),
         )
         first = (res.get("results") or [{}])[0]
         if first:
@@ -1380,6 +1428,7 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None)
             stop_on_error=bool(data.get("stop_on_error", True)),
             default_delay_ms=int(data.get("default_delay_ms") if data.get("default_delay_ms") is not None else 110),
             dry_run=bool(data.get("dry_run", False)),
+            livetalk_handler=lambda c, p: _handle_desktop_livetalk_cmd(daemon_instance, c, p),
         )
     return 404, {"success": False, "error": f"Unknown desktop endpoint: {req_path}"}
 
@@ -1601,7 +1650,7 @@ def start_daemon_control_server(daemon_instance, port=48198):
                 return
             elif req_path.startswith("/desktop/"):
                 qs = parse_qs(parsed_url.query or "")
-                code, resp = _dispatch_desktop_http(req_path, payload=None, qs=qs)
+                code, resp = _dispatch_desktop_http(req_path, payload=None, qs=qs, daemon_instance=daemon_instance)
                 self._send_json(code, resp)
                 return
             self._send_json(404, {"success": False, "error": "Not found"})
@@ -2078,7 +2127,7 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     return
                 elif req_path.startswith("/desktop/"):
                     qs = parse_qs(parsed_url.query or "")
-                    code, resp = _dispatch_desktop_http(req_path, payload=data, qs=qs)
+                    code, resp = _dispatch_desktop_http(req_path, payload=data, qs=qs, daemon_instance=daemon_instance)
                     self._send_json(code, resp)
                     return
 

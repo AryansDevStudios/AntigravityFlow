@@ -552,6 +552,10 @@ try {
                 press_enter = (Get-BoolOpt @("enter", "pressenter") $false)
                 clear_first = (Get-BoolOpt @("clear", "clearfirst") $false)
             }
+            $winOpt = [string](Get-Opt @("window", "windowtitle") "")
+            if ($winOpt) { $p["window_title"] = $winOpt }
+            $procOpt = [string](Get-Opt @("process") "")
+            if ($procOpt) { $p["process"] = $procOpt }
             Call-Flow "POST" "/desktop/act" $p
         }
         "paste" {
@@ -561,14 +565,26 @@ try {
                 press_enter = (Get-BoolOpt @("enter", "pressenter") $false)
             }
             if ($null -ne $txt) { $p["text"] = [string]$txt }
+            $winOpt = [string](Get-Opt @("window", "windowtitle") "")
+            if ($winOpt) { $p["window_title"] = $winOpt }
+            $procOpt = [string](Get-Opt @("process") "")
+            if ($procOpt) { $p["process"] = $procOpt }
             Call-Flow "POST" "/desktop/act" $p
         }
         "copy" {
-            Call-Flow "POST" "/desktop/act" @{ action = "copy" }
+            $p = @{ action = "copy" }
+            $winOpt = [string](Get-Opt @("window", "windowtitle") "")
+            if ($winOpt) { $p["window_title"] = $winOpt }
+            Call-Flow "POST" "/desktop/act" $p
         }
         "hotkey" {
             $keys = [string](Get-Opt @("keys") ($pos -join "+"))
-            Call-Flow "POST" "/desktop/act" @{ action = "hotkey"; keys = $keys }
+            $p = @{ action = "hotkey"; keys = $keys }
+            $winOpt = [string](Get-Opt @("window", "windowtitle") "")
+            if ($winOpt) { $p["window_title"] = $winOpt }
+            $procOpt = [string](Get-Opt @("process") "")
+            if ($procOpt) { $p["process"] = $procOpt }
+            Call-Flow "POST" "/desktop/act" $p
         }
         "focus" {
             $p = @{
@@ -578,6 +594,26 @@ try {
                 hwnd = [int](Get-Opt @("hwnd") 0)
             }
             Call-Flow "POST" "/desktop/act" $p
+        }
+        { $_ -in @("close-window", "close-app", "closewindow") } {
+            $p = @{
+                action = "close_window"
+                title = [string](Get-Opt @("title", "window") ($pos -join " "))
+                process = [string](Get-Opt @("process") "")
+                hwnd = [int](Get-Opt @("hwnd") 0)
+            }
+            Call-Flow "POST" "/desktop/act" $p
+        }
+        "media" {
+            $mcmd = [string](Get-Opt @("command", "key") $(if ($pos.Count -ge 1) { $pos[0] } else { "play_pause" }))
+            Call-Flow "POST" "/desktop/act" @{ action = "media"; command = $mcmd }
+        }
+        { $_ -in @("end", "end-call", "endcall", "close-call") } {
+            $dly = [double](Get-Opt @("delaysec", "delay") 0.25)
+            Call-Flow "POST" "/desktop/livetalk" @{ action = "end"; delay_sec = $dly }
+        }
+        { $_ -in @("new-chat", "newchat") } {
+            Call-Flow "POST" "/desktop/livetalk" @{ action = "new_chat" }
         }
         "wait" {
             $sec = [double](Get-Opt @("seconds", "sec") $(if ($pos.Count -ge 1) { $pos[0] } else { 1.0 }))
@@ -684,23 +720,32 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         f"NEVER write custom Python/ctypes/PowerShell screen or input scripts from scratch. Run the pre-warmed Per-Monitor DPI helper:\n"
         f"`{ps_prefix} <command>`\n\n"
         "Available commands (all coordinates default to normalized `0..1000` primary-screen space):\n"
-        "- `inspect [-Title \"YouTube\"]` -> Captures screen (`WDA_EXCLUDEFROMCAPTURE` hides Flow overlays), draws a `0..1000` cyan grid + numbered Set-of-Mark UI boxes `[1]`, `[2]`, ..., writes JSON with `image_path` + `marks`.\n"
+        "- `inspect [-Title \"YouTube\"]` -> Captures screen (`WDA_EXCLUDEFROMCAPTURE` hides LiveTalk), draws a `0..1000` cyan grid + numbered Set-of-Mark UI boxes `[1]`, `[2]`, ..., writes JSON with `image_path` + `marks`.\n"
         "- `camera [-Index 0]` -> Instantly captures a webcam snapshot (`image_path`: `live_camera.jpg`), auto-scanning physical webcams and skipping black/shuttered ones without needing to open the Camera app.\n"
-        "- `launch -Target \"<url_or_app>\" [-TitleHint \"YouTube\"] [-WaitSec 4.5]` -> ALWAYS use this to open Chrome/apps/URLs cleanly detached outside `run_command` (so the app NEVER closes when your command exits), waits for window, un-minimizes, and focuses it.\n"
+        "- `launch -Target \"<url_or_app>\" [-TitleHint \"YouTube\"] [-WaitSec 4.5]` -> ALWAYS use this to open Chrome/Brave/WhatsApp/apps/URLs cleanly detached outside `run_command` (so apps NEVER close when your command exits), waits for window, un-minimizes, and focuses it.\n"
+        "- `close-window -Title \"WhatsApp\"` -> Safely closes ONLY that specific external app window (`WM_CLOSE`). NEVER use blind `Alt+F4`.\n"
+        "- `end` (or `new-chat`) -> Ends/closes THIS LiveTalk voice conversation cleanly (or starts a new chat). LiveTalk is hidden from screenshots via `WDA_EXCLUDEFROMCAPTURE`, so NEVER try to click its red End button or press `Alt+F4`!\n"
+        "- `media [play_pause|next|prev|stop|mute|vol_up|vol_down]` -> Controls OS playback cleanly.\n"
         "- `click -Id 3` OR `click -X 310 -Y 420 [-Double] [-Right]` -> Dead-center click using Set-of-Mark ID or `0..1000` grid coordinates.\n"
         "- `drag -StartX 180 -StartY 260 -EndX 580 -EndY 420 [-Drop]` (or `-StartId 3 -EndId 7`) -> Drag-and-drop or drag motion.\n"
         "- `select -StartX ... -StartY ... -EndX ... -EndY ...` (or `-StartId .. -EndId ..`) -> Selects screen range + copies (`Ctrl+C`) + returns copied text.\n"
         "- `scroll -DeltaY -5 [-X 500 -Y 500] [-Id 3]` -> Mouse wheel scroll (`-` down, `+` up).\n"
-        "- `type -Text \"...\" [-Enter] [-Clear]` / `paste [-Text \"...\"] [-Enter]` / `copy` / `hotkey -Keys \"ctrl+l\"` / `clipboard` / `focus -Title \"...\"` / `windows`\n"
+        "- `type -Window \"WhatsApp\" -Text \"...\" [-Enter]` / `paste -Window \"WhatsApp\" -Text \"...\" [-Enter]` / `copy` / `hotkey -Keys \"ctrl+l\" -Window \"Brave\"` / `clipboard` / `focus -Title \"...\"` / `windows`\n"
         "- `seq -Json '[{\"action\":\"launch\",...},{\"action\":\"wait\",\"seconds\":1.5},{\"action\":\"inspect\"}]'` (or `-File steps.json`) -> Multi-step & long-running workflows in a single call.\n\n"
         "## Mandatory Operating Rules\n"
-        "1. **Execute first, speak after (past tense only):** Never narrate plans (do NOT say 'To do X, I will capture a screenshot...'). Run all commands first, then reply briefly.\n"
+        "1. **Execute AND VERIFY BEFORE claiming done (no false 'Sent' / 'Resumed' claims):** NEVER say 'Sent', 'Closed', or 'Resumed' until AFTER the commands ran AND you confirmed the outcome (`flow.ps1 inspect` + `read_file`, or `windows`). Speak in past tense only after real verification.\n"
         "2. **Never spawn GUI apps directly with PowerShell `Start-Process` or `& chrome`:** Apps launched directly from `run_command` inherit its shell job object and close immediately when `run_command` finishes. Always use `flow.ps1 launch -Target ...`.\n"
-        "3. **Inspect + `read_file` pattern:** Right after calling `flow.ps1 inspect` or `flow.ps1 camera`, ALWAYS call `read_file` on the returned `image_path` before answering or clicking visual targets. If `flow.ps1 camera` reports `all_black: true`, tell the user clearly that the camera privacy shutter may be closed or switch cameras with `-Index`.\n"
-        "4. **Accurate targeting (`[id]` or `0..1000` grid):** Prefer `click -Id <N>` for labeled UI boxes, or read exact center coordinates `(x, y)` from the cyan `100..900` grid lines overlay and pass `click -X <x> -Y <y>` (works identically on 720p, 1080p, 4K, and any DPI scale).\n"
-        "5. **YouTube / Multi-Step Autonomous Loops:** When asked to play a song/video on YouTube, call `flow.ps1 seq -Json '[{\"action\":\"launch\",\"target\":\"https://www.youtube.com/results?search_query=<urlencoded>\",\"title_hint\":\"YouTube\",\"wait_sec\":4.5},{\"action\":\"wait\",\"seconds\":1.2},{\"action\":\"inspect\",\"title\":\"YouTube\"}]'`, inspect the image via `read_file`, click the dead center of the best non-ad result using `flow.ps1 click`, and confirm.\n"
-        "6. **Long Execution Tasks:** For long multi-step flows (copying data between apps, dragging, scrolling, waiting for loads/renders), chain actions in `flow.ps1 seq` or sequential `flow.ps1` calls (`waitwin`, `wait`, `inspect`) until verified complete.\n"
-        "7. **Match user's natural tone:** If spoken to in Hindi/Hinglish, reply in simple everyday spoken Hinglish (never stiff textbook Hindi). Keep spoken replies short and crisp.\n"
+        "3. **Ending LiveTalk vs Closing an External App:**\n"
+        "   - When the user says **'end this conversation / end call / click end button / close LiveTalk'**, ONLY run `flow.ps1 end`. NEVER inspect screenshots looking for LiveTalk's End button (LiveTalk is invisible in screenshots!) and NEVER press `Alt+F4`.\n"
+        "   - When the user says **'close WhatsApp / close Notepad'**, ALWAYS run `flow.ps1 close-window -Title \"WhatsApp\"` — NEVER press `Alt+F4` (which can kill Brave or IDE).\n"
+        "4. **Sending Messages in WhatsApp / Chat Apps (NEVER paste into LiveTalk):**\n"
+        "   - First `focus -Title \"WhatsApp\"`, then `inspect -Title \"WhatsApp\"` + `read_file` to find the contact row AND the bottom-right message input box.\n"
+        "   - Click the contact, wait `0.4s`, click inside the message input box (or inspect again if needed), then run `flow.ps1 paste -Window \"WhatsApp\" -Text \"<message>\" -Enter` (note: `flow.ps1` automatically blocks typing into AntigravityFlow itself).\n"
+        "   - Finally wait `0.5s`, run `flow.ps1 inspect` + `read_file` to confirm the message bubble actually appeared in the right chat before saying it was sent.\n"
+        "5. **YouTube / Browser Tabs & Resuming Playback:**\n"
+        "   - When switching to a specific browser/tab (`Brave`, `Chrome`, `YouTube`), run `flow.ps1 focus -Title \"Brave\"` + `inspect` + `read_file` to click the exact tab center and the video player center (or use `flow.ps1 media play_pause` when resuming paused audio/video), then confirm with `inspect` + `read_file` before saying it is playing.\n"
+        "6. **Inspect + `read_file` + Accurate Targeting (`0..1000` grid):** Right after `flow.ps1 inspect` or `flow.ps1 camera`, ALWAYS call `read_file` on `image_path` before clicking visual targets. Prefer `click -Id <N>` or exact `(x, y)` on the cyan `100..900` grid (resolution/DPI-independent across 720p/1080p/4K).\n"
+        "7. **Long Execution Tasks & Natural Tone:** Chain multi-step tasks with `flow.ps1 seq` or sequential calls until verified complete. Match the user's casual Hinglish/Hindi tone in crisp spoken replies.\n"
         + vocab_block
     )
 

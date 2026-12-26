@@ -1485,6 +1485,7 @@
         const txt = (textInput.value || '').trim();
         if (!txt || !api.controlLiveTalk) return;
         textInput.value = '';
+        textInput.blur();
         api.controlLiveTalk('text', { text: txt, attach_screen: false });
       });
 
