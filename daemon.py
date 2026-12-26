@@ -1380,6 +1380,7 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None,
             prefer_index=pref_idx,
         )
     if req_path == "/desktop/inspect":
+        raw_q = data.get("quality") if data.get("quality") is not None else (query.get("quality") or [78])[0]
         return 200, desktop_control.capture_annotated_screen(
             window_title_filter=_q_str("title", ""),
             save_path=_q_str("save_path", ""),
@@ -1387,6 +1388,8 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None,
             draw_marks=_q_bool("draw_marks", True),
             include_uia=_q_bool("include_uia", True),
             include_b64=_q_bool("include_b64", False),
+            window_only=_q_bool("window_only", False),
+            quality=int(raw_q or 78),
         )
     if req_path == "/desktop/windows":
         max_w = int(data.get("max_windows") or (query.get("max_windows") or [25])[0] or 25)
@@ -5101,6 +5104,15 @@ def main():
                     pass
             try:
                 daemon.ensure_connected(auto_start=True)
+            except Exception:
+                pass
+            try:
+                lt_mod = _ensure_symbol("livetalk_service")
+                lt_mod._ensure_livetalk_workspace_dir()
+                lt_mod.ensure_livetalk_mcp_registered(
+                    ls_port=getattr(daemon, "port", None),
+                    ls_csrf=getattr(daemon, "csrf_token", None),
+                )
             except Exception:
                 pass
             keep_ui = bool(daemon.cfg.get("keep_dashboard_in_memory", True))

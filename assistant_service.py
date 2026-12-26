@@ -72,8 +72,15 @@ def resolve_screen_capture_limits(cfg: dict = None) -> tuple:
     return _SCREEN_CAPTURE_PRESETS["720p"]
 
 
-def capture_screen(save_path: str = None, enforce_policy: bool = True, play_chime: bool = True) -> dict:
-    """Captures the primary monitor screen scaled cleanly to the configured preset and returns base64 JPEG."""
+def capture_screen(
+    save_path: str = None,
+    enforce_policy: bool = True,
+    play_chime: bool = True,
+    include_b64: bool = True,
+    write_disk: bool = True,
+    return_image: bool = False,
+) -> dict:
+    """Captures the primary monitor screen scaled cleanly to the configured preset (optionally zero-copy PIL in RAM)."""
     try:
         cfg = db.load_config() if hasattr(db, "load_config") else {}
         if enforce_policy and not cfg.get("enable_screen_vision", True):
@@ -239,21 +246,32 @@ def capture_screen(save_path: str = None, enforce_policy: bool = True, play_chim
             resamp = Image.Resampling.LANCZOS if max_w <= 1920 else Image.Resampling.BILINEAR
             img.thumbnail((max_w, max_h), resamp)
 
-        target_file = save_path or os.path.join(db.DATA_DIR, "latest_screenshot.jpg")
-        os.makedirs(os.path.dirname(target_file), exist_ok=True)
-        img.save(target_file, "JPEG", quality=jpg_quality)
+        target_file = ""
+        b64 = ""
+        if write_disk or include_b64:
+            import io
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=jpg_quality)
+            jpg_bytes = buf.getvalue()
+            if write_disk:
+                target_file = save_path or os.path.join(db.DATA_DIR, "latest_screenshot.jpg")
+                os.makedirs(os.path.dirname(target_file), exist_ok=True)
+                with open(target_file, "wb") as f:
+                    f.write(jpg_bytes)
+            if include_b64:
+                b64 = base64.b64encode(jpg_bytes).decode("ascii")
 
-        with open(target_file, "rb") as f:
-            b64 = base64.b64encode(f.read()).decode("ascii")
-
-        return {
+        out = {
             "success": True,
             "width": img.width,
             "height": img.height,
             "resolutionPreset": res_label,
             "file_path": target_file,
-            "data_url": f"data:image/jpeg;base64,{b64}"
+            "data_url": f"data:image/jpeg;base64,{b64}" if b64 else "",
         }
+        if return_image:
+            out["pil_image"] = img
+        return out
     except Exception as e:
         return {"success": False, "error": str(e)}
 

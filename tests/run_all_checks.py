@@ -2335,27 +2335,128 @@ def test_livetalk_som_desktop_bridge_and_vocab_hints():
             tool_names = {t["name"] for t in list_resp["result"]["tools"]}
             assert {"desktop_inspect", "desktop_click", "desktop_type", "desktop_seq", "desktop_launch", "desktop_window", "desktop_camera", "desktop_livetalk"} <= tool_names
 
+            assert "window_only=True" in rtxt and "desktop_type(target_name=" in rtxt
             orig_call_daemon = mcp_desktop._call_daemon
+            mcp_calls = []
             try:
                 fake_b64 = base64.b64encode(b"\xff\xd8\xff\xe0FAKEJPEG").decode("ascii")
-                mcp_desktop._call_daemon = lambda m, p, body=None, timeout=30.0: {
-                    "success": True,
-                    "marks_count": 1,
-                    "image_b64": fake_b64,
-                    "mime_type": "image/jpeg",
-                }
+
+                def _mock_daemon_rpc(m, p, body=None, timeout=30.0):
+                    mcp_calls.append((m, p, body))
+                    if p == "/desktop/seq":
+                        return {
+                            "success": True,
+                            "completed": len((body or {}).get("steps") or []),
+                            "results": [{"action": "inspect", "image_b64": fake_b64, "mime_type": "image/jpeg"}],
+                        }
+                    return {
+                        "success": True,
+                        "marks_count": 1,
+                        "image_b64": fake_b64,
+                        "mime_type": "image/jpeg",
+                    }
+
+                mcp_desktop._call_daemon = _mock_daemon_rpc
                 call_resp = mcp_desktop.handle_rpc_request({
                     "jsonrpc": "2.0",
                     "id": 3,
                     "method": "tools/call",
-                    "params": {"name": "desktop_inspect", "arguments": {"title": "Brave"}},
+                    "params": {"name": "desktop_inspect", "arguments": {"title": "Brave", "window_only": True, "quality": 72}},
                 })
                 blocks = call_resp["result"]["content"]
                 assert not call_resp["result"]["isError"]
                 assert blocks[0]["type"] == "text" and "image_b64" not in blocks[0]["text"]
                 assert blocks[1] == {"type": "image", "data": fake_b64, "mimeType": "image/jpeg"}
+                assert mcp_calls[-1][1] == "/desktop/inspect" and mcp_calls[-1][2]["window_only"] is True and mcp_calls[-1][2]["quality"] == 72
+
+                # Compound 1-turn desktop_click(text=..., press_enter=True, inspect_after=True) & desktop_type(target_name=...)
+                clk_type = mcp_desktop.handle_rpc_request({
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "desktop_click",
+                        "arguments": {"name": "Search", "window_title": "YouTube", "text": "Doro Doro", "press_enter": True, "inspect_after": True},
+                    },
+                })
+                assert not clk_type["result"]["isError"] and clk_type["result"]["content"][1]["type"] == "image"
+                seq_steps_click = mcp_calls[-1][2]["steps"]
+                assert [s.get("action") for s in seq_steps_click] == ["click", "wait", "paste", "wait", "inspect"]
+
+                tgt_type = mcp_desktop.handle_rpc_request({
+                    "jsonrpc": "2.0",
+                    "id": 5,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "desktop_type",
+                        "arguments": {"target_name": "Type a message", "window_title": "WhatsApp", "text": "Hi", "press_enter": True},
+                    },
+                })
+                assert not tgt_type["result"]["isError"]
+                seq_steps_type = mcp_calls[-1][2]["steps"]
+                assert [s.get("action") for s in seq_steps_type] == ["click", "wait", "paste"]
+                assert seq_steps_type[0]["name"] == "Type a message"
             finally:
                 mcp_desktop._call_daemon = orig_call_daemon
+
+            # Single-pass UIA click_ui_element using fallback_elements in 1 scan (not 2)
+            orig_uia_single = desktop_control.get_ui_elements
+            scan_count = {"n": 0}
+            try:
+                def _single_pass_uia(max_elements=45, window_title_filter="", timeout_sec=0.9, include_text=False, collect_fallback_text=False):
+                    scan_count["n"] += 1
+                    return {
+                        "success": True,
+                        "window": "WhatsApp",
+                        "elements": [{"name": "Menu", "type": "Button", "automation_id": "", "center_px": [30, 30]}],
+                        "fallback_elements": [{"name": "Ayushman", "type": "Text", "automation_id": "", "center_px": [220, 310]}],
+                    }
+
+                desktop_control.get_ui_elements = _single_pass_uia
+                sp_res = desktop_control.click_ui_element("ayushman", window_title="WhatsApp", dry_run=True)
+                assert scan_count["n"] == 1 and sp_res.get("success") and sp_res.get("pixel_x") == 220
+            finally:
+                desktop_control.get_ui_elements = orig_uia_single
+
+            # Zero-copy capture_annotated_screen(..., window_only=True) preserves global 0..1000 coords & filters outside elements
+            from PIL import Image
+            import assistant_service
+            orig_cap_fn = assistant_service.capture_screen
+            orig_metrics_fn = desktop_control.get_screen_metrics
+            orig_wins_fn = desktop_control.list_open_windows
+            orig_uia_fn2 = desktop_control.get_ui_elements
+            try:
+                fake_img = Image.new("RGB", (1001, 1001), (18, 22, 30))
+                assistant_service.capture_screen = lambda **kw: {"success": True, "pil_image": fake_img, "width": 1001, "height": 1001, "file_path": ""}
+                desktop_control.get_screen_metrics = lambda: {"width": 1001, "height": 1001, "active_app": "WhatsApp.Root.exe", "active_window_title": "WhatsApp"}
+                desktop_control.list_open_windows = lambda max_windows=25: {
+                    "success": True,
+                    "windows": [{"hwnd": 999, "process": "WhatsApp.Root.exe", "title": "WhatsApp", "rect": [200, 100, 800, 900], "is_minimized": False}],
+                }
+                desktop_control.get_ui_elements = lambda **kw: {
+                    "success": True,
+                    "elements": [
+                        {"name": "OutsideBtn", "type": "Button", "center_norm": [50.0, 50.0], "center_px": [50, 50], "rect_norm": [10.0, 10.0, 80.0, 80.0]},
+                        {"name": "InsideBtn", "type": "Button", "center_norm": [500.0, 500.0], "center_px": [500, 500], "rect_norm": [450.0, 460.0, 550.0, 540.0]},
+                    ],
+                }
+                ann = desktop_control.capture_annotated_screen(
+                    window_title_filter="WhatsApp",
+                    save_path=os.path.join(tmpdir, "ann_crop.jpg"),
+                    include_b64=True,
+                    window_only=True,
+                    quality=74,
+                )
+                assert ann.get("success") and ann.get("image_b64")
+                assert ann.get("annotated_size") == [600, 800]
+                assert ann.get("cropped_view_norm") == [200.0, 100.0, 799.0, 899.0]
+                assert [m["name"] for m in ann.get("marks") or []] == ["InsideBtn"]
+                assert ann["marks"][0]["center_norm"] == [500.0, 500.0]
+            finally:
+                assistant_service.capture_screen = orig_cap_fn
+                desktop_control.get_screen_metrics = orig_metrics_fn
+                desktop_control.list_open_windows = orig_wins_fn
+                desktop_control.get_ui_elements = orig_uia_fn2
 
             mcp_proc = subprocess.run(
                 [sys.executable, os.path.join(ROOT_DIR, "daemon.py"), "--mcp-desktop"],

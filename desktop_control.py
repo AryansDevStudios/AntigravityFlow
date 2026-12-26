@@ -7,8 +7,10 @@ for LiveTalk and AntigravityFlow AI without external heavy binaries.
 """
 
 from contextlib import contextmanager
+from collections import deque
 import ctypes
 from ctypes import wintypes
+import io
 import json
 import os
 import shlex
@@ -368,13 +370,13 @@ def click_screen(
             with _per_monitor_dpi_context():
                 try:
                     user32.SetCursorPos(px, py)
-                    time.sleep(0.015)
+                    time.sleep(0.004)
                 except Exception:
                     pass
                 ok = _send_input_items(events)
             if not ok:
                 return {"success": False, "error": "Win32 SendInput mouse click failed", **meta}
-            time.sleep(0.03)
+            time.sleep(0.012)
         out = {
             "success": True,
             "action": "click_screen",
@@ -599,15 +601,40 @@ def list_open_windows(max_windows: int = 35) -> dict:
 
 
 def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -> dict:
-    """Finds and focuses an open application window reliably (restoring if minimized)."""
+    """Finds and focuses an open application window reliably (fast-pathing already-foreground windows)."""
     if os.name != "nt" or user32 is None:
         return {"success": False, "error": "Windows desktop required"}
+
+    tq = (title_query or "").strip().lower()
+    pq = (process_name or "").strip().lower()
+
+    # Sub-millisecond fast path: avoid full EnumWindows + psutil scan when current foreground already matches
+    try:
+        fg_now = user32.GetForegroundWindow()
+        if fg_now and not user32.IsIconic(fg_now):
+            fg_info = _foreground_dict()
+            fg_title = (fg_info.get("title") or "").lower()
+            fg_app = (fg_info.get("app") or "").lower()
+            hwnd_match = bool(hwnd and int(fg_now) == int(hwnd))
+            title_ok = (not tq) or (tq in fg_title)
+            proc_ok = (not pq) or (pq in fg_app)
+            if hwnd_match or ((tq or pq) and title_ok and proc_ok):
+                return {
+                    "success": True,
+                    "is_foreground": True,
+                    "focused": {
+                        "hwnd": int(fg_now),
+                        "title": fg_info.get("title", ""),
+                        "process": fg_info.get("app", ""),
+                        "is_foreground": True,
+                    },
+                }
+    except Exception:
+        pass
 
     listed = list_open_windows(max_windows=60)
     windows = listed.get("windows") or []
     target_win = None
-    tq = (title_query or "").strip().lower()
-    pq = (process_name or "").strip().lower()
 
     if hwnd:
         for w in windows:
@@ -641,7 +668,7 @@ def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -
                 pass
             if user32.IsIconic(target_hwnd):
                 user32.ShowWindow(target_hwnd, SW_RESTORE)
-                time.sleep(0.05)
+                time.sleep(0.025)
 
             def _is_target_fg() -> bool:
                 fg_now = user32.GetForegroundWindow()
@@ -688,7 +715,8 @@ def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -
                         user32.AttachThreadInput(cur_tid, tgt_tid, False)
                     if attached_fg:
                         user32.AttachThreadInput(cur_tid, fg_tid, False)
-                time.sleep(0.06)
+                if not _is_target_fg():
+                    time.sleep(0.025)
 
             is_fg = _is_target_fg()
         target_out = dict(target_win)
@@ -703,8 +731,9 @@ def get_ui_elements(
     window_title_filter: str = "",
     timeout_sec: float = 0.9,
     include_text: bool = False,
+    collect_fallback_text: bool = False,
 ) -> dict:
-    """Inspects interactive UI Automation controls in the foreground or matched window."""
+    """Inspects UIA controls via ControlFromHandle fast-path with single-pass fallback text collection."""
     if os.name != "nt":
         return {"success": False, "error": "Windows desktop required", "elements": []}
 
@@ -714,18 +743,41 @@ def get_ui_elements(
     metrics = get_screen_metrics()
     sw, sh = metrics["width"], metrics["height"]
     type_map = _SEARCH_TEXT_CONTROL_TYPES if include_text else _INTERACTIVE_CONTROL_TYPES
-    max_depth = 11 if include_text else 8
-    max_visited = 1050 if include_text else 600
+    need_fb = bool(collect_fallback_text and not include_text)
+    max_depth = 11 if (include_text or need_fb) else 8
+    max_visited = 1000 if (include_text or need_fb) else 600
+
+    # Resolve target HWND in <2ms via Win32 so UIA jumps straight to that window with ControlFromHandle
+    matched_hwnd = 0
+    if w_filter:
+        best_score = -1
+        for w in (list_open_windows(max_windows=50).get("windows") or []):
+            wt = (w.get("title") or "").lower()
+            wp = (w.get("process") or "").lower()
+            score = 0
+            if w_filter in wt:
+                score += 6 if wt == w_filter else 4
+            if w_filter in wp:
+                score += 2
+            if score > best_score and score > 0:
+                best_score = score
+                matched_hwnd = int(w.get("hwnd") or 0)
 
     def _worker():
         import uiautomation as auto
         items = []
+        fallback_items = []
         target_name = ""
         try:
             with _per_monitor_dpi_context():
                 with auto.UIAutomationInitializerInThread():
                     root = None
-                    if w_filter:
+                    if matched_hwnd:
+                        try:
+                            root = auto.ControlFromHandle(matched_hwnd)
+                        except Exception:
+                            root = None
+                    if root is None and w_filter:
                         desktop = auto.GetRootControl()
                         for child in desktop.GetChildren():
                             nm = (getattr(child, "Name", "") or "").lower()
@@ -739,11 +791,11 @@ def get_ui_elements(
                         return
                     target_name = (getattr(root, "Name", "") or "")[:140]
 
-                    # Bounded BFS across descendants so Electron/Chrome trees don't stall
-                    queue = [(root, 0)]
+                    # Bounded O(1)-deque BFS across descendants so Electron/Chrome trees stay fast
+                    queue = deque([(root, 0)])
                     visited = 0
                     while queue and len(items) < limit and visited < max_visited:
-                        ctrl, depth = queue.pop(0)
+                        ctrl, depth = queue.popleft()
                         visited += 1
                         if depth > max_depth:
                             continue
@@ -752,8 +804,9 @@ def get_ui_elements(
                         auto_id = (getattr(ctrl, "AutomationId", "") or "").strip()
                         rect = getattr(ctrl, "BoundingRectangle", None)
                         short_type = type_map.get(ctype)
+                        fb_type = None if short_type else (_SEARCH_TEXT_CONTROL_TYPES.get(ctype) if need_fb else None)
 
-                        if short_type and rect and rect.width() > 3 and rect.height() > 3 and (name or auto_id):
+                        if (short_type or fb_type) and rect and rect.width() > 3 and rect.height() > 3 and (name or auto_id):
                             cx = (rect.left + rect.right) / 2.0
                             cy = (rect.top + rect.bottom) / 2.0
                             if 0 <= cx <= sw and 0 <= cy <= sh:
@@ -767,15 +820,19 @@ def get_ui_elements(
                                 tn = round((t_px / max(1, sh - 1)) * 1000.0, 1)
                                 rn = round((r_px / max(1, sw - 1)) * 1000.0, 1)
                                 bn = round((b_px / max(1, sh - 1)) * 1000.0, 1)
-                                items.append({
+                                entry = {
                                     "name": name[:100],
-                                    "type": short_type,
+                                    "type": short_type or fb_type,
                                     "automation_id": auto_id[:60],
                                     "center_norm": [nx, ny],
                                     "center_px": [int(round(cx)), int(round(cy))],
                                     "rect_px": [l_px, t_px, r_px, b_px],
                                     "rect_norm": [ln, tn, rn, bn],
-                                })
+                                }
+                                if short_type:
+                                    items.append(entry)
+                                elif len(fallback_items) < limit:
+                                    fallback_items.append(entry)
                         try:
                             children = ctrl.GetChildren() or []
                             for ch in children[:45]:
@@ -785,6 +842,8 @@ def get_ui_elements(
             result_box["success"] = True
             result_box["window"] = target_name
             result_box["elements"] = items
+            if need_fb:
+                result_box["fallback_elements"] = fallback_items
         except Exception as e:
             result_box["error"] = str(e)
 
@@ -794,13 +853,16 @@ def get_ui_elements(
     if not result_box:
         return {"success": False, "error": "UI Automation inspection timed out", "elements": []}
     if result_box.get("success"):
-        return {
+        out = {
             "success": True,
             "window": result_box.get("window", ""),
             "screen": [sw, sh],
             "count": len(result_box.get("elements") or []),
             "elements": result_box.get("elements") or [],
         }
+        if need_fb:
+            out["fallback_elements"] = result_box.get("fallback_elements") or []
+        return out
     return {"success": False, "error": result_box.get("error", "UIA error"), "elements": []}
 
 
@@ -812,7 +874,7 @@ def click_ui_element(
     right_click: bool = False,
     dry_run: bool = False,
 ) -> dict:
-    """Finds a matching Windows UI element (Tab/Button/Contact/Edit/Text) and clicks its center in 1 step."""
+    """Finds a matching Windows UI element (Tab/Button/Contact/Edit/Text) in one UIA pass and clicks its center."""
     query = (name or "").strip().lower()
     if not query:
         return {"success": False, "error": "Element name is required"}
@@ -821,8 +883,17 @@ def click_ui_element(
     if window_title and not dry_run:
         focus_window(title_query=window_title)
 
-    # First fast scan of standard interactive controls; expand to text/group nodes if no interactive match
-    inspected = get_ui_elements(max_elements=110, window_title_filter=window_title, timeout_sec=1.0, include_text=False)
+    # Single-pass UIA scan collecting interactive controls + text/group fallback together
+    try:
+        inspected = get_ui_elements(
+            max_elements=115,
+            window_title_filter=window_title,
+            timeout_sec=1.0,
+            include_text=False,
+            collect_fallback_text=True,
+        )
+    except TypeError:
+        inspected = get_ui_elements(max_elements=115, window_title_filter=window_title, timeout_sec=1.0, include_text=False)
     elements = list(inspected.get("elements") or [])
 
     def _pick_best(cands):
@@ -853,12 +924,19 @@ def click_ui_element(
 
     best = _pick_best(elements)
     if not best:
-        inspected2 = get_ui_elements(max_elements=130, window_title_filter=window_title, timeout_sec=1.2, include_text=True)
-        ext_elems = inspected2.get("elements") or []
-        if ext_elems:
-            elements = ext_elems
-            inspected = inspected2
-            best = _pick_best(elements)
+        if "fallback_elements" in inspected:
+            fb = list(inspected.get("fallback_elements") or [])
+            if fb:
+                best = _pick_best(fb)
+                if best:
+                    elements = fb
+        else:
+            inspected2 = get_ui_elements(max_elements=130, window_title_filter=window_title, timeout_sec=1.1, include_text=True)
+            ext_elems = inspected2.get("elements") or []
+            if ext_elems:
+                elements = ext_elems
+                inspected = inspected2
+                best = _pick_best(elements)
 
     if not best:
         return {
@@ -1184,15 +1262,26 @@ def annotate_screenshot_image(
     draw_grid: bool = True,
     draw_marks: bool = True,
     max_marks: int = 50,
+    view_norm: tuple = (0.0, 0.0, 1000.0, 1000.0),
 ):
-    """Overlays a subtle 0-1000 coordinate grid and numbered Set-of-Mark UI boxes onto a PIL image."""
+    """Overlays a subtle 0-1000 global coordinate grid and numbered Set-of-Mark UI boxes onto a PIL image."""
     from PIL import Image, ImageDraw, ImageFont
+
+    vx1, vy1, vx2, vy2 = (float(view_norm[0]), float(view_norm[1]), float(view_norm[2]), float(view_norm[3]))
+    vw = max(10.0, vx2 - vx1)
+    vh = max(10.0, vy2 - vy1)
 
     base = raw_image.convert("RGBA")
     iw, ih = base.size
     overlay = Image.new("RGBA", (iw, ih), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     font = ImageFont.load_default()
+
+    def _norm_to_img_x(nx: float) -> int:
+        return int(round(((nx - vx1) / vw) * max(1, iw - 1)))
+
+    def _norm_to_img_y(ny: float) -> int:
+        return int(round(((ny - vy1) / vh) * max(1, ih - 1)))
 
     if draw_grid:
         line_col = (56, 189, 248, 82)
@@ -1201,15 +1290,17 @@ def annotate_screenshot_image(
         pill_fg = (186, 230, 253, 245)
         for val in range(100, 1000, 100):
             col = major_col if val == 500 else line_col
-            gx = int(round((val / 1000.0) * max(1, iw - 1)))
-            gy = int(round((val / 1000.0) * max(1, ih - 1)))
-            draw.line([(gx, 0), (gx, ih)], fill=col, width=1)
-            draw.line([(0, gy), (iw, gy)], fill=col, width=1)
             lbl = str(val)
-            draw.rectangle([max(0, gx - 14), 2, min(iw - 1, gx + 14), 15], fill=pill_bg)
-            draw.text((max(1, gx - 10), 3), lbl, fill=pill_fg, font=font)
-            draw.rectangle([2, max(0, gy - 7), 30, min(ih - 1, gy + 7)], fill=pill_bg)
-            draw.text((4, max(0, gy - 5)), lbl, fill=pill_fg, font=font)
+            if vx1 <= val <= vx2:
+                gx = _norm_to_img_x(val)
+                draw.line([(gx, 0), (gx, ih)], fill=col, width=1)
+                draw.rectangle([max(0, gx - 14), 2, min(iw - 1, gx + 14), 15], fill=pill_bg)
+                draw.text((max(1, gx - 10), 3), lbl, fill=pill_fg, font=font)
+            if vy1 <= val <= vy2:
+                gy = _norm_to_img_y(val)
+                draw.line([(0, gy), (iw, gy)], fill=col, width=1)
+                draw.rectangle([2, max(0, gy - 7), 30, min(ih - 1, gy + 7)], fill=pill_bg)
+                draw.text((4, max(0, gy - 5)), lbl, fill=pill_fg, font=font)
 
     marks = []
     if elements:
@@ -1227,6 +1318,8 @@ def annotate_screenshot_image(
             if len(cn) != 2:
                 continue
             cnx, cny = float(cn[0]), float(cn[1])
+            if not (vx1 - 2.0 <= cnx <= vx2 + 2.0 and vy1 - 2.0 <= cny <= vy2 + 2.0):
+                continue
             # Deduplicate nearly identical overlapping marks (<8 norm units apart)
             if any(abs(cnx - ox) < 8.0 and abs(cny - oy) < 8.0 for ox, oy in seen_centers):
                 continue
@@ -1235,13 +1328,13 @@ def annotate_screenshot_image(
 
             rn = el.get("rect_norm")
             if rn and len(rn) == 4:
-                x1 = int(round((float(rn[0]) / 1000.0) * max(1, iw - 1)))
-                y1 = int(round((float(rn[1]) / 1000.0) * max(1, ih - 1)))
-                x2 = int(round((float(rn[2]) / 1000.0) * max(1, iw - 1)))
-                y2 = int(round((float(rn[3]) / 1000.0) * max(1, ih - 1)))
+                x1 = max(0, min(iw - 1, _norm_to_img_x(float(rn[0]))))
+                y1 = max(0, min(ih - 1, _norm_to_img_y(float(rn[1]))))
+                x2 = max(x1 + 1, min(iw - 1, _norm_to_img_x(float(rn[2]))))
+                y2 = max(y1 + 1, min(ih - 1, _norm_to_img_y(float(rn[3]))))
             else:
-                cx_i = int(round((cnx / 1000.0) * max(1, iw - 1)))
-                cy_i = int(round((cny / 1000.0) * max(1, ih - 1)))
+                cx_i = _norm_to_img_x(cnx)
+                cy_i = _norm_to_img_y(cny)
                 x1, y1, x2, y2 = max(0, cx_i - 16), max(0, cy_i - 10), min(iw - 1, cx_i + 16), min(ih - 1, cy_i + 10)
 
             marks.append({
@@ -1274,19 +1367,30 @@ def capture_annotated_screen(
     draw_marks: bool = True,
     include_uia: bool = True,
     include_b64: bool = False,
+    window_only: bool = False,
+    quality: int = 78,
 ) -> dict:
-    """Captures screen + UIA elements in parallel, overlays 0-1000 cyan grid + Set-of-Mark boxes."""
+    """Captures screen + UIA elements in parallel via zero-copy RAM pipeline and overlays 0-1000 grid + SoM."""
     try:
         import base64
         from PIL import Image
         import assistant_service
 
-        raw_path = os.path.join(_get_data_dir(), "live_raw_screen.jpg")
         cap_box = {}
         uia_box = {}
 
         def _do_cap():
-            cap_box["res"] = assistant_service.capture_screen(save_path=raw_path, enforce_policy=False, play_chime=False)
+            try:
+                cap_box["res"] = assistant_service.capture_screen(
+                    enforce_policy=False,
+                    play_chime=False,
+                    include_b64=False,
+                    write_disk=False,
+                    return_image=True,
+                )
+            except TypeError:
+                raw_path = os.path.join(_get_data_dir(), "live_raw_screen.jpg")
+                cap_box["res"] = assistant_service.capture_screen(save_path=raw_path, enforce_policy=False, play_chime=False)
 
         def _do_uia():
             if include_uia:
@@ -1302,8 +1406,16 @@ def capture_annotated_screen(
         t_uia.join(timeout=1.1)
 
         cap = cap_box.get("res") or {"success": False, "error": "Screen capture timed out"}
-        if not cap.get("success") or not cap.get("file_path") or not os.path.isfile(cap["file_path"]):
+        if not cap.get("success"):
             return {"success": False, "error": cap.get("error") or "Screen capture failed"}
+
+        raw_im = cap.get("pil_image")
+        if raw_im is None:
+            fp = cap.get("file_path") or ""
+            if not fp or not os.path.isfile(fp):
+                return {"success": False, "error": "Screen capture image unavailable"}
+            with Image.open(fp) as disk_im:
+                raw_im = disk_im.copy()
 
         metrics = get_screen_metrics()
         wins = list_open_windows(max_windows=25)
@@ -1311,17 +1423,60 @@ def capture_annotated_screen(
         elements = uia.get("elements") or []
         uia_err = "" if uia.get("success") else str(uia.get("error") or "")
 
-        with Image.open(cap["file_path"]) as im:
-            annotated, marks = annotate_screenshot_image(
-                im,
-                elements=elements,
-                draw_grid=bool(draw_grid),
-                draw_marks=bool(draw_marks),
-            )
+        view_norm = (0.0, 0.0, 1000.0, 1000.0)
+        wf_low = (window_title_filter or "").strip().lower()
+        if window_only and wf_low:
+            sw = max(1, metrics["width"])
+            sh = max(1, metrics["height"])
+            for w in (wins.get("windows") or []):
+                if not w.get("is_minimized") and (wf_low in (w.get("title") or "").lower() or wf_low in (w.get("process") or "").lower()):
+                    r = w.get("rect") or []
+                    if len(r) == 4:
+                        cx1 = max(0, min(raw_im.width - 1, int(round((float(r[0]) / sw) * raw_im.width))))
+                        cy1 = max(0, min(raw_im.height - 1, int(round((float(r[1]) / sh) * raw_im.height))))
+                        cx2 = max(cx1 + 1, min(raw_im.width, int(round((float(r[2]) / sw) * raw_im.width))))
+                        cy2 = max(cy1 + 1, min(raw_im.height, int(round((float(r[3]) / sh) * raw_im.height))))
+                        if (cx2 - cx1) >= 120 and (cy2 - cy1) >= 120:
+                            orig_w = max(1, raw_im.width - 1)
+                            orig_h = max(1, raw_im.height - 1)
+                            raw_im = raw_im.crop((cx1, cy1, cx2, cy2))
+                            view_norm = (
+                                (float(cx1) / orig_w) * 1000.0,
+                                (float(cy1) / orig_h) * 1000.0,
+                                (float(cx2 - 1) / orig_w) * 1000.0,
+                                (float(cy2 - 1) / orig_h) * 1000.0,
+                            )
+                    break
 
+        annotated, marks = annotate_screenshot_image(
+            raw_im,
+            elements=elements,
+            draw_grid=bool(draw_grid),
+            draw_marks=bool(draw_marks),
+            view_norm=view_norm,
+        )
+
+        q_val = max(55, min(95, int(quality or 78)))
+        jpeg_buf = io.BytesIO()
+        annotated.save(jpeg_buf, "JPEG", quality=q_val)
+        jpeg_bytes = jpeg_buf.getvalue()
+
+        explicit_save = bool(str(save_path or "").strip())
         out_path = str(save_path or "").strip() or os.path.join(_get_data_dir(), "live_annotated.jpg")
-        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-        annotated.save(out_path, "JPEG", quality=85)
+
+        def _persist_jpg():
+            try:
+                os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+                with open(out_path, "wb") as jf:
+                    jf.write(jpeg_bytes)
+            except Exception:
+                pass
+
+        if explicit_save or not include_b64:
+            _persist_jpg()
+        else:
+            threading.Thread(target=_persist_jpg, daemon=True, name="WriteAnnotatedImg").start()
+
         save_som_marks(marks)
 
         compact_marks = [
@@ -1350,13 +1505,11 @@ def capture_annotated_screen(
             "marks": compact_marks,
             "open_windows": compact_wins,
         }
-        if include_b64 and os.path.isfile(out_path):
-            try:
-                with open(out_path, "rb") as jf:
-                    res["image_b64"] = base64.b64encode(jf.read()).decode("ascii")
-                    res["mime_type"] = "image/jpeg"
-            except Exception:
-                pass
+        if view_norm != (0.0, 0.0, 1000.0, 1000.0):
+            res["cropped_view_norm"] = [round(v, 1) for v in view_norm]
+        if include_b64:
+            res["image_b64"] = base64.b64encode(jpeg_bytes).decode("ascii")
+            res["mime_type"] = "image/jpeg"
         if uia_err:
             res["uia_note"] = uia_err
         return res
@@ -1566,7 +1719,7 @@ def wait_for_window(
                 "window": focused_info or best,
                 "elapsed_ms": int((time.monotonic() - t0) * 1000),
             }
-        time.sleep(0.15)
+        time.sleep(0.06)
 
     return {
         "success": False,
@@ -1885,6 +2038,8 @@ def run_desktop_sequence(
                     draw_marks=bool(raw_step.get("draw_marks", True)),
                     include_uia=bool(raw_step.get("include_uia", True)),
                     include_b64=bool(raw_step.get("include_b64", False)),
+                    window_only=bool(raw_step.get("window_only", False)),
+                    quality=int(raw_step.get("quality") or 78),
                 )
                 if res.get("image_path"):
                     last_image_path = res["image_path"]

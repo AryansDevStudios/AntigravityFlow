@@ -13,6 +13,7 @@ Connects directly to Google Antigravity's native full-duplex Live endpoint
 """
 
 import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 import pathlib
@@ -749,10 +750,10 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         "You are the Cascade Thinker in a real-time Windows voice call.\n\n"
         "## Primary Tooling: `antigravityflow_desktop` MCP Server (Fastest, Zero Shell)\n"
         "Prefer the native **`antigravityflow_desktop`** MCP tools first — they execute directly over persistent HTTP with **inline screenshots (zero `view_file` step needed)** and zero PowerShell startup delay:\n"
-        "- `desktop_click(name=\"...\", window_title=\"...\", control_type=\"TabItem|Button|ListItem|Edit\")` -> **ZERO-SCREENSHOT UIA click**: focuses the target window and clicks tabs/buttons/contacts/edits by accessible name/text in ~100ms! Also supports `id` (Set-of-Mark box) or `x`/`y` (`0..1000` normalized).\n"
-        "- `desktop_inspect(title=\"...\")` -> Captures screen (`WDA_EXCLUDEFROMCAPTURE` hides LiveTalk), overlays `0..1000` cyan grid + Set-of-Mark boxes, returns compact marks + **inline image** directly in tool output (no separate `read_file`/`view_file` needed).\n"
-        "- `desktop_seq(steps=[...])` -> Runs multi-step workflows atomically (`launch`, `focus`, `wait`, `click`, `elements`, `paste`, `type`, `hotkey`, `scroll`, `close_window`, `inspect`, ...). Can return `elements` list cleanly with `{\"action\": \"elements\", \"window_title\": \"Brave\"}`.\n"
-        "- `desktop_type(text=\"...\", window_title=\"...\", press_enter=True)` -> Unicode paste/type or `hotkey` with LiveTalk self-foreground guard.\n"
+        "- `desktop_click(name=\"...\", window_title=\"...\", control_type=\"TabItem|Button|ListItem|Edit\", [text=\"...\", press_enter=True])` -> **ZERO-SCREENSHOT UIA click** (plus optional compound paste/Enter in 1 turn): focuses the target window and clicks tabs/buttons/contacts/edits by accessible name/text in ~100ms! Also supports `mark_id` (Set-of-Mark box) or `x`/`y` (`0..1000` normalized).\n"
+        "- `desktop_inspect(title=\"...\", [window_only=True])` -> Captures screen (`WDA_EXCLUDEFROMCAPTURE` hides LiveTalk), overlays `0..1000` cyan grid + Set-of-Mark boxes, returns compact marks + **inline image** directly in tool output (no separate `read_file`/`view_file` needed). Set `window_only=True` with `title` for a crisp cropped window view with true global `0..1000` coords.\n"
+        "- `desktop_seq(steps=[...])` -> Runs multi-step workflows atomically (`launch`, `focus`, `close_window`, `elements`, `inspect`, `click`, `paste`, `type`, `hotkey`, `scroll`, `close_window`, ...). Can return `elements` list cleanly with `{\"action\": \"elements\", \"window_title\": \"Brave\"}`.\n"
+        "- `desktop_type(text=\"...\", [target_name=\"Type a message\"], window_title=\"...\", press_enter=True)` -> Optionally clicks a named UIA field AND types/pastes Unicode/Hinglish text safely with LiveTalk self-foreground guard in 1 turn.\n"
         "- `desktop_launch(target=\"...\")` -> Launches Chrome/Brave/WhatsApp/URLs cleanly detached outside Cascade process trees and focuses them.\n"
         "- `desktop_window(action=\"focus|close_window|windows|media\", ...)` -> Safe window switching, targeted `WM_CLOSE`, and OS playback control (`play_pause`, `next`, `prev`).\n"
         "- `desktop_camera()` -> Captures webcam photo and returns image inline (skipping shuttered/black feeds automatically).\n"
@@ -770,7 +771,7 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         "   - To end THIS voice call: call `desktop_livetalk(action=\"end\")` (or `flow.ps1 end`). NEVER try to inspect or click LiveTalk's End button (hidden via `WDA_EXCLUDEFROMCAPTURE`) and NEVER press `Alt+F4`.\n"
         "   - To close external apps like WhatsApp: call `desktop_window(action=\"close_window\", title=\"WhatsApp\")` — NEVER press blind `Alt+F4`.\n"
         "5. **WhatsApp / Chat Apps (NEVER paste into LiveTalk):**\n"
-        "   - Focus WhatsApp (`desktop_window(action=\"focus\", title=\"WhatsApp\")`), locate contact + input box (`desktop_inspect(title=\"WhatsApp\")` or `desktop_click(name=\"<contact>\", window_title=\"WhatsApp\")`), click the bottom-right message box, call `desktop_type(mode=\"paste\", text=\"<msg>\", window_title=\"WhatsApp\", press_enter=True)`, wait `0.5s`, then confirm via `desktop_inspect`.\n"
+        "   - Focus WhatsApp (`desktop_window(action=\"focus\", title=\"WhatsApp\")`), locate contact (`desktop_click(name=\"<contact>\", window_title=\"WhatsApp\")`), then click+send in 1 turn (`desktop_type(target_name=\"Type a message\", window_title=\"WhatsApp\", text=\"<msg>\", press_enter=True, inspect_after=True)`) or use `desktop_inspect(title=\"WhatsApp\", window_only=True)` to verify.\n"
         "6. **Browser Tabs & Media Playback:**\n"
         "   - Switch tabs fast with `desktop_click(name=\"<tab title>\", control_type=\"TabItem\", window_title=\"Brave\")`, or use `desktop_window(action=\"media\", command=\"play_pause\")` / `desktop_inspect` + `desktop_click` to verify playback resumed.\n"
         "7. **Natural Tone:** Keep spoken updates direct, crisp, and aligned with the user's casual Hinglish/Hindi style.\n"
@@ -779,6 +780,7 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
 
 
 _MCP_REFRESHED_ENDPOINTS = set()
+_WORKSPACE_SYNC_SIG = None
 
 
 def ensure_livetalk_mcp_registered(
@@ -878,17 +880,31 @@ def ensure_livetalk_mcp_registered(
     }
 
 
-def _ensure_livetalk_workspace_dir() -> str:
-    """Creates/updates the dedicated LiveTalk Cascade workspace with instant flow.ps1 + always-on desktop/ASR rules."""
+def _ensure_livetalk_workspace_dir(force: bool = False) -> str:
+    """Creates/updates the dedicated LiveTalk Cascade workspace (mtime-cached after initial sync)."""
+    global _WORKSPACE_SYNC_SIG
     base_dir = os.path.join(getattr(db, "DATA_DIR", os.path.expanduser("~")), "livetalk_workspace")
-    rules_dir = os.path.join(base_dir, ".agent", "rules")
-    os.makedirs(rules_dir, exist_ok=True)
     flow_ps1 = os.path.join(base_dir, "flow.ps1")
+    rules_dir = os.path.join(base_dir, ".agent", "rules")
+    rule_md = os.path.join(rules_dir, "desktop-live.md")
+    vocab_file = getattr(formatter, "VOCAB_PATH", "")
+    macros_file = getattr(db, "MACROS_PATH", "") if hasattr(db, "MACROS_PATH") else ""
+    try:
+        v_mt = os.path.getmtime(vocab_file) if (vocab_file and os.path.isfile(vocab_file)) else 0.0
+        v_sz = os.path.getsize(vocab_file) if (vocab_file and os.path.isfile(vocab_file)) else -1
+        m_mt = os.path.getmtime(macros_file) if (macros_file and os.path.isfile(macros_file)) else 0.0
+    except OSError:
+        v_mt, v_sz, m_mt = 0.0, -1, 0.0
+    sig = (base_dir, round(v_mt, 6), int(v_sz), round(m_mt, 6))
+    if not force and _WORKSPACE_SYNC_SIG == sig and os.path.isfile(flow_ps1) and os.path.isfile(rule_md):
+        return base_dir
+
+    os.makedirs(rules_dir, exist_ok=True)
     rules_text = _build_livetalk_workspace_rules(flow_ps1)
     files_to_sync = (
         (flow_ps1, _FLOW_PS1_SCRIPT),
         (os.path.join(base_dir, "AGENTS.md"), rules_text),
-        (os.path.join(rules_dir, "desktop-live.md"), rules_text),
+        (rule_md, rules_text),
     )
     for target, expected in files_to_sync:
         try:
@@ -901,6 +917,7 @@ def _ensure_livetalk_workspace_dir() -> str:
                     f.write(expected)
         except Exception:
             pass
+    _WORKSPACE_SYNC_SIG = sig
     return base_dir
 
 
@@ -1064,10 +1081,15 @@ class LiveTalkManager:
         self._broadcast("status", **{k: v for k, v in st.items() if k != "type"})
 
     def _discover_voice_server(self) -> tuple:
-        """Finds an Antigravity Language Server / Hub supporting /voice/health."""
+        """Finds an Antigravity Language Server / Hub supporting /voice/health via cached or parallel probe."""
         candidates = []
+        last_good = getattr(self, "_last_good_voice_endpoint", None)
+        if isinstance(last_good, tuple) and len(last_good) == 2 and all(last_good):
+            candidates.append(last_good)
         if self.daemon is not None and getattr(self.daemon, "port", None) and getattr(self.daemon, "csrf_token", None):
-            candidates.append((self.daemon.port, self.daemon.csrf_token))
+            pair = (self.daemon.port, self.daemon.csrf_token)
+            if pair not in candidates:
+                candidates.append(pair)
         for hub in llm_refiner._find_running_hub_servers():
             pair = (hub["port"], hub["csrf_token"])
             if pair not in candidates:
@@ -1077,18 +1099,43 @@ class LiveTalkManager:
             if p and c:
                 candidates.append((p, c))
 
+        if not candidates:
+            return None, None
+
         ctx = ssl._create_unverified_context()
-        for p, c in candidates:
+
+        def _probe(pair):
+            p, c = pair
             try:
                 req = urllib.request.Request(f"https://127.0.0.1:{p}/voice/health")
-                with urllib.request.urlopen(req, context=ctx, timeout=1.6) as resp:
+                with urllib.request.urlopen(req, context=ctx, timeout=0.95) as resp:
                     if resp.status == 200:
-                        return p, c
+                        return (p, c)
             except Exception:
-                continue
-        if candidates:
+                return None
+            return None
+
+        # Fast-path cached good endpoint before spinning pool
+        if last_good and candidates and candidates[0] == last_good:
+            hit = _probe(last_good)
+            if hit:
+                return hit
+
+        if len(candidates) == 1:
+            hit = _probe(candidates[0])
+            if hit:
+                self._last_good_voice_endpoint = hit
+                return hit
             return candidates[0]
-        return None, None
+
+        with ThreadPoolExecutor(max_workers=min(6, len(candidates))) as pool:
+            futs = [pool.submit(_probe, pair) for pair in candidates]
+            for fut in as_completed(futs):
+                hit = fut.result()
+                if hit:
+                    self._last_good_voice_endpoint = hit
+                    return hit
+        return candidates[0]
 
     def _apply_cascade_permissions(self, cascade_id: str, preset: str):
         if not cascade_id or not self._ls_port or not self._ls_csrf:
@@ -1850,10 +1897,12 @@ class LiveTalkManager:
         return detail[:140], output[:220], exit_code
 
     def _cascade_step_watcher(self, gen: int):
-        """Observes Thinker thinking, tool calls, outputs, replies, and pending approvals in the live Cascade."""
+        """Observes Thinker thinking, tool calls, outputs, replies, and pending approvals with adaptive cadence."""
         last_sig = ""
         last_planner_sig = ""
+        last_active_ts = 0.0
         while not self._stop_event.is_set() and self.active and gen == self._conn_gen:
+            any_running = False
             try:
                 cid = self.cascade_id
                 if cid and self._ls_port and self._ls_csrf:
@@ -1879,6 +1928,8 @@ class LiveTalkManager:
                             meta = s.get("metadata") or {}
                             step_traj = str((meta.get("sourceTrajectoryStepInfo") or {}).get("trajectoryId") or cid)
                             is_running = ("RUNNING" in status or "GENERATING" in status or "PENDING" in status)
+                            if is_running or ("WAITING" in status):
+                                any_running = True
                             if stype == "CORTEX_STEP_TYPE_PLANNER_RESPONSE":
                                 pr = s.get("plannerResponse") or {}
                                 think_txt = str(pr.get("thinking") or pr.get("rawThinking") or "").strip()
@@ -1970,6 +2021,7 @@ class LiveTalkManager:
                         sig = repr((recent_steps, waiting_item, trimmed_thought, active_thinking))
                         if sig != last_sig:
                             last_sig = sig
+                            last_active_ts = time.monotonic()
                             self._broadcast(
                                 "cascade_steps",
                                 steps=recent_steps,
@@ -1983,10 +2035,17 @@ class LiveTalkManager:
                             psig = repr(latest_planner)
                             if psig != last_planner_sig:
                                 last_planner_sig = psig
+                                last_active_ts = time.monotonic()
                                 self._broadcast("planner_response", **latest_planner)
             except Exception:
                 pass
-            for _ in range(9):
+            if any_running:
+                sleep_ticks = 2
+            elif (time.monotonic() - last_active_ts) < 5.0:
+                sleep_ticks = 4
+            else:
+                sleep_ticks = 8
+            for _ in range(sleep_ticks):
                 if self._stop_event.is_set() or not self.active or gen != self._conn_gen:
                     return
-                time.sleep(0.12)
+                time.sleep(0.11)
