@@ -1795,8 +1795,11 @@ def system_control(
                 except Exception:
                     pass
                 return {"success": True, "action": "system_control", "command": act, "theme": "dark" if val == 0 else "light"}
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as k:
-                apps_light, _ = winreg.QueryValueEx(k, "AppsUseLightTheme")
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as k:
+                    apps_light, _ = winreg.QueryValueEx(k, "AppsUseLightTheme")
+            except FileNotFoundError:
+                apps_light = 1
             return {"success": True, "action": "system_control", "command": act, "theme": "light" if int(apps_light) else "dark"}
 
         if act == "open_panel":
