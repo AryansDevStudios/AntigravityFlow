@@ -2,6 +2,17 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [3.1.1] - 2026-12-26
+
+### Improved & Fixed
+- **Native C++ UIA `FindAllBuildCache` + `1.8s` Hot Cache ([`desktop_control.py`](desktop_control.py))**:
+  - Replaced Python per-node COM tree walks in `get_ui_elements()` with a single native C++ `IUIAutomation::FindAllBuildCache` + `CreateCacheRequest` pass (`IsOffscreen == False`), cutting cold Brave scans to `~0.89s` (capturing page links/buttons cleanly) and warm cached lookups to `~2.9ms` with automatic input/focus cache invalidation (`invalidate_uia_cache()`).
+  - Added normalized/consonant-skeleton ASR fuzzy matching (`SequenceMatcher >= 0.78`) and compact leaf bounding-box tie-breaking (`(score, -area)`) in `click_ui_element()`, `<20ms` open-window switching in `launch_app_and_focus()`, `startapps_cache.json` (`24h` TTL), `sticky_window`/`sticky_process` propagation in `run_desktop_sequence()`, and tightened Win32 settle sleeps (`default_delay_ms=25`).
+- **1-Turn MCP Miss Recovery & Focus Handoff ([`mcp_desktop.py`](mcp_desktop.py))**:
+  - Added inline `fallback_inspect=True` on `desktop_click(name=...)` to return cropped Set-of-Mark JPEG screenshots immediately on miss without a second `desktop_inspect` round-trip, explicit `inline_image_note` skipping redundant `read_file` calls on screenshots, `focus` before `x,y`/`mark_id` clicks when `window_title` is set, and `optional=True` handling for generic composer `target_name` hints in `desktop_type`.
+- **Flash Lite Default Model & Slim LiveTalk Workspace Rules ([`livetalk_service.py`](livetalk_service.py), [`ui/livetalk.html`](ui/livetalk.html))**:
+  - Switched LiveTalk default Cascade model selection (`_select_best_live_model()` and `loadLiveModels()`) to prefer Flash Lite (`MODEL_PLACEHOLDER_M198` -> `MODEL_PLACEHOLDER_M50` -> Flash Lite / 3 Flash -> `MODEL_PLACEHOLDER_M527` fallback), deduplicated `AGENTS.md` rule bloat, streamlined single-turn desktop automation rules, and tightened `_cascade_step_watcher` active poll sleep to `0.065s`.
+
 ## [3.1.0] - 2026-12-26
 
 ### Added & Improved
