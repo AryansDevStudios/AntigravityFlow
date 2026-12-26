@@ -7,9 +7,35 @@
 !macroend
 
 !macro customCheckAppRunning
-  ; Always stop Electron FIRST so its 10s daemon supervisor cannot respawn AntigravityFlowDaemon.exe
-  ; right before un.atomicRMDir / installApplicationFiles overwrites _internal & AntigravityFlowDaemon.exe!
-  !insertmacro _CHECK_APP_RUNNING
+  ; Always close/kill AntigravityFlow.exe (UI) FIRST so its 10s daemon supervisor cannot
+  ; respawn AntigravityFlowDaemon.exe right before file extraction overwrites _internal & EXE!
+  !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+  ${if} $R0 == 0
+    ${if} ${isUpdated}
+      Sleep 600
+    ${else}
+      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(appRunning)" /SD IDOK IDOK +2
+      Quit
+    ${endIf}
+    DetailPrint `Closing running "${PRODUCT_NAME}"...`
+    !ifdef INSTALL_MODE_PER_ALL_USERS
+      nsExec::Exec `taskkill /im "${APP_EXECUTABLE_FILENAME}"`
+    !else
+      nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /im "${APP_EXECUTABLE_FILENAME}" /fi "USERNAME eq %USERNAME%"`
+    !endif
+    Sleep 400
+    !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+    ${if} $R0 == 0
+      Sleep 800
+      !ifdef INSTALL_MODE_PER_ALL_USERS
+        nsExec::Exec `taskkill /f /im "${APP_EXECUTABLE_FILENAME}" /T`
+      !else
+        nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /f /im "${APP_EXECUTABLE_FILENAME}" /T /fi "USERNAME eq %USERNAME%"`
+      !endif
+      Sleep 300
+    ${endIf}
+  ${endIf}
+
   nsExec::Exec 'taskkill /IM "AntigravityFlowDaemon.exe" /T /F'
   Sleep 350
   nsExec::Exec 'taskkill /IM "AntigravityFlowDaemon.exe" /T /F'

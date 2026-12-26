@@ -2670,7 +2670,7 @@ def test_installer_daemon_lifecycle_and_runtime_guards():
     nsh_src = open(os.path.join(ROOT_DIR, "ui", "installer.nsh"), "r", encoding="utf-8").read()
     assert "!macro customCheckAppRunning" in nsh_src
     chk_block = nsh_src[nsh_src.find("!macro customCheckAppRunning"):]
-    idx_chk = chk_block.find("!insertmacro _CHECK_APP_RUNNING")
+    idx_chk = chk_block.find('"${APP_EXECUTABLE_FILENAME}"')
     idx_kill = chk_block.find('taskkill /IM "AntigravityFlowDaemon.exe"')
     assert 0 <= idx_chk < idx_kill, "installer.nsh must close UI before killing daemon inside customCheckAppRunning"
 
