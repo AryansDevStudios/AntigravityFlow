@@ -2221,8 +2221,9 @@ def test_livetalk_som_desktop_bridge_and_vocab_hints():
             assert os.path.isfile(flow_ps1) and os.path.isfile(rule_md)
             with open(rule_md, "r", encoding="utf-8") as rf:
                 rtxt = rf.read()
+            assert "antigravityflow_desktop" in rtxt and "desktop_click" in rtxt and "desktop_inspect" in rtxt
             assert "flow.ps1" in rtxt and "Doro Doro" in rtxt and "0..1000" in rtxt
-            assert "flow.ps1 end" in rtxt and "close-window" in rtxt and "media play_pause" in rtxt
+            assert "flow.ps1 end" in rtxt and "close-window" in rtxt and "play_pause" in rtxt
             # Validate flow.ps1 has zero PowerShell syntax errors via native PS parser
             ps_check = subprocess.check_output(
                 [
@@ -2238,6 +2239,146 @@ def test_livetalk_som_desktop_bridge_and_vocab_hints():
                 text=True,
             ).strip()
             assert "PS_OK" in ps_check
+
+            # PowerShell 5.1 {"value": [...]} seq unwrap + elements dry-run + zero-screenshot click
+            c_ps_seq, p_ps_seq = daemon._dispatch_desktop_http(
+                "/desktop/seq",
+                {"steps": {"value": [{"action": "wait", "ms": 1}], "Count": 1}, "dry_run": True},
+            )
+            assert c_ps_seq == 200 and p_ps_seq.get("success") and p_ps_seq.get("completed") == 1
+            c_elem, p_elem = daemon._dispatch_desktop_http(
+                "/desktop/act",
+                {"action": "elements", "window_title": "Brave", "dry_run": True},
+            )
+            assert c_elem == 200 and p_elem.get("success") and p_elem.get("action") == "elements"
+            orig_get_uia = desktop_control.get_ui_elements
+            try:
+                def _fake_uia(max_elements=45, window_title_filter="", timeout_sec=0.9, include_text=False):
+                    if not include_text:
+                        return {
+                            "success": True,
+                            "window": window_title_filter or "WhatsApp",
+                            "elements": [{"name": "Search bar", "type": "Edit", "automation_id": "", "center_px": [90, 80]}],
+                        }
+                    return {
+                        "success": True,
+                        "window": window_title_filter or "WhatsApp",
+                        "elements": [{"name": "Ayushman Sharma", "type": "Text", "automation_id": "", "center_px": [180, 260]}],
+                    }
+
+                desktop_control.get_ui_elements = _fake_uia
+                ck_uia_dry = desktop_control.click_ui_element("sharma ayushman", window_title="WhatsApp", dry_run=True)
+                assert ck_uia_dry.get("success") and ck_uia_dry.get("pixel_x") == 180 and ck_uia_dry.get("pixel_y") == 260
+                assert ck_uia_dry.get("element", {}).get("name") == "Ayushman Sharma"
+                ck_miss = desktop_control.click_ui_element("completely_missing_xyz", window_title="WhatsApp", dry_run=True)
+                assert not ck_miss.get("success")
+            finally:
+                desktop_control.get_ui_elements = orig_get_uia
+
+            # Live PowerShell 5.1 flow.ps1 seq payload check (ensures steps array never serializes as {"value": [...]})
+            import http.server
+            captured_bodies = []
+
+            class _SeqCaptureHandler(http.server.BaseHTTPRequestHandler):
+                def do_POST(self):
+                    length = int(self.headers.get("Content-Length") or "0")
+                    raw_body = self.rfile.read(length).decode("utf-8", errors="replace")
+                    captured_bodies.append((self.path, json.loads(raw_body)))
+                    out = json.dumps({"success": True, "completed": 2, "total": 2}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(out)))
+                    self.end_headers()
+                    self.wfile.write(out)
+
+                def log_message(self, *args):
+                    pass
+
+            cap_port = _find_free_port()
+            cap_srv = http.server.HTTPServer(("127.0.0.1", cap_port), _SeqCaptureHandler)
+            cap_thr = threading.Thread(target=cap_srv.serve_forever, daemon=True)
+            cap_thr.start()
+            try:
+                ps_env = os.environ.copy()
+                ps_env["ANTIGRAVITYFLOW_BRIDGE_PORT"] = str(cap_port)
+                ps_env["ANTIGRAVITYFLOW_BRIDGE_TOKEN"] = "t" * 40
+                ps_out = subprocess.check_output(
+                    [
+                        "powershell",
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        flow_ps1,
+                        "seq",
+                        "-Json",
+                        '[{"action":"wait","ms":5},{"action":"elements","title":"Brave"}]',
+                        "-DryRun",
+                    ],
+                    env=ps_env,
+                    text=True,
+                )
+                assert json.loads(ps_out).get("success")
+                assert captured_bodies and captured_bodies[0][0] == "/desktop/seq"
+                posted_steps = captured_bodies[0][1].get("steps")
+                assert isinstance(posted_steps, list) and len(posted_steps) == 2
+                assert posted_steps[1].get("action") == "elements"
+            finally:
+                cap_srv.shutdown()
+                cap_srv.server_close()
+
+            # 5. Stdio MCP server (mcp_desktop + daemon --mcp-desktop) & safe mcp_config registration
+            import mcp_desktop
+            init_resp = mcp_desktop.handle_rpc_request({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+            assert init_resp["result"]["serverInfo"]["name"] == "antigravityflow_desktop"
+            list_resp = mcp_desktop.handle_rpc_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            tool_names = {t["name"] for t in list_resp["result"]["tools"]}
+            assert {"desktop_inspect", "desktop_click", "desktop_type", "desktop_seq", "desktop_launch", "desktop_window", "desktop_camera", "desktop_livetalk"} <= tool_names
+
+            orig_call_daemon = mcp_desktop._call_daemon
+            try:
+                fake_b64 = base64.b64encode(b"\xff\xd8\xff\xe0FAKEJPEG").decode("ascii")
+                mcp_desktop._call_daemon = lambda m, p, body=None, timeout=30.0: {
+                    "success": True,
+                    "marks_count": 1,
+                    "image_b64": fake_b64,
+                    "mime_type": "image/jpeg",
+                }
+                call_resp = mcp_desktop.handle_rpc_request({
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": "desktop_inspect", "arguments": {"title": "Brave"}},
+                })
+                blocks = call_resp["result"]["content"]
+                assert not call_resp["result"]["isError"]
+                assert blocks[0]["type"] == "text" and "image_b64" not in blocks[0]["text"]
+                assert blocks[1] == {"type": "image", "data": fake_b64, "mimeType": "image/jpeg"}
+            finally:
+                mcp_desktop._call_daemon = orig_call_daemon
+
+            mcp_proc = subprocess.run(
+                [sys.executable, os.path.join(ROOT_DIR, "daemon.py"), "--mcp-desktop"],
+                input=(
+                    json.dumps({"jsonrpc": "2.0", "id": 10, "method": "initialize", "params": {}}) + "\n"
+                    + json.dumps({"jsonrpc": "2.0", "id": 11, "method": "tools/list"}) + "\n"
+                ),
+                text=True,
+                capture_output=True,
+                timeout=10,
+                check=True,
+            )
+            mcp_lines = [json.loads(ln) for ln in mcp_proc.stdout.splitlines() if ln.strip()]
+            assert len(mcp_lines) == 2 and mcp_lines[0]["id"] == 10 and len(mcp_lines[1]["result"]["tools"]) >= 8
+
+            cfg_tmp = os.path.join(tmpdir, "mcp_config.json")
+            with open(cfg_tmp, "w", encoding="utf-8") as mf:
+                json.dump({"mcpServers": {"sculta": {"command": "npx", "args": ["-y", "sculta"]}}}, mf)
+            reg = livetalk_service.ensure_livetalk_mcp_registered(config_paths=[cfg_tmp])
+            assert reg.get("success") and cfg_tmp in (reg.get("updated") or [])
+            with open(cfg_tmp, "r", encoding="utf-8") as mf:
+                saved_mcp = json.load(mf)
+            assert "sculta" in saved_mcp["mcpServers"] and "antigravityflow_desktop" in saved_mcp["mcpServers"]
 
             hints = livetalk_service.build_vocabulary_asr_hints(max_items=20)
             assert "Doro Doro" in hints["terms"]

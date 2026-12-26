@@ -1,0 +1,489 @@
+"""
+AntigravityFlow - Zero-Latency Stdio MCP Desktop Server
+=======================================================
+Connects Antigravity's native MCPLoader directly to AntigravityFlowDaemon's
+warm Per-Monitor DPI desktop controller over persistent keep-alive HTTP
+(`127.0.0.1:48198`), returning JPEG screenshots inline via MCP ImageContent so
+Cascade never wastes extra turns on cold `powershell.exe` boots or `view_file`.
+"""
+
+import base64
+import http.client
+import json
+import os
+import sys
+
+PROTOCOL_VERSION = "2024-11-05"
+
+TOOLS = [
+    {
+        "name": "desktop_inspect",
+        "description": (
+            "Capture the Windows screen right now with a 0..1000 cyan coordinate grid, "
+            "numbered Set-of-Mark UI boxes [1]..[N], and open windows list. Returns the "
+            "JPEG screenshot INLINE in this tool response so you see it immediately "
+            "without calling read_file or view_file."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "Optional window title filter for UIA boxes."},
+                "draw_grid": {"type": "boolean", "default": True},
+                "draw_marks": {"type": "boolean", "default": True},
+            },
+        },
+    },
+    {
+        "name": "desktop_click",
+        "description": (
+            "Click any UI element instantly by UIA `name` (e.g. 'Ayushman' or 'YouTube' "
+            "with control_type='TabItem' and window_title='Brave', ZERO screenshot needed!), "
+            "by Set-of-Mark `mark_id`, or by 0..1000 normalized `(x, y)` coordinates. "
+            "Set `inspect_after=true` to receive a fresh inline screenshot right after clicking."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Visible UI text/name of button, tab, contact, or input."},
+                "control_type": {"type": "string", "description": "Optional filter: Button, TabItem, ListItem, Edit, MenuItem, Hyperlink."},
+                "window_title": {"type": "string", "description": "Target window title (focuses it cleanly first)."},
+                "mark_id": {"type": "integer", "description": "Numbered Set-of-Mark box ID from latest desktop_inspect."},
+                "x": {"type": "number", "description": "Normalized 0..1000 X coordinate."},
+                "y": {"type": "number", "description": "Normalized 0..1000 Y coordinate."},
+                "button": {"type": "string", "enum": ["left", "right", "middle"], "default": "left"},
+                "clicks": {"type": "integer", "default": 1},
+                "inspect_after": {"type": "boolean", "default": False},
+                "delay_ms": {"type": "integer", "default": 250},
+            },
+        },
+    },
+    {
+        "name": "desktop_type",
+        "description": (
+            "Type or paste Unicode/Hinglish text safely into an external app window "
+            "(refuses to type into AntigravityFlow Live itself). Set `inspect_after=true` "
+            "to verify the sent message or result visually in the same turn."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string"},
+                "window_title": {"type": "string", "description": "Target window title (e.g. 'WhatsApp')."},
+                "press_enter": {"type": "boolean", "default": False},
+                "clear_first": {"type": "boolean", "default": False},
+                "paste": {"type": "boolean", "default": True, "description": "Use clipboard paste (fast & preserves emojis/Hindi)."},
+                "inspect_after": {"type": "boolean", "default": False},
+            },
+            "required": ["text"],
+        },
+    },
+    {
+        "name": "desktop_seq",
+        "description": (
+            "Execute a multi-step Windows desktop workflow in one warm call. Step actions: "
+            "launch, focus, close_window, elements, inspect, click (id/name/x,y), double_click, "
+            "right_click, drag, drag_drop, select_and_copy, scroll, type, paste, copy, hotkey, "
+            "media, wait, wait_for_window, windows, end_call. Any `inspect` step returns an inline screenshot."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "steps": {"type": "array", "items": {"type": "object"}},
+                "stop_on_error": {"type": "boolean", "default": True},
+                "default_delay_ms": {"type": "integer", "default": 90},
+                "inspect_after": {"type": "boolean", "default": False},
+            },
+            "required": ["steps"],
+        },
+    },
+    {
+        "name": "desktop_launch",
+        "description": (
+            "Launch an app (Chrome, Brave, WhatsApp, Notepad) or URL completely detached "
+            "from background jobs, wait until visible, un-minimize, and focus it cleanly."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string"},
+                "args": {"type": "string"},
+                "title_hint": {"type": "string"},
+                "process_hint": {"type": "string"},
+                "wait_sec": {"type": "number", "default": 4.0},
+            },
+            "required": ["target"],
+        },
+    },
+    {
+        "name": "desktop_window",
+        "description": (
+            "Control windows, tabs, UI element discovery, scroll, hotkeys, or OS media playback "
+            "(action: list, focus, close, elements, hotkey, scroll, media, clipboard_read)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["list", "focus", "close", "elements", "hotkey", "scroll", "media", "clipboard_read"],
+                },
+                "title": {"type": "string"},
+                "process": {"type": "string"},
+                "keys": {"type": "string", "description": "For hotkey, e.g. 'ctrl+l', 'ctrl+w'."},
+                "command": {"type": "string", "description": "For media: play_pause, next, prev, stop, mute, vol_up, vol_down."},
+                "delta_y": {"type": "integer", "default": -4},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "include_text": {"type": "boolean", "default": False},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "desktop_camera",
+        "description": (
+            "Capture a live webcam photo automatically selecting the active non-black camera "
+            "without needing the Camera app, returning the JPEG inline."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prefer_index": {"type": "integer", "default": -1},
+            },
+        },
+    },
+    {
+        "name": "desktop_livetalk",
+        "description": (
+            "Control the active AntigravityFlow LiveTalk call itself: end_call (closes the call "
+            "cleanly without Alt+F4 or visual clicks), new_chat, mute, or unmute."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["end_call", "new_chat", "mute", "unmute"]},
+            },
+            "required": ["action"],
+        },
+    },
+]
+
+_CONN = None
+_TOKEN = ""
+
+
+def _read_bridge_token(force: bool = False) -> str:
+    global _TOKEN
+    if _TOKEN and not force:
+        return _TOKEN
+    env_tok = (os.environ.get("ANTIGRAVITYFLOW_BRIDGE_TOKEN") or "").strip()
+    if len(env_tok) >= 32:
+        _TOKEN = env_tok
+        return _TOKEN
+    appdata = os.environ.get("APPDATA") or os.path.expanduser("~")
+    tok_path = os.path.join(appdata, "AntigravityFlow", "bridge.token")
+    try:
+        if os.path.isfile(tok_path):
+            with open(tok_path, "r", encoding="utf-8") as f:
+                tok = f.read().strip()
+            if len(tok) >= 32:
+                _TOKEN = tok
+                return _TOKEN
+    except OSError:
+        pass
+    return _TOKEN or ""
+
+
+def _call_daemon(method: str, path: str, payload: dict = None, timeout: float = 30.0) -> dict:
+    global _CONN
+    port = int(os.environ.get("ANTIGRAVITYFLOW_BRIDGE_PORT") or 48198)
+    body_bytes = json.dumps(payload or {}, ensure_ascii=False).encode("utf-8") if method != "GET" else None
+
+    for attempt in range(2):
+        tok = _read_bridge_token(force=(attempt > 0))
+        headers = {"X-AntigravityFlow-Token": tok}
+        if body_bytes is not None:
+            headers["Content-Type"] = "application/json; charset=utf-8"
+        try:
+            if _CONN is None:
+                _CONN = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+            _CONN.request(method, path, body=body_bytes, headers=headers)
+            resp = _CONN.getresponse()
+            raw = resp.read().decode("utf-8", errors="replace")
+            if resp.status in (401, 403) and attempt == 0:
+                continue
+            parsed = json.loads(raw or "{}")
+            return parsed if isinstance(parsed, dict) else {"success": False, "error": raw}
+        except Exception as err:
+            try:
+                if _CONN is not None:
+                    _CONN.close()
+            except Exception:
+                pass
+            _CONN = None
+            if attempt == 0:
+                continue
+            return {
+                "success": False,
+                "error": f"AntigravityFlow Daemon offline or refused request ({err}). Launch AntigravityFlow first.",
+            }
+    return {"success": False, "error": "Unable to reach AntigravityFlow Daemon."}
+
+
+def _image_to_content(res: dict) -> list:
+    """Builds compact MCP content blocks, embedding JPEG inline when image_b64 or image_path exists."""
+    cleaned = dict(res or {})
+    img_b64 = cleaned.pop("image_b64", "") or ""
+    mime = cleaned.pop("mime_type", "image/jpeg") or "image/jpeg"
+    img_path = cleaned.get("image_path") or cleaned.get("last_image_path") or ""
+
+    if not img_b64 and img_path and os.path.isfile(img_path):
+        try:
+            with open(img_path, "rb") as f:
+                img_b64 = base64.b64encode(f.read()).decode("ascii")
+        except OSError:
+            img_b64 = ""
+
+    blocks = [{"type": "text", "text": json.dumps(cleaned, ensure_ascii=False)}]
+    if img_b64:
+        blocks.append({"type": "image", "data": img_b64, "mimeType": mime})
+    return blocks
+
+
+def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
+    a = dict(args or {})
+    if name == "desktop_inspect":
+        res = _call_daemon("POST", "/desktop/inspect", {
+            "title": str(a.get("title") or ""),
+            "draw_grid": bool(a.get("draw_grid", True)),
+            "draw_marks": bool(a.get("draw_marks", True)),
+            "include_b64": True,
+        }, timeout=10.0)
+        return _image_to_content(res), not bool(res.get("success"))
+
+    if name == "desktop_camera":
+        res = _call_daemon("POST", "/desktop/camera", {
+            "prefer_index": int(a.get("prefer_index") if a.get("prefer_index") is not None else -1),
+        }, timeout=20.0)
+        return _image_to_content(res), not bool(res.get("success"))
+
+    if name == "desktop_launch":
+        res = _call_daemon("POST", "/desktop/launch", {
+            "target": str(a.get("target") or ""),
+            "args": str(a.get("args") or ""),
+            "title_hint": str(a.get("title_hint") or ""),
+            "process_hint": str(a.get("process_hint") or ""),
+            "wait_sec": float(a.get("wait_sec") if a.get("wait_sec") is not None else 4.0),
+        }, timeout=15.0)
+        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+
+    if name == "desktop_livetalk":
+        res = _call_daemon("POST", "/desktop/livetalk", {
+            "action": str(a.get("action") or "end_call"),
+        }, timeout=5.0)
+        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+
+    if name == "desktop_click":
+        step = {"action": "click"}
+        if int(a.get("clicks") or 1) == 2:
+            step["action"] = "double_click"
+        elif str(a.get("button") or "").lower() == "right":
+            step["action"] = "right_click"
+        for k in ("name", "control_type", "window_title", "x", "y", "button", "clicks"):
+            if k in a and a[k] is not None and a[k] != "":
+                step[k] = a[k]
+        if a.get("mark_id") is not None:
+            step["id"] = int(a["mark_id"])
+        if a.get("inspect_after"):
+            steps = [
+                step,
+                {"action": "wait", "ms": int(a.get("delay_ms") or 250)},
+                {"action": "inspect", "title": str(a.get("window_title") or ""), "include_b64": True},
+            ]
+            res = _call_daemon("POST", "/desktop/seq", {"steps": steps, "stop_on_error": False}, timeout=15.0)
+            # Attach final inspect inline image cleanly if captured
+            for item in reversed(res.get("results") or []):
+                if item.get("action") == "inspect" and item.get("image_b64"):
+                    res["image_b64"] = item.pop("image_b64")
+                    res["mime_type"] = item.pop("mime_type", "image/jpeg")
+                    break
+            return _image_to_content(res), not bool(res.get("success"))
+        res = _call_daemon("POST", "/desktop/act", step, timeout=10.0)
+        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+
+    if name == "desktop_type":
+        use_paste = bool(a.get("paste", True))
+        step = {
+            "action": "paste" if (use_paste and not a.get("clear_first")) else "type",
+            "text": str(a.get("text") or ""),
+            "press_enter": bool(a.get("press_enter", False)),
+            "clear_first": bool(a.get("clear_first", False)),
+            "window_title": str(a.get("window_title") or ""),
+        }
+        if a.get("inspect_after"):
+            steps = [
+                step,
+                {"action": "wait", "ms": 350},
+                {"action": "inspect", "title": str(a.get("window_title") or ""), "include_b64": True},
+            ]
+            res = _call_daemon("POST", "/desktop/seq", {"steps": steps, "stop_on_error": True}, timeout=15.0)
+            for item in reversed(res.get("results") or []):
+                if item.get("action") == "inspect" and item.get("image_b64"):
+                    res["image_b64"] = item.pop("image_b64")
+                    res["mime_type"] = item.pop("mime_type", "image/jpeg")
+                    break
+            return _image_to_content(res), not bool(res.get("success"))
+        res = _call_daemon("POST", "/desktop/act", step, timeout=10.0)
+        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+
+    if name == "desktop_seq":
+        steps = list(a.get("steps") or [])
+        if a.get("inspect_after") and not any(
+            isinstance(s, dict) and str(s.get("action") or "").lower() in ("inspect", "look")
+            for s in steps[-1:]
+        ):
+            steps.append({"action": "inspect", "include_b64": True})
+        res = _call_daemon("POST", "/desktop/seq", {
+            "steps": steps,
+            "stop_on_error": bool(a.get("stop_on_error", True)),
+            "default_delay_ms": int(a.get("default_delay_ms") if a.get("default_delay_ms") is not None else 90),
+        }, timeout=180.0)
+        for item in reversed(res.get("results") or []):
+            if item.get("image_b64"):
+                res["image_b64"] = item.pop("image_b64")
+                res["mime_type"] = item.pop("mime_type", "image/jpeg")
+                break
+        return _image_to_content(res), not bool(res.get("success"))
+
+    if name == "desktop_window":
+        act = str(a.get("action") or "").strip().lower()
+        if act == "list":
+            res = _call_daemon("GET", "/desktop/windows", timeout=5.0)
+        elif act == "clipboard_read":
+            res = _call_daemon("GET", "/desktop/clipboard", timeout=5.0)
+        elif act == "focus":
+            res = _call_daemon("POST", "/desktop/act", {
+                "action": "focus",
+                "title": str(a.get("title") or ""),
+                "process": str(a.get("process") or ""),
+            }, timeout=5.0)
+        elif act == "close":
+            res = _call_daemon("POST", "/desktop/act", {
+                "action": "close_window",
+                "title": str(a.get("title") or ""),
+                "process": str(a.get("process") or ""),
+            }, timeout=8.0)
+        elif act == "elements":
+            res = _call_daemon("POST", "/desktop/act", {
+                "action": "elements",
+                "window_title": str(a.get("title") or ""),
+                "include_text": bool(a.get("include_text", False)),
+            }, timeout=5.0)
+        elif act == "hotkey":
+            res = _call_daemon("POST", "/desktop/act", {
+                "action": "hotkey",
+                "keys": str(a.get("keys") or ""),
+                "window_title": str(a.get("title") or ""),
+                "process": str(a.get("process") or ""),
+            }, timeout=6.0)
+        elif act == "scroll":
+            res = _call_daemon("POST", "/desktop/act", {
+                "action": "scroll",
+                "delta_y": int(a.get("delta_y") if a.get("delta_y") is not None else -4),
+                **({"x": a["x"], "y": a["y"]} if a.get("x") is not None and a.get("y") is not None else {}),
+            }, timeout=6.0)
+        elif act == "media":
+            res = _call_daemon("POST", "/desktop/act", {
+                "action": "media",
+                "command": str(a.get("command") or "play_pause"),
+            }, timeout=5.0)
+        else:
+            res = {"success": False, "error": f"Unknown action '{act}'"}
+        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+
+    return [{"type": "text", "text": json.dumps({"success": False, "error": f"Unknown tool '{name}'"})}], True
+
+
+def handle_rpc_request(msg: dict) -> dict | None:
+    """Handles a single JSON-RPC 2.0 MCP message cleanly; returns response dict or None for notifications."""
+    if not isinstance(msg, dict):
+        return None
+    method = str(msg.get("method") or "")
+    msg_id = msg.get("id")
+    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+
+    if msg_id is None:
+        return None
+
+    if method == "initialize":
+        req_ver = str(params.get("protocolVersion") or PROTOCOL_VERSION)
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {
+                "protocolVersion": req_ver if req_ver else PROTOCOL_VERSION,
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": "antigravityflow_desktop", "version": "1.0.0"},
+            },
+        }
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": TOOLS}}
+    if method == "resources/list":
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {"resources": []}}
+    if method == "prompts/list":
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {"prompts": []}}
+    if method == "tools/call":
+        tname = str(params.get("name") or "")
+        targs = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+        content, is_err = _exec_tool(tname, targs)
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {
+                "content": content,
+                "isError": bool(is_err),
+            },
+        }
+
+    return {
+        "jsonrpc": "2.0",
+        "id": msg_id,
+        "error": {"code": -32601, "message": f"Method not found: {method}"},
+    }
+
+
+def serve_stdio():
+    """Runs line-delimited JSON-RPC 2.0 MCP server loop over stdin/stdout."""
+    if hasattr(sys.stdin, "reconfigure"):
+        try:
+            sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except Exception as err:
+            out = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(err)}}
+            sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+            continue
+
+        resp = handle_rpc_request(msg)
+        if resp is not None:
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    serve_stdio()

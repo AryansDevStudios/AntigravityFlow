@@ -87,6 +87,7 @@ a = Analysis(
         'quota_service',
         'desktop_control',
         'livetalk_service',
+        'mcp_desktop',
         'uiautomation',
         'retranscribe',
         'offline_fallback',

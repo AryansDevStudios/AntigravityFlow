@@ -11,6 +11,11 @@ import sys
 import os
 import threading
 
+if len(sys.argv) > 1 and sys.argv[1] == "--mcp-desktop":
+    import mcp_desktop
+    mcp_desktop.serve_stdio()
+    sys.exit(0)
+
 # Windows console encoding safeguard & rotating fallback logger (2 MB x 3 files max)
 _appdata = os.environ.get("APPDATA")
 _log_dir = os.path.join(_appdata, "AntigravityFlow") if _appdata else os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
@@ -1381,6 +1386,7 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None,
             draw_grid=_q_bool("draw_grid", True),
             draw_marks=_q_bool("draw_marks", True),
             include_uia=_q_bool("include_uia", True),
+            include_b64=_q_bool("include_b64", False),
         )
     if req_path == "/desktop/windows":
         max_w = int(data.get("max_windows") or (query.get("max_windows") or [25])[0] or 25)
@@ -1423,8 +1429,12 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None,
             return 200, first
         return 200, res
     if req_path == "/desktop/seq":
+        raw_steps = data.get("steps")
+        # PowerShell 5.1 ConvertTo-Json wraps ConvertFrom-Json arrays as {"value": [...], "Count": N}
+        if isinstance(raw_steps, dict) and isinstance(raw_steps.get("value"), list):
+            raw_steps = raw_steps["value"]
         return 200, desktop_control.run_desktop_sequence(
-            steps=list(data.get("steps") or []),
+            steps=list(raw_steps or []),
             stop_on_error=bool(data.get("stop_on_error", True)),
             default_delay_ms=int(data.get("default_delay_ms") if data.get("default_delay_ms") is not None else 110),
             dry_run=bool(data.get("dry_run", False)),

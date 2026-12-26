@@ -134,6 +134,16 @@ _INTERACTIVE_CONTROL_TYPES = {
     "SplitButtonControl": "SplitButton",
     "SliderControl": "Slider",
     "SwitchControl": "Switch",
+    "DataItemControl": "DataItem",
+}
+
+_SEARCH_TEXT_CONTROL_TYPES = {
+    **_INTERACTIVE_CONTROL_TYPES,
+    "TextControl": "Text",
+    "GroupControl": "Group",
+    "ImageControl": "Image",
+    "PaneControl": "Pane",
+    "CustomControl": "Custom",
 }
 
 
@@ -623,44 +633,89 @@ def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -
 
     target_hwnd = int(target_win["hwnd"])
     try:
+        GA_ROOTOWNER = 3
         with _per_monitor_dpi_context():
+            try:
+                user32.AllowSetForegroundWindow(0xFFFFFFFF)
+            except Exception:
+                pass
             if user32.IsIconic(target_hwnd):
                 user32.ShowWindow(target_hwnd, SW_RESTORE)
-            fg = user32.GetForegroundWindow()
-            cur_tid = kernel32.GetCurrentThreadId() if kernel32 else 0
-            fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
-            tgt_tid = user32.GetWindowThreadProcessId(target_hwnd, None)
-            attached_fg = False
-            attached_tgt = False
-            try:
-                if fg_tid and cur_tid and fg_tid != cur_tid:
-                    attached_fg = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
-                if tgt_tid and cur_tid and tgt_tid != cur_tid:
-                    attached_tgt = bool(user32.AttachThreadInput(cur_tid, tgt_tid, True))
-                # Brief Alt key tap/release satisfies Windows foreground lock cleanly if needed
-                user32.BringWindowToTop(target_hwnd)
-                user32.SetForegroundWindow(target_hwnd)
-            finally:
-                if attached_tgt:
-                    user32.AttachThreadInput(cur_tid, tgt_tid, False)
-                if attached_fg:
-                    user32.AttachThreadInput(cur_tid, fg_tid, False)
-        time.sleep(0.08)
-        return {"success": True, "focused": target_win}
+                time.sleep(0.05)
+
+            def _is_target_fg() -> bool:
+                fg_now = user32.GetForegroundWindow()
+                if not fg_now:
+                    return False
+                if int(fg_now) == target_hwnd:
+                    return True
+                try:
+                    owner = user32.GetAncestor(fg_now, GA_ROOTOWNER)
+                    if owner and int(owner) == target_hwnd:
+                        return True
+                except Exception:
+                    pass
+                # UWP apps (WhatsApp / Windows Camera) host CoreWindow child under ApplicationFrameWindow
+                pid_fg = wintypes.DWORD(0)
+                user32.GetWindowThreadProcessId(fg_now, ctypes.byref(pid_fg))
+                if target_win.get("pid") and pid_fg.value == int(target_win["pid"]):
+                    return True
+                return False
+
+            for attempt in range(2):
+                if _is_target_fg():
+                    break
+                fg = user32.GetForegroundWindow()
+                cur_tid = kernel32.GetCurrentThreadId() if kernel32 else 0
+                fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+                tgt_tid = user32.GetWindowThreadProcessId(target_hwnd, None)
+                attached_fg = False
+                attached_tgt = False
+                try:
+                    if attempt > 0:
+                        # Tap/release synthetic Alt key to satisfy Windows foreground lock
+                        system_context._dispatch_key_events([(0x12, False), (0x12, True)])
+                    if fg_tid and cur_tid and fg_tid != cur_tid:
+                        attached_fg = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+                    if tgt_tid and cur_tid and tgt_tid != cur_tid:
+                        attached_tgt = bool(user32.AttachThreadInput(cur_tid, tgt_tid, True))
+                    user32.BringWindowToTop(target_hwnd)
+                    user32.SetForegroundWindow(target_hwnd)
+                    if not _is_target_fg() and hasattr(user32, "SwitchToThisWindow"):
+                        user32.SwitchToThisWindow(target_hwnd, True)
+                finally:
+                    if attached_tgt:
+                        user32.AttachThreadInput(cur_tid, tgt_tid, False)
+                    if attached_fg:
+                        user32.AttachThreadInput(cur_tid, fg_tid, False)
+                time.sleep(0.06)
+
+            is_fg = _is_target_fg()
+        target_out = dict(target_win)
+        target_out["is_foreground"] = bool(is_fg)
+        return {"success": True, "is_foreground": bool(is_fg), "focused": target_out}
     except Exception as e:
         return {"success": False, "error": str(e)}
 
 
-def get_ui_elements(max_elements: int = 45, window_title_filter: str = "", timeout_sec: float = 0.9) -> dict:
+def get_ui_elements(
+    max_elements: int = 45,
+    window_title_filter: str = "",
+    timeout_sec: float = 0.9,
+    include_text: bool = False,
+) -> dict:
     """Inspects interactive UI Automation controls in the foreground or matched window."""
     if os.name != "nt":
         return {"success": False, "error": "Windows desktop required", "elements": []}
 
-    limit = max(5, min(100, int(max_elements or 45)))
+    limit = max(5, min(140, int(max_elements or 45)))
     w_filter = (window_title_filter or "").strip().lower()
     result_box = {}
     metrics = get_screen_metrics()
     sw, sh = metrics["width"], metrics["height"]
+    type_map = _SEARCH_TEXT_CONTROL_TYPES if include_text else _INTERACTIVE_CONTROL_TYPES
+    max_depth = 11 if include_text else 8
+    max_visited = 1050 if include_text else 600
 
     def _worker():
         import uiautomation as auto
@@ -687,16 +742,16 @@ def get_ui_elements(max_elements: int = 45, window_title_filter: str = "", timeo
                     # Bounded BFS across descendants so Electron/Chrome trees don't stall
                     queue = [(root, 0)]
                     visited = 0
-                    while queue and len(items) < limit and visited < 550:
+                    while queue and len(items) < limit and visited < max_visited:
                         ctrl, depth = queue.pop(0)
                         visited += 1
-                        if depth > 7:
+                        if depth > max_depth:
                             continue
                         ctype = getattr(ctrl, "ControlTypeName", "") or ""
                         name = (getattr(ctrl, "Name", "") or "").strip()
                         auto_id = (getattr(ctrl, "AutomationId", "") or "").strip()
                         rect = getattr(ctrl, "BoundingRectangle", None)
-                        short_type = _INTERACTIVE_CONTROL_TYPES.get(ctype)
+                        short_type = type_map.get(ctype)
 
                         if short_type and rect and rect.width() > 3 and rect.height() > 3 and (name or auto_id):
                             cx = (rect.left + rect.right) / 2.0
@@ -723,7 +778,7 @@ def get_ui_elements(max_elements: int = 45, window_title_filter: str = "", timeo
                                 })
                         try:
                             children = ctrl.GetChildren() or []
-                            for ch in children[:40]:
+                            for ch in children[:45]:
                                 queue.append((ch, depth + 1))
                         except Exception:
                             pass
@@ -755,46 +810,67 @@ def click_ui_element(
     window_title: str = "",
     double_click: bool = False,
     right_click: bool = False,
+    dry_run: bool = False,
 ) -> dict:
-    """Finds a matching Windows UI element by name/control_type and clicks its center cleanly."""
+    """Finds a matching Windows UI element (Tab/Button/Contact/Edit/Text) and clicks its center in 1 step."""
     query = (name or "").strip().lower()
     if not query:
         return {"success": False, "error": "Element name is required"}
     ctype_q = (control_type or "").strip().lower()
 
-    inspected = get_ui_elements(max_elements=85, window_title_filter=window_title, timeout_sec=1.1)
-    elements = inspected.get("elements") or []
-    best = None
-    best_score = -1
+    if window_title and not dry_run:
+        focus_window(title_query=window_title)
 
-    for elem in elements:
-        ename = (elem.get("name") or "").lower()
-        eauto = (elem.get("automation_id") or "").lower()
-        etype = (elem.get("type") or "").lower()
-        if ctype_q and ctype_q not in etype:
-            continue
-        score = 0
-        if ename == query or eauto == query:
-            score = 10
-        elif query in ename:
-            score = 6 if ename.startswith(query) else 4
-        elif query in eauto:
-            score = 3
-        if score > best_score:
-            best_score = score
-            best = elem
+    # First fast scan of standard interactive controls; expand to text/group nodes if no interactive match
+    inspected = get_ui_elements(max_elements=110, window_title_filter=window_title, timeout_sec=1.0, include_text=False)
+    elements = list(inspected.get("elements") or [])
+
+    def _pick_best(cands):
+        q_tokens = [tok for tok in query.split() if len(tok) >= 2]
+        picked = None
+        picked_score = -1
+        for elem in cands:
+            ename = (elem.get("name") or "").lower()
+            eauto = (elem.get("automation_id") or "").lower()
+            etype = (elem.get("type") or "").lower()
+            if ctype_q and ctype_q not in etype:
+                continue
+            score = 0
+            if ename == query or eauto == query:
+                score = 20
+            elif query in ename:
+                score = 14 if ename.startswith(query) else 10
+            elif query in eauto:
+                score = 8
+            elif q_tokens and all(tok in ename for tok in q_tokens):
+                score = 7
+            if score > 0 and etype in ("tabitem", "button", "listitem", "menuitem", "edit", "hyperlink"):
+                score += 2
+            if score > 0 and score > picked_score:
+                picked_score = score
+                picked = elem
+        return picked
+
+    best = _pick_best(elements)
+    if not best:
+        inspected2 = get_ui_elements(max_elements=130, window_title_filter=window_title, timeout_sec=1.2, include_text=True)
+        ext_elems = inspected2.get("elements") or []
+        if ext_elems:
+            elements = ext_elems
+            inspected = inspected2
+            best = _pick_best(elements)
 
     if not best:
         return {
             "success": False,
             "error": f"UI element matching '{name}' not found in '{inspected.get('window') or 'active window'}'",
-            "available_sample": [f"{e.get('type')}:{e.get('name')}" for e in elements[:12]],
+            "available_sample": [f"{e.get('type')}:{e.get('name')}" for e in elements[:16]],
         }
 
     px, py = best["center_px"]
     btn = "right" if right_click else "left"
     clicks = 2 if double_click else 1
-    res = click_screen(px, py, button=btn, clicks=clicks, coord_space="pixels")
+    res = click_screen(px, py, button=btn, clicks=clicks, coord_space="pixels", dry_run=dry_run)
     if res.get("success"):
         res["element"] = best
     return res
@@ -1197,26 +1273,43 @@ def capture_annotated_screen(
     draw_grid: bool = True,
     draw_marks: bool = True,
     include_uia: bool = True,
+    include_b64: bool = False,
 ) -> dict:
-    """Captures the desktop cleanly, annotates Set-of-Mark boxes + 0-1000 grid, and caches mark IDs."""
+    """Captures screen + UIA elements in parallel, overlays 0-1000 cyan grid + Set-of-Mark boxes."""
     try:
+        import base64
         from PIL import Image
         import assistant_service
 
         raw_path = os.path.join(_get_data_dir(), "live_raw_screen.jpg")
-        cap = assistant_service.capture_screen(save_path=raw_path, enforce_policy=False, play_chime=False)
+        cap_box = {}
+        uia_box = {}
+
+        def _do_cap():
+            cap_box["res"] = assistant_service.capture_screen(save_path=raw_path, enforce_policy=False, play_chime=False)
+
+        def _do_uia():
+            if include_uia:
+                uia_box["res"] = get_ui_elements(max_elements=65, window_title_filter=window_title_filter, timeout_sec=0.8)
+            else:
+                uia_box["res"] = {"success": True, "elements": []}
+
+        t_cap = threading.Thread(target=_do_cap, daemon=True)
+        t_uia = threading.Thread(target=_do_uia, daemon=True)
+        t_cap.start()
+        t_uia.start()
+        t_cap.join(timeout=3.5)
+        t_uia.join(timeout=1.1)
+
+        cap = cap_box.get("res") or {"success": False, "error": "Screen capture timed out"}
         if not cap.get("success") or not cap.get("file_path") or not os.path.isfile(cap["file_path"]):
             return {"success": False, "error": cap.get("error") or "Screen capture failed"}
 
         metrics = get_screen_metrics()
         wins = list_open_windows(max_windows=25)
-        elements = []
-        uia_err = ""
-        if include_uia:
-            uia = get_ui_elements(max_elements=50, window_title_filter=window_title_filter, timeout_sec=0.85)
-            elements = uia.get("elements") or []
-            if not uia.get("success"):
-                uia_err = str(uia.get("error") or "")
+        uia = uia_box.get("res") or {"success": False, "elements": []}
+        elements = uia.get("elements") or []
+        uia_err = "" if uia.get("success") else str(uia.get("error") or "")
 
         with Image.open(cap["file_path"]) as im:
             annotated, marks = annotate_screenshot_image(
@@ -1228,7 +1321,7 @@ def capture_annotated_screen(
 
         out_path = str(save_path or "").strip() or os.path.join(_get_data_dir(), "live_annotated.jpg")
         os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-        annotated.save(out_path, "JPEG", quality=86)
+        annotated.save(out_path, "JPEG", quality=85)
         save_som_marks(marks)
 
         compact_marks = [
@@ -1257,6 +1350,13 @@ def capture_annotated_screen(
             "marks": compact_marks,
             "open_windows": compact_wins,
         }
+        if include_b64 and os.path.isfile(out_path):
+            try:
+                with open(out_path, "rb") as jf:
+                    res["image_b64"] = base64.b64encode(jf.read()).decode("ascii")
+                    res["mime_type"] = "image/jpeg"
+            except Exception:
+                pass
         if uia_err:
             res["uia_note"] = uia_err
         return res
@@ -1639,14 +1739,13 @@ def _seq_step_click(step: dict, dry_run: bool = False) -> dict:
     if mid is not None:
         return click_mark(int(mid), button=btn, clicks=clicks, dry_run=dry_run)
     if step.get("name"):
-        if dry_run:
-            return {"success": True, "action": "click_ui_element", "dry_run": True, "name": step.get("name")}
         return click_ui_element(
             str(step.get("name")),
             control_type=str(step.get("control_type") or ""),
-            window_title=str(step.get("window_title") or ""),
+            window_title=str(step.get("window_title") or step.get("window") or ""),
             double_click=(clicks == 2),
             right_click=(btn == "right"),
+            dry_run=dry_run,
         )
     return click_screen(
         step.get("x", 500),
@@ -1785,9 +1884,20 @@ def run_desktop_sequence(
                     draw_grid=bool(raw_step.get("draw_grid", True)),
                     draw_marks=bool(raw_step.get("draw_marks", True)),
                     include_uia=bool(raw_step.get("include_uia", True)),
+                    include_b64=bool(raw_step.get("include_b64", False)),
                 )
                 if res.get("image_path"):
                     last_image_path = res["image_path"]
+        elif act == "elements":
+            if dry_run:
+                res = {"success": True, "action": "elements", "dry_run": True, "elements": []}
+            else:
+                res = get_ui_elements(
+                    max_elements=int(raw_step.get("max_elements") or 90),
+                    window_title_filter=str(raw_step.get("window_title") or raw_step.get("title") or ""),
+                    timeout_sec=float(raw_step.get("timeout_sec") or 1.0),
+                    include_text=bool(raw_step.get("include_text", False)),
+                )
         elif act in ("click", "double_click", "right_click"):
             res = _seq_step_click(raw_step, dry_run=dry_run)
         elif act == "move":

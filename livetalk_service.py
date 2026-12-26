@@ -20,6 +20,7 @@ import queue
 import re
 import ssl
 import struct
+import sys
 import threading
 import time
 import urllib.request
@@ -378,7 +379,7 @@ def resolve_plan_model_int(model_id: str) -> int:
 
 _FLOW_PS1_SCRIPT = r"""$ErrorActionPreference = 'Stop'
 if ($args.Count -lt 1) {
-    Write-Output '{"success":false,"error":"Usage: flow.ps1 <inspect|launch|click|move|drag|select|scroll|type|paste|copy|hotkey|focus|wait|waitwin|windows|clipboard|seq> [args]"}'
+    Write-Output '{"success":false,"error":"Usage: flow.ps1 <inspect|elements|launch|click|move|drag|select|scroll|type|paste|copy|hotkey|focus|wait|waitwin|windows|clipboard|seq|camera|close-window|media|end|new-chat> [args]"}'
     exit 1
 }
 
@@ -443,7 +444,7 @@ function Call-Flow([string]$method, [string]$path, $bodyObj = $null) {
         Write-Output ($resp | ConvertTo-Json -Depth 12 -Compress)
         return
     }
-    $json = ($bodyObj | ConvertTo-Json -Depth 16 -Compress)
+    $json = if ($bodyObj -is [string]) { [string]$bodyObj } else { ($bodyObj | ConvertTo-Json -Depth 16 -Compress) }
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
     $resp = Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -Body $bytes -ContentType "application/json; charset=utf-8" -TimeoutSec 600
     Write-Output ($resp | ConvertTo-Json -Depth 12 -Compress)
@@ -498,6 +499,11 @@ try {
             if (Get-BoolOpt @("right") $false) { $p["button"] = "right" }
             elseif ($opts.ContainsKey("button")) { $p["button"] = [string]$opts["button"] }
             if ($opts.ContainsKey("name")) { $p["name"] = [string]$opts["name"] }
+            if ($opts.ContainsKey("window")) { $p["window_title"] = [string]$opts["window"] }
+            elseif ($opts.ContainsKey("windowtitle")) { $p["window_title"] = [string]$opts["windowtitle"] }
+            if ($opts.ContainsKey("controltype")) { $p["control_type"] = [string]$opts["controltype"] }
+            elseif ($opts.ContainsKey("type")) { $p["control_type"] = [string]$opts["type"] }
+            if (Get-BoolOpt @("dryrun") $false) { $p["dry_run"] = $true }
             if ($opts.ContainsKey("coordspace")) { $p["coord_space"] = [string]$opts["coordspace"] }
             Call-Flow "POST" "/desktop/act" $p
         }
@@ -507,6 +513,11 @@ try {
             if ($null -ne $idVal) { $p["id"] = [int]$idVal }
             elseif ($opts.ContainsKey("x") -and $opts.ContainsKey("y")) { $p["x"] = [double]$opts["x"]; $p["y"] = [double]$opts["y"] }
             elseif ($pos.Count -ge 2) { $p["x"] = [double]$pos[0]; $p["y"] = [double]$pos[1] }
+            if ($opts.ContainsKey("window")) { $p["window_title"] = [string]$opts["window"] }
+            elseif ($opts.ContainsKey("windowtitle")) { $p["window_title"] = [string]$opts["windowtitle"] }
+            if ($opts.ContainsKey("controltype")) { $p["control_type"] = [string]$opts["controltype"] }
+            elseif ($opts.ContainsKey("type")) { $p["control_type"] = [string]$opts["type"] }
+            if (Get-BoolOpt @("dryrun") $false) { $p["dry_run"] = $true }
             if ($opts.ContainsKey("coordspace")) { $p["coord_space"] = [string]$opts["coordspace"] }
             Call-Flow "POST" "/desktop/act" $p
         }
@@ -532,6 +543,11 @@ try {
                 $p["end_y"] = [double]$ey
             }
             if ($opts.ContainsKey("holdms")) { $p["hold_ms"] = [int]$opts["holdms"] }
+            if ($opts.ContainsKey("window")) { $p["window_title"] = [string]$opts["window"] }
+            elseif ($opts.ContainsKey("windowtitle")) { $p["window_title"] = [string]$opts["windowtitle"] }
+            if ($opts.ContainsKey("controltype")) { $p["control_type"] = [string]$opts["controltype"] }
+            elseif ($opts.ContainsKey("type")) { $p["control_type"] = [string]$opts["type"] }
+            if (Get-BoolOpt @("dryrun") $false) { $p["dry_run"] = $true }
             if ($opts.ContainsKey("coordspace")) { $p["coord_space"] = [string]$opts["coordspace"] }
             Call-Flow "POST" "/desktop/act" $p
         }
@@ -629,6 +645,15 @@ try {
             }
             Call-Flow "POST" "/desktop/act" $p
         }
+        "elements" {
+            $step = @{
+                action = "elements"
+                window_title = [string](Get-Opt @("title", "window", "windowtitle") ($pos -join " "))
+                max_elements = [int](Get-Opt @("limit", "maxelements") 80)
+                include_text = (Get-BoolOpt @("text", "includetext") $false)
+            }
+            Call-Flow "POST" "/desktop/seq" @{ steps = @($step); dry_run = (Get-BoolOpt @("dryrun") $false) }
+        }
         "windows" {
             Call-Flow "GET" "/desktop/windows"
         }
@@ -651,24 +676,30 @@ try {
             } else {
                 [string](Get-Opt @("json") ($pos -join " "))
             }
-            if (-not $rawJson.Trim()) { throw "Missing -Json or -File for seq command." }
-            $parsed = ($rawJson | ConvertFrom-Json)
-            if ($parsed -is [System.Array]) {
-                $body = @{
-                    steps = $parsed
-                    stop_on_error = -not (Get-BoolOpt @("continue") $false)
-                    default_delay_ms = [int](Get-Opt @("delayms") 110)
+            $trimmed = if ($null -ne $rawJson) { $rawJson.Trim() } else { "" }
+            if (-not $trimmed) { throw "Missing -Json or -File for seq command." }
+            $parsed = ($trimmed | ConvertFrom-Json)
+            $dryRunJson = if (Get-BoolOpt @("dryrun") $false) { "true" } else { "false" }
+            if ($parsed -is [System.Array] -or $trimmed.StartsWith("[")) {
+                $stopOnErr = if (Get-BoolOpt @("continue") $false) { "false" } else { "true" }
+                $dlyMs = [int](Get-Opt @("delayms") 110)
+                $rawArr = if ($trimmed.StartsWith("[")) { $trimmed } else { "[" + $trimmed + "]" }
+                $rawBody = '{"steps":' + $rawArr + ',"stop_on_error":' + $stopOnErr + ',"default_delay_ms":' + $dlyMs + ',"dry_run":' + $dryRunJson + '}'
+                Call-Flow "POST" "/desktop/seq" $rawBody
+            } elseif ($parsed.PSObject.Properties["steps"]) {
+                if (Get-BoolOpt @("dryrun") $false) {
+                    $rawArr = ($parsed.steps | ConvertTo-Json -Depth 12 -Compress)
+                    if (-not $rawArr.StartsWith("[")) { $rawArr = "[$rawArr]" }
+                    Call-Flow "POST" "/desktop/seq" ('{"steps":' + $rawArr + ',"dry_run":true}')
+                } else {
+                    Call-Flow "POST" "/desktop/seq" $trimmed
                 }
-            } elseif ($parsed.steps) {
-                $body = $parsed
             } else {
-                $body = @{
-                    steps = @($parsed)
-                    stop_on_error = -not (Get-BoolOpt @("continue") $false)
-                    default_delay_ms = [int](Get-Opt @("delayms") 110)
-                }
+                $stopOnErr = if (Get-BoolOpt @("continue") $false) { "false" } else { "true" }
+                $dlyMs = [int](Get-Opt @("delayms") 110)
+                $rawBody = '{"steps":[' + $trimmed + '],"stop_on_error":' + $stopOnErr + ',"default_delay_ms":' + $dlyMs + ',"dry_run":' + $dryRunJson + '}'
+                Call-Flow "POST" "/desktop/seq" $rawBody
             }
-            Call-Flow "POST" "/desktop/seq" $body
         }
         default {
             throw "Unknown command '$cmd'."
@@ -716,38 +747,135 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         "---\n\n"
         "# AntigravityFlow LiveTalk - Autonomous Windows Execution\n\n"
         "You are the Cascade Thinker in a real-time Windows voice call.\n\n"
-        "## Fast Instant Desktop Control (`flow.ps1`)\n"
-        f"NEVER write custom Python/ctypes/PowerShell screen or input scripts from scratch. Run the pre-warmed Per-Monitor DPI helper:\n"
-        f"`{ps_prefix} <command>`\n\n"
-        "Available commands (all coordinates default to normalized `0..1000` primary-screen space):\n"
-        "- `inspect [-Title \"YouTube\"]` -> Captures screen (`WDA_EXCLUDEFROMCAPTURE` hides LiveTalk), draws a `0..1000` cyan grid + numbered Set-of-Mark UI boxes `[1]`, `[2]`, ..., writes JSON with `image_path` + `marks`.\n"
-        "- `camera [-Index 0]` -> Instantly captures a webcam snapshot (`image_path`: `live_camera.jpg`), auto-scanning physical webcams and skipping black/shuttered ones without needing to open the Camera app.\n"
-        "- `launch -Target \"<url_or_app>\" [-TitleHint \"YouTube\"] [-WaitSec 4.5]` -> ALWAYS use this to open Chrome/Brave/WhatsApp/apps/URLs cleanly detached outside `run_command` (so apps NEVER close when your command exits), waits for window, un-minimizes, and focuses it.\n"
-        "- `close-window -Title \"WhatsApp\"` -> Safely closes ONLY that specific external app window (`WM_CLOSE`). NEVER use blind `Alt+F4`.\n"
-        "- `end` (or `new-chat`) -> Ends/closes THIS LiveTalk voice conversation cleanly (or starts a new chat). LiveTalk is hidden from screenshots via `WDA_EXCLUDEFROMCAPTURE`, so NEVER try to click its red End button or press `Alt+F4`!\n"
-        "- `media [play_pause|next|prev|stop|mute|vol_up|vol_down]` -> Controls OS playback cleanly.\n"
-        "- `click -Id 3` OR `click -X 310 -Y 420 [-Double] [-Right]` -> Dead-center click using Set-of-Mark ID or `0..1000` grid coordinates.\n"
-        "- `drag -StartX 180 -StartY 260 -EndX 580 -EndY 420 [-Drop]` (or `-StartId 3 -EndId 7`) -> Drag-and-drop or drag motion.\n"
-        "- `select -StartX ... -StartY ... -EndX ... -EndY ...` (or `-StartId .. -EndId ..`) -> Selects screen range + copies (`Ctrl+C`) + returns copied text.\n"
-        "- `scroll -DeltaY -5 [-X 500 -Y 500] [-Id 3]` -> Mouse wheel scroll (`-` down, `+` up).\n"
-        "- `type -Window \"WhatsApp\" -Text \"...\" [-Enter]` / `paste -Window \"WhatsApp\" -Text \"...\" [-Enter]` / `copy` / `hotkey -Keys \"ctrl+l\" -Window \"Brave\"` / `clipboard` / `focus -Title \"...\"` / `windows`\n"
-        "- `seq -Json '[{\"action\":\"launch\",...},{\"action\":\"wait\",\"seconds\":1.5},{\"action\":\"inspect\"}]'` (or `-File steps.json`) -> Multi-step & long-running workflows in a single call.\n\n"
+        "## Primary Tooling: `antigravityflow_desktop` MCP Server (Fastest, Zero Shell)\n"
+        "Prefer the native **`antigravityflow_desktop`** MCP tools first — they execute directly over persistent HTTP with **inline screenshots (zero `view_file` step needed)** and zero PowerShell startup delay:\n"
+        "- `desktop_click(name=\"...\", window_title=\"...\", control_type=\"TabItem|Button|ListItem|Edit\")` -> **ZERO-SCREENSHOT UIA click**: focuses the target window and clicks tabs/buttons/contacts/edits by accessible name/text in ~100ms! Also supports `id` (Set-of-Mark box) or `x`/`y` (`0..1000` normalized).\n"
+        "- `desktop_inspect(title=\"...\")` -> Captures screen (`WDA_EXCLUDEFROMCAPTURE` hides LiveTalk), overlays `0..1000` cyan grid + Set-of-Mark boxes, returns compact marks + **inline image** directly in tool output (no separate `read_file`/`view_file` needed).\n"
+        "- `desktop_seq(steps=[...])` -> Runs multi-step workflows atomically (`launch`, `focus`, `wait`, `click`, `elements`, `paste`, `type`, `hotkey`, `scroll`, `close_window`, `inspect`, ...). Can return `elements` list cleanly with `{\"action\": \"elements\", \"window_title\": \"Brave\"}`.\n"
+        "- `desktop_type(text=\"...\", window_title=\"...\", press_enter=True)` -> Unicode paste/type or `hotkey` with LiveTalk self-foreground guard.\n"
+        "- `desktop_launch(target=\"...\")` -> Launches Chrome/Brave/WhatsApp/URLs cleanly detached outside Cascade process trees and focuses them.\n"
+        "- `desktop_window(action=\"focus|close_window|windows|media\", ...)` -> Safe window switching, targeted `WM_CLOSE`, and OS playback control (`play_pause`, `next`, `prev`).\n"
+        "- `desktop_camera()` -> Captures webcam photo and returns image inline (skipping shuttered/black feeds automatically).\n"
+        "- `desktop_livetalk(action=\"end|new_chat\")` -> Ends/closes THIS LiveTalk call or starts a new chat cleanly.\n\n"
+        "## CLI Fallback: `flow.ps1`\n"
+        f"If MCP tools are temporarily unavailable, use `{ps_prefix} <command>` instead of writing custom scripts:\n"
+        "- `inspect [-Title \"...\"]` | `elements -Title \"Brave\"` | `camera` | `launch -Target \"...\"`\n"
+        "- `click -Name \"...\" -Window \"Brave\"` OR `click -Id 3` OR `click -X 310 -Y 420 [-Double] [-Right]`\n"
+        "- `drag` / `select` / `scroll` / `type` / `paste` / `hotkey` / `focus` / `close-window` / `media` / `end` / `new-chat` / `seq -Json '[...]'`\n\n"
         "## Mandatory Operating Rules\n"
-        "1. **Execute AND VERIFY BEFORE claiming done (no false 'Sent' / 'Resumed' claims):** NEVER say 'Sent', 'Closed', or 'Resumed' until AFTER the commands ran AND you confirmed the outcome (`flow.ps1 inspect` + `read_file`, or `windows`). Speak in past tense only after real verification.\n"
-        "2. **Never spawn GUI apps directly with PowerShell `Start-Process` or `& chrome`:** Apps launched directly from `run_command` inherit its shell job object and close immediately when `run_command` finishes. Always use `flow.ps1 launch -Target ...`.\n"
-        "3. **Ending LiveTalk vs Closing an External App:**\n"
-        "   - When the user says **'end this conversation / end call / click end button / close LiveTalk'**, ONLY run `flow.ps1 end`. NEVER inspect screenshots looking for LiveTalk's End button (LiveTalk is invisible in screenshots!) and NEVER press `Alt+F4`.\n"
-        "   - When the user says **'close WhatsApp / close Notepad'**, ALWAYS run `flow.ps1 close-window -Title \"WhatsApp\"` — NEVER press `Alt+F4` (which can kill Brave or IDE).\n"
-        "4. **Sending Messages in WhatsApp / Chat Apps (NEVER paste into LiveTalk):**\n"
-        "   - First `focus -Title \"WhatsApp\"`, then `inspect -Title \"WhatsApp\"` + `read_file` to find the contact row AND the bottom-right message input box.\n"
-        "   - Click the contact, wait `0.4s`, click inside the message input box (or inspect again if needed), then run `flow.ps1 paste -Window \"WhatsApp\" -Text \"<message>\" -Enter` (note: `flow.ps1` automatically blocks typing into AntigravityFlow itself).\n"
-        "   - Finally wait `0.5s`, run `flow.ps1 inspect` + `read_file` to confirm the message bubble actually appeared in the right chat before saying it was sent.\n"
-        "5. **YouTube / Browser Tabs & Resuming Playback:**\n"
-        "   - When switching to a specific browser/tab (`Brave`, `Chrome`, `YouTube`), run `flow.ps1 focus -Title \"Brave\"` + `inspect` + `read_file` to click the exact tab center and the video player center (or use `flow.ps1 media play_pause` when resuming paused audio/video), then confirm with `inspect` + `read_file` before saying it is playing.\n"
-        "6. **Inspect + `read_file` + Accurate Targeting (`0..1000` grid):** Right after `flow.ps1 inspect` or `flow.ps1 camera`, ALWAYS call `read_file` on `image_path` before clicking visual targets. Prefer `click -Id <N>` or exact `(x, y)` on the cyan `100..900` grid (resolution/DPI-independent across 720p/1080p/4K).\n"
-        "7. **Long Execution Tasks & Natural Tone:** Chain multi-step tasks with `flow.ps1 seq` or sequential calls until verified complete. Match the user's casual Hinglish/Hindi tone in crisp spoken replies.\n"
+        "1. **Zero-Screenshot UIA First, Then Visual Verify:** For known buttons, browser tabs (`control_type=\"TabItem\"`), menu items, or named controls, try `desktop_click(name=..., window_title=...)` or `desktop_seq([{\"action\":\"elements\",\"window_title\":\"...\"}])` BEFORE taking screenshots. If UIA name lookup misses or you need spatial verification, call `desktop_inspect`.\n"
+        "2. **Verify BEFORE Claiming Done:** NEVER say 'Sent', 'Closed', or 'Resumed' until AFTER tool execution AND confirmation (`desktop_inspect` image or verified result). Speak in past tense only after confirmation.\n"
+        "3. **Never spawn GUI apps with `Start-Process` or `& chrome`:** Always use `desktop_launch` (or `flow.ps1 launch`) so launched apps stay alive.\n"
+        "4. **Ending LiveTalk vs Closing External Apps:**\n"
+        "   - To end THIS voice call: call `desktop_livetalk(action=\"end\")` (or `flow.ps1 end`). NEVER try to inspect or click LiveTalk's End button (hidden via `WDA_EXCLUDEFROMCAPTURE`) and NEVER press `Alt+F4`.\n"
+        "   - To close external apps like WhatsApp: call `desktop_window(action=\"close_window\", title=\"WhatsApp\")` — NEVER press blind `Alt+F4`.\n"
+        "5. **WhatsApp / Chat Apps (NEVER paste into LiveTalk):**\n"
+        "   - Focus WhatsApp (`desktop_window(action=\"focus\", title=\"WhatsApp\")`), locate contact + input box (`desktop_inspect(title=\"WhatsApp\")` or `desktop_click(name=\"<contact>\", window_title=\"WhatsApp\")`), click the bottom-right message box, call `desktop_type(mode=\"paste\", text=\"<msg>\", window_title=\"WhatsApp\", press_enter=True)`, wait `0.5s`, then confirm via `desktop_inspect`.\n"
+        "6. **Browser Tabs & Media Playback:**\n"
+        "   - Switch tabs fast with `desktop_click(name=\"<tab title>\", control_type=\"TabItem\", window_title=\"Brave\")`, or use `desktop_window(action=\"media\", command=\"play_pause\")` / `desktop_inspect` + `desktop_click` to verify playback resumed.\n"
+        "7. **Natural Tone:** Keep spoken updates direct, crisp, and aligned with the user's casual Hinglish/Hindi style.\n"
         + vocab_block
     )
+
+
+_MCP_REFRESHED_ENDPOINTS = set()
+
+
+def ensure_livetalk_mcp_registered(
+    ls_port: int = None,
+    ls_csrf: str = None,
+    config_paths: list = None,
+) -> dict:
+    """Safely registers 'antigravityflow_desktop' in Antigravity mcp_config.json files without clobbering existing MCP servers."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    if getattr(sys, "frozen", False):
+        cmd = sys.executable
+        args = ["--mcp-desktop"]
+    else:
+        cmd = sys.executable
+        args = [os.path.join(base_dir, "mcp_desktop.py")]
+
+    desired = {
+        "command": cmd,
+        "args": args,
+        "env": {
+            "ANTIGRAVITYFLOW_BRIDGE_PORT": str(os.environ.get("ANTIGRAVITYFLOW_BRIDGE_PORT") or "48198"),
+        },
+    }
+
+    if config_paths is None:
+        home = os.path.expanduser("~")
+        targets = [
+            os.path.join(home, ".gemini", "config", "mcp_config.json"),
+            os.path.join(home, ".gemini", "antigravity", "mcp_config.json"),
+        ]
+    else:
+        targets = [str(p) for p in config_paths if str(p or "").strip()]
+
+    updated = []
+    unchanged = []
+    skipped = []
+    for path in targets:
+        try:
+            parent = os.path.dirname(path)
+            if not config_paths and not os.path.isdir(parent) and not os.path.isfile(path):
+                # Only populate existing Antigravity config roots (plus ~/.gemini/antigravity fallback)
+                if os.path.basename(parent) != "antigravity":
+                    skipped.append(path)
+                    continue
+            os.makedirs(parent, exist_ok=True)
+            data = {}
+            if os.path.isfile(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    raw = f.read().strip()
+                if raw:
+                    parsed = json.loads(raw)
+                    if not isinstance(parsed, dict):
+                        skipped.append(path)
+                        continue
+                    data = parsed
+            servers = data.get("mcpServers")
+            if servers is None:
+                servers = {}
+            elif not isinstance(servers, dict):
+                skipped.append(path)
+                continue
+            if servers.get("antigravityflow_desktop") == desired:
+                unchanged.append(path)
+                continue
+            servers["antigravityflow_desktop"] = desired
+            data["mcpServers"] = servers
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+                f.write("\n")
+            updated.append(path)
+        except Exception:
+            skipped.append(path)
+
+    refreshed = False
+    endpoint_key = (int(ls_port), str(ls_csrf)) if (ls_port and ls_csrf) else None
+    if endpoint_key and (updated or endpoint_key not in _MCP_REFRESHED_ENDPOINTS):
+        try:
+            ok, _gs, _res = llm_refiner._post_grpc_json(
+                int(ls_port),
+                str(ls_csrf),
+                "RefreshMcpServers",
+                {"shallow": False, "serverName": "antigravityflow_desktop"},
+                timeout=2.5,
+            )
+            refreshed = bool(ok)
+            if refreshed:
+                _MCP_REFRESHED_ENDPOINTS.add(endpoint_key)
+        except Exception:
+            refreshed = False
+
+    return {
+        "success": True,
+        "updated": updated,
+        "unchanged": unchanged,
+        "skipped": skipped,
+        "refreshed": refreshed,
+    }
 
 
 def _ensure_livetalk_workspace_dir() -> str:
@@ -992,6 +1120,10 @@ class LiveTalkManager:
         except Exception:
             pass
         try:
+            ensure_livetalk_mcp_registered(ls_port=self._ls_port, ls_csrf=self._ls_csrf)
+        except Exception:
+            pass
+        try:
             home_dir = os.path.expanduser("~")
             if home_dir and os.path.isdir(home_dir):
                 uris.append(pathlib.Path(home_dir).resolve().as_uri())
@@ -1115,6 +1247,10 @@ class LiveTalkManager:
             if self.client_audio:
                 try:
                     _ensure_livetalk_workspace_dir()
+                except Exception:
+                    pass
+                try:
+                    ensure_livetalk_mcp_registered(ls_port=self._ls_port, ls_csrf=self._ls_csrf)
                 except Exception:
                     pass
                 cid = self._ensure_cascade(force_new=bool(force_new))
@@ -1306,7 +1442,7 @@ class LiveTalkManager:
                 "text": (
                     (clean or "Inspect this screenshot of my Windows screen and tell me how you can help.")
                     + (
-                        "\n[Desktop context: Use flow.ps1 inspect + read_file (Set-of-Mark boxes & 0..1000 cyan grid) or flow.ps1 launch/act/seq for Windows desktop automation.]"
+                        "\n[Desktop context: Prefer antigravityflow_desktop MCP tools (desktop_click by name/window_title, desktop_inspect with inline image, desktop_seq, desktop_launch, desktop_type) or flow.ps1 fallback.]"
                         if attach_screen else ""
                     )
                 )
