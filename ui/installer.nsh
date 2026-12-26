@@ -2,8 +2,18 @@
 ; Registers instant Windows Registry HKCU Run entry and removes slow Startup-folder shortcuts.
 
 !macro customInit
-  ; Ensure background Python daemon releases all binary/EXE locks before upgrade/uninstall runs
+  ; Ensure background Python daemon releases any lingering locks before upgrade/uninstall runs
   nsExec::Exec 'taskkill /IM "AntigravityFlowDaemon.exe" /T /F'
+!macroend
+
+!macro customCheckAppRunning
+  ; Always stop Electron FIRST so its 10s daemon supervisor cannot respawn AntigravityFlowDaemon.exe
+  ; right before un.atomicRMDir / installApplicationFiles overwrites _internal & AntigravityFlowDaemon.exe!
+  !insertmacro _CHECK_APP_RUNNING
+  nsExec::Exec 'taskkill /IM "AntigravityFlowDaemon.exe" /T /F'
+  Sleep 350
+  nsExec::Exec 'taskkill /IM "AntigravityFlowDaemon.exe" /T /F'
+  Sleep 250
 !macroend
 
 !macro customInstall

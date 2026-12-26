@@ -762,7 +762,7 @@ class FloatingPill:
             self._caption_dirty = True
             self._apply_window_alpha()
             self._apply_capture_affinity()
-            self._sync_geometry_for_active_monitor(recenter_if_unpositioned=not self._user_dragged)
+            self._sync_geometry_for_active_monitor(recenter_if_unpositioned=True)
 
             if self.state == "idle":
                 if self.visibility_mode == "always":

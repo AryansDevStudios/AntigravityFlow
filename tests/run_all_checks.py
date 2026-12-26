@@ -2626,6 +2626,89 @@ def test_auth_timeout_system_prompt_and_realtime_refresh():
     print("[PASS] Auth Timeout Safety + SystemPrompt Folding + Live Refresh + AI Lane Separation")
 
 
+def test_installer_daemon_lifecycle_and_runtime_guards():
+    import daemon
+    import livetalk_service
+    from pill import FloatingPill
+
+    # 1. /health exposes non-PII exe_sig/frozen fields without leaking user email or paths; do_GET catches exceptions cleanly
+    d_src = open(os.path.join(ROOT_DIR, "daemon.py"), "r", encoding="utf-8").read()
+    assert "compute_runtime_exe_sig" in d_src and '"exe_sig": _DAEMON_EXE_SIG' in d_src
+    sig = daemon.compute_runtime_exe_sig(os.path.join(ROOT_DIR, "daemon.py"))
+    assert isinstance(sig, str) and len(sig) == 24
+
+    class CrashDummyDaemon:
+        port = None
+        csrf_token = None
+        is_recording = False
+
+        def get_livetalk_manager(self):
+            raise RuntimeError("simulated getter failure")
+
+    test_port = _find_free_port()
+    daemon.start_daemon_control_server(CrashDummyDaemon(), port=test_port)
+    time.sleep(0.15)
+    tok = daemon.get_bridge_token()
+    conn = http.client.HTTPConnection("127.0.0.1", test_port, timeout=3.0)
+    try:
+        conn.request("GET", "/health")
+        r_health = conn.getresponse()
+        health_js = json.loads(r_health.read().decode("utf-8"))
+        assert r_health.status == 200
+        assert "exe_sig" in health_js and "antigravity_email" not in health_js
+        assert "\\" not in json.dumps(health_js)
+
+        conn.request("GET", "/livetalk/status", headers={"X-AntigravityFlow-Token": tok})
+        r_err = conn.getresponse()
+        err_js = json.loads(r_err.read().decode("utf-8"))
+        assert r_err.status == 500 and err_js.get("success") is False
+        assert "simulated getter failure" in (err_js.get("error") or "")
+    finally:
+        conn.close()
+
+    # 2. NSIS installer & silent updater always terminate AntigravityFlow (UI) BEFORE AntigravityFlowDaemon
+    nsh_src = open(os.path.join(ROOT_DIR, "ui", "installer.nsh"), "r", encoding="utf-8").read()
+    assert "!macro customCheckAppRunning" in nsh_src
+    chk_block = nsh_src[nsh_src.find("!macro customCheckAppRunning"):]
+    idx_chk = chk_block.find("!insertmacro _CHECK_APP_RUNNING")
+    idx_kill = chk_block.find('taskkill /IM "AntigravityFlowDaemon.exe"')
+    assert 0 <= idx_chk < idx_kill, "installer.nsh must close UI before killing daemon inside customCheckAppRunning"
+
+    upd_src = open(os.path.join(ROOT_DIR, "ui", "updater.js"), "r", encoding="utf-8").read()
+    stop_start = upd_src.find("function Stop-AppLocks")
+    stop_end = upd_src.find("Write-UpdLog", stop_start)
+    stop_fn = upd_src[stop_start:stop_end]
+    assert 0 < stop_fn.find('Get-Process -Name "AntigravityFlow"') < stop_fn.find('Get-Process -Name "AntigravityFlowDaemon"'), (
+        "updater.js Stop-AppLocks must terminate AntigravityFlow before AntigravityFlowDaemon"
+    )
+
+    main_src = open(os.path.join(ROOT_DIR, "ui", "main.js"), "r", encoding="utf-8").read()
+    assert "getBackendExeSignature" in main_src and "isHealthMismatch" in main_src and "restartStaleDaemonIfNeeded" in main_src
+    assert "{ source: 'electron-stale-recycle' }" not in main_src
+
+    # 3. livetalk_service.discover_server uses auto_start (not invalid allow_start)
+    lt_src = open(os.path.join(ROOT_DIR, "livetalk_service.py"), "r", encoding="utf-8").read()
+    assert "discover_server(allow_start=" not in lt_src
+    assert "discover_server(auto_start=True)" in lt_src
+
+    # 4. FloatingPill apply_config must restore persisted pill_custom_x / pill_custom_y on boot
+    pill_src = open(os.path.join(ROOT_DIR, "pill.py"), "r", encoding="utf-8").read()
+    assert "self._sync_geometry_for_active_monitor(recenter_if_unpositioned=True)" in pill_src
+    p = FloatingPill()
+    try:
+        p.apply_config({"pill_visibility": "active_only", "pill_position": "right", "pill_custom_x": 420, "pill_custom_y": 310})
+        p.root.update_idletasks()
+        assert p._user_dragged is True
+        assert abs(p.x - 420) <= 2 and abs(p.y - 310) <= 40, f"Expected saved pill position near (420, 310), got ({p.x}, {p.y})"
+        p.apply_config({"pill_visibility": "active_only", "pill_position": "right", "pill_custom_x": -1, "pill_custom_y": -1})
+        p.root.update_idletasks()
+        assert p._user_dragged is False and p.x > 420
+    finally:
+        _cleanup_pill_on_tk_thread(p)
+
+    print("[PASS] Installer Lock Order + Daemon Signature Auto-Recycle + Pill Position + LiveTalk Discover")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -2652,6 +2735,7 @@ def main():
     test_desktop_control_and_livetalk_pipeline()
     test_livetalk_som_desktop_bridge_and_vocab_hints()
     test_auth_timeout_system_prompt_and_realtime_refresh()
+    test_installer_daemon_lifecycle_and_runtime_guards()
     print("\nAll automated security & architecture checks PASSED!")
 
 

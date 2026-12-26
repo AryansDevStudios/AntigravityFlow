@@ -1,6 +1,7 @@
 import base64
 import ctypes
 from ctypes import wintypes
+import hashlib
 import hmac
 import secrets
 import tempfile
@@ -106,6 +107,22 @@ class _RotatingLogStream:
 
 
 _SHARED_OUT_STREAM = None
+
+
+def compute_runtime_exe_sig(target_path: str = None) -> str:
+    """Computes a non-PII size+mtime signature of the daemon runtime executable."""
+    try:
+        p = target_path or (sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
+        if p and os.path.exists(p):
+            st = os.stat(p)
+            raw = f"{int(st.st_size)}:{int(st.st_mtime_ns)}".encode("utf-8")
+            return hashlib.sha256(raw).hexdigest()[:24]
+    except Exception:
+        pass
+    return ""
+
+
+_DAEMON_EXE_SIG = compute_runtime_exe_sig()
 
 
 def _get_shared_out_stream():
@@ -1512,161 +1529,179 @@ def start_daemon_control_server(daemon_instance, port=48198):
             if req_path == "/health":
                 if not self._authorize(require_token=False):
                     return
-                self._send_json(200, {"status": "ok", "app": "AntigravityFlow"})
+                self._send_json(200, {
+                    "status": "ok",
+                    "app": "AntigravityFlow",
+                    "frozen": bool(getattr(sys, "frozen", False)),
+                    "exe_sig": _DAEMON_EXE_SIG,
+                })
                 return
             if not self._authorize(require_token=True):
                 return
-            if req_path == "/assistant/macros":
-                macros = db.get_macros()
-                self._send_json(200, {"success": True, "data": macros})
-                return
-            elif req_path == "/assistant/history":
-                qs = parse_qs(parsed_url.query or "")
-                q = (qs.get("q") or [""])[0]
-                raw_lim = (qs.get("limit") or [""])[0]
-                lim = int(raw_lim) if str(raw_lim).strip().isdigit() else None
-                items = db.search_history(q, limit=lim) if q else db.get_history(limit=lim)
-                self._send_json(200, {"success": True, "data": items})
-                return
-            elif req_path == "/assistant/storage/stats":
-                self._send_json(200, db.get_storage_stats())
-                return
-            elif req_path == "/assistant/models":
-                import assistant_service
-                res = assistant_service.get_available_models_catalog()
-                self._send_json(200, res)
-                return
-            elif req_path == "/tts/voices":
-                import edge_tts_service
-                bundle = edge_tts_service.get_voices_bundle()
-                self._send_json(200, bundle)
-                return
-            elif req_path == "/status":
-                llm_mod = _ensure_symbol("llm_refiner")
-                ag_info = get_antigravity_status()
-                local_auth = llm_mod.get_antigravity_local_auth_state()
-                if not getattr(daemon_instance, "is_recording", False):
-                    daemon_instance.reconcile_auth_state(local_auth)
-                ag_logged_out = bool(getattr(daemon_instance, "_auth_logged_out", False))
-                if getattr(daemon_instance, "_connected_is_hub", False) and getattr(daemon_instance, "_auth_authenticated", False) and getattr(daemon_instance, "_auth_email", ""):
-                    ag_email = (getattr(daemon_instance, "_auth_email", "") or "").strip()
-                    ag_name = (getattr(daemon_instance, "_auth_name", "") or local_auth.get("name") or "").strip()
-                else:
-                    ag_email = (getattr(daemon_instance, "_auth_email", "") or local_auth.get("email") or "").strip()
-                    ag_name = (getattr(daemon_instance, "_auth_name", "") or local_auth.get("name") or "").strip()
-                ag_authenticated = bool(
-                    not ag_logged_out
-                    and (
-                        getattr(daemon_instance, "_auth_authenticated", False)
-                        or (local_auth.get("vscdb_present") and local_auth.get("signed_in") is True)
+            stream_headers_sent = False
+            try:
+                if req_path == "/assistant/macros":
+                    macros = db.get_macros()
+                    self._send_json(200, {"success": True, "data": macros})
+                    return
+                elif req_path == "/assistant/history":
+                    qs = parse_qs(parsed_url.query or "")
+                    q = (qs.get("q") or [""])[0]
+                    raw_lim = (qs.get("limit") or [""])[0]
+                    lim = int(raw_lim) if str(raw_lim).strip().isdigit() else None
+                    items = db.search_history(q, limit=lim) if q else db.get_history(limit=lim)
+                    self._send_json(200, {"success": True, "data": items})
+                    return
+                elif req_path == "/assistant/storage/stats":
+                    self._send_json(200, db.get_storage_stats())
+                    return
+                elif req_path == "/assistant/models":
+                    import assistant_service
+                    res = assistant_service.get_available_models_catalog()
+                    self._send_json(200, res)
+                    return
+                elif req_path == "/tts/voices":
+                    import edge_tts_service
+                    bundle = edge_tts_service.get_voices_bundle()
+                    self._send_json(200, bundle)
+                    return
+                elif req_path == "/status":
+                    llm_mod = _ensure_symbol("llm_refiner")
+                    ag_info = get_antigravity_status()
+                    local_auth = llm_mod.get_antigravity_local_auth_state()
+                    if not getattr(daemon_instance, "is_recording", False):
+                        daemon_instance.reconcile_auth_state(local_auth)
+                    ag_logged_out = bool(getattr(daemon_instance, "_auth_logged_out", False))
+                    if getattr(daemon_instance, "_connected_is_hub", False) and getattr(daemon_instance, "_auth_authenticated", False) and getattr(daemon_instance, "_auth_email", ""):
+                        ag_email = (getattr(daemon_instance, "_auth_email", "") or "").strip()
+                        ag_name = (getattr(daemon_instance, "_auth_name", "") or local_auth.get("name") or "").strip()
+                    else:
+                        ag_email = (getattr(daemon_instance, "_auth_email", "") or local_auth.get("email") or "").strip()
+                        ag_name = (getattr(daemon_instance, "_auth_name", "") or local_auth.get("name") or "").strip()
+                    ag_authenticated = bool(
+                        not ag_logged_out
+                        and (
+                            getattr(daemon_instance, "_auth_authenticated", False)
+                            or (local_auth.get("vscdb_present") and local_auth.get("signed_in") is True)
+                        )
                     )
-                )
-                status_payload = {
-                    "status": "ok",
-                    "app": "AntigravityFlow",
-                    "ls_connected": bool(daemon_instance.port and daemon_instance.csrf_token and ag_authenticated),
-                    "ls_port": daemon_instance.port if ag_authenticated else None,
-                    "recording": bool(daemon_instance.is_recording),
-                    "antigravity_installed": bool(ag_info.get("installed")),
-                    "antigravity_running": bool(ag_info.get("running")),
-                    "antigravity_source": ag_info.get("source"),
-                    "antigravity_authenticated": ag_authenticated,
-                    "antigravity_logged_out": ag_logged_out,
-                    "antigravity_email": ag_email if ag_authenticated else "",
-                    "antigravity_name": ag_name if ag_authenticated else "",
-                    "antigravity_download_url": ag_info.get("download_url", llm_mod.ANTIGRAVITY_DOWNLOAD_URL),
-                    "antigravity_website_url": ag_info.get("website_url", llm_mod.ANTIGRAVITY_WEBSITE_URL),
-                }
-                self._send_json(200, status_payload)
-                return
-            elif req_path == "/antigravity-status":
-                ag_info = get_antigravity_status(refresh=True)
-                self._send_json(200, {"success": True, **ag_info})
-                return
-            elif req_path == "/assistant/quota":
-                try:
-                    import quota_service
-                    res = quota_service.get_quota_summary()
-                except Exception as q_err:
-                    res = {"success": False, "error": str(q_err)}
-                self._send_json(200, res)
-                return
-            elif req_path == "/assistant/vocabulary":
-                import formatter
-                res = formatter.load_vocabulary()
-                self._send_json(200, {"success": True, "data": res})
-                return
-            elif req_path == "/assistant/screenshot":
-                import assistant_service
-                res = assistant_service.capture_screen()
-                self._send_json(200, res)
-                return
-            elif req_path == "/assistant/audio-devices":
-                qs = parse_qs(parsed_url.query or "")
-                do_refresh = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
-                devices_out = daemon_instance.list_audio_input_devices(refresh=do_refresh)
-                self._send_json(200, {
-                    "success": True,
-                    "devices": devices_out,
-                    "permission": get_microphone_permission_status(),
-                })
-                return
-            elif req_path == "/assistant/voice-stream":
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
-                self.send_header('Cache-Control', 'no-cache')
-                self.end_headers()
-                q = daemon_instance.register_voice_listener()
-                try:
-                    snap = daemon_instance.get_voice_snapshot()
-                    self.wfile.write((json.dumps(snap) + "\n").encode("utf-8"))
-                    self.wfile.flush()
-                    while not getattr(daemon_instance, "_shutting_down", False):
-                        try:
-                            evt = q.get(timeout=12.0)
-                        except queue.Empty:
-                            evt = {"type": "ping", "recording": bool(daemon_instance.is_recording)}
-                        self.wfile.write((json.dumps(evt) + "\n").encode("utf-8"))
+                    status_payload = {
+                        "status": "ok",
+                        "app": "AntigravityFlow",
+                        "frozen": bool(getattr(sys, "frozen", False)),
+                        "exe_sig": _DAEMON_EXE_SIG,
+                        "ls_connected": bool(daemon_instance.port and daemon_instance.csrf_token and ag_authenticated),
+                        "ls_port": daemon_instance.port if ag_authenticated else None,
+                        "recording": bool(daemon_instance.is_recording),
+                        "antigravity_installed": bool(ag_info.get("installed")),
+                        "antigravity_running": bool(ag_info.get("running")),
+                        "antigravity_source": ag_info.get("source"),
+                        "antigravity_authenticated": ag_authenticated,
+                        "antigravity_logged_out": ag_logged_out,
+                        "antigravity_email": ag_email if ag_authenticated else "",
+                        "antigravity_name": ag_name if ag_authenticated else "",
+                        "antigravity_download_url": ag_info.get("download_url", llm_mod.ANTIGRAVITY_DOWNLOAD_URL),
+                        "antigravity_website_url": ag_info.get("website_url", llm_mod.ANTIGRAVITY_WEBSITE_URL),
+                    }
+                    self._send_json(200, status_payload)
+                    return
+                elif req_path == "/antigravity-status":
+                    ag_info = get_antigravity_status(refresh=True)
+                    self._send_json(200, {"success": True, **ag_info})
+                    return
+                elif req_path == "/assistant/quota":
+                    try:
+                        import quota_service
+                        res = quota_service.get_quota_summary()
+                    except Exception as q_err:
+                        res = {"success": False, "error": str(q_err)}
+                    self._send_json(200, res)
+                    return
+                elif req_path == "/assistant/vocabulary":
+                    import formatter
+                    res = formatter.load_vocabulary()
+                    self._send_json(200, {"success": True, "data": res})
+                    return
+                elif req_path == "/assistant/screenshot":
+                    import assistant_service
+                    res = assistant_service.capture_screen()
+                    self._send_json(200, res)
+                    return
+                elif req_path == "/assistant/audio-devices":
+                    qs = parse_qs(parsed_url.query or "")
+                    do_refresh = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
+                    devices_out = daemon_instance.list_audio_input_devices(refresh=do_refresh)
+                    self._send_json(200, {
+                        "success": True,
+                        "devices": devices_out,
+                        "permission": get_microphone_permission_status(),
+                    })
+                    return
+                elif req_path == "/assistant/voice-stream":
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
+                    self.send_header('Cache-Control', 'no-cache')
+                    self.end_headers()
+                    stream_headers_sent = True
+                    q = daemon_instance.register_voice_listener()
+                    try:
+                        snap = daemon_instance.get_voice_snapshot()
+                        self.wfile.write((json.dumps(snap) + "\n").encode("utf-8"))
                         self.wfile.flush()
-                except Exception:
-                    pass
-                finally:
-                    daemon_instance.unregister_voice_listener(q)
-                return
-            elif req_path == "/livetalk/status":
-                lt_mgr = daemon_instance.get_livetalk_manager()
-                self._send_json(200, lt_mgr.get_status())
-                return
-            elif req_path == "/livetalk/events":
-                lt_mgr = daemon_instance.get_livetalk_manager()
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
-                self.send_header('Cache-Control', 'no-cache')
-                self.end_headers()
-                q = lt_mgr.register_listener()
-                try:
-                    snap = lt_mgr.get_status()
-                    snap["type"] = "status"
-                    self.wfile.write((json.dumps(snap, ensure_ascii=False) + "\n").encode("utf-8"))
-                    self.wfile.flush()
-                    while not getattr(daemon_instance, "_shutting_down", False):
-                        try:
-                            evt = q.get(timeout=12.0)
-                        except queue.Empty:
-                            evt = {"type": "ping", "active": bool(lt_mgr.active), "state": lt_mgr.state}
-                        self.wfile.write((json.dumps(evt, ensure_ascii=False) + "\n").encode("utf-8"))
+                        while not getattr(daemon_instance, "_shutting_down", False):
+                            try:
+                                evt = q.get(timeout=12.0)
+                            except queue.Empty:
+                                evt = {"type": "ping", "recording": bool(daemon_instance.is_recording)}
+                            self.wfile.write((json.dumps(evt) + "\n").encode("utf-8"))
+                            self.wfile.flush()
+                    except Exception:
+                        pass
+                    finally:
+                        daemon_instance.unregister_voice_listener(q)
+                    return
+                elif req_path == "/livetalk/status":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self._send_json(200, lt_mgr.get_status())
+                    return
+                elif req_path == "/livetalk/events":
+                    lt_mgr = daemon_instance.get_livetalk_manager()
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
+                    self.send_header('Cache-Control', 'no-cache')
+                    self.end_headers()
+                    stream_headers_sent = True
+                    q = lt_mgr.register_listener()
+                    try:
+                        snap = lt_mgr.get_status()
+                        snap["type"] = "status"
+                        self.wfile.write((json.dumps(snap, ensure_ascii=False) + "\n").encode("utf-8"))
                         self.wfile.flush()
-                except Exception:
-                    pass
-                finally:
-                    lt_mgr.unregister_listener(q)
-                return
-            elif req_path.startswith("/desktop/"):
-                qs = parse_qs(parsed_url.query or "")
-                code, resp = _dispatch_desktop_http(req_path, payload=None, qs=qs, daemon_instance=daemon_instance)
-                self._send_json(code, resp)
-                return
-            self._send_json(404, {"success": False, "error": "Not found"})
+                        while not getattr(daemon_instance, "_shutting_down", False):
+                            try:
+                                evt = q.get(timeout=12.0)
+                            except queue.Empty:
+                                evt = {"type": "ping", "active": bool(lt_mgr.active), "state": lt_mgr.state}
+                            self.wfile.write((json.dumps(evt, ensure_ascii=False) + "\n").encode("utf-8"))
+                            self.wfile.flush()
+                    except Exception:
+                        pass
+                    finally:
+                        lt_mgr.unregister_listener(q)
+                    return
+                elif req_path.startswith("/desktop/"):
+                    qs = parse_qs(parsed_url.query or "")
+                    code, resp = _dispatch_desktop_http(req_path, payload=None, qs=qs, daemon_instance=daemon_instance)
+                    self._send_json(code, resp)
+                    return
+                self._send_json(404, {"success": False, "error": "Not found"})
+            except Exception as e:
+                _append_crash_log(f"\n--- {time.ctime()} GET '{req_path}' error ---\n{traceback.format_exc()}\n")
+                if not stream_headers_sent:
+                    try:
+                        self._send_json(500, {"success": False, "error": str(e)})
+                    except Exception:
+                        pass
 
         def do_POST(self):
             if not self._authorize(require_token=True):
@@ -3106,7 +3141,20 @@ class DictationDaemon:
                 elif action == "mode_change":
                     self.switch_to_hands_free_mode(mode or "toggle", session_type)
             except Exception as lc_err:
+                _append_crash_log(f"\n--- {time.ctime()} lifecycle '{action}' error ---\n{traceback.format_exc()}\n")
                 print(f"[Daemon] Session lifecycle '{action}' error: {lc_err}")
+                if action in ("start", "stop", "cancel"):
+                    self.is_recording = False
+                    self.stop_requested.set()
+                    try:
+                        self.hotkey_mgr.sync_session_state(False)
+                    except Exception:
+                        pass
+                    if self.pill:
+                        try:
+                            self.pill.hide()
+                        except Exception:
+                            pass
 
     def enqueue_session_action(self, action: str, mode: str = None, session_type: str = None):
         if action in ("start", "mode_change") and (session_type or "dictate") != "ai" and self.is_livetalk_active():

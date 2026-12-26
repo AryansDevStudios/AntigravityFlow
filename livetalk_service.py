@@ -1095,7 +1095,7 @@ class LiveTalkManager:
             if pair not in candidates:
                 candidates.append(pair)
         if not candidates:
-            p, c = llm_refiner.discover_server(allow_start=True)
+            p, c = llm_refiner.discover_server(auto_start=True)
             if p and c:
                 candidates.append((p, c))
 

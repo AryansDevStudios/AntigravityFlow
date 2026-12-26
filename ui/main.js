@@ -517,6 +517,82 @@ function parseBackendJson(stdout) {
   }
 }
 
+let staleRestartPromise = null;
+let lastStaleRestartMs = 0;
+
+function getBackendExeSignature() {
+  if (!app.isPackaged) return '';
+  const exe = getBackendExecutable();
+  if (!exe || !fs.existsSync(exe)) return '';
+  try {
+    const st = fs.statSync(exe, { bigint: true });
+    return crypto.createHash('sha256').update(`${st.size}:${st.mtimeNs}`).digest('hex').slice(0, 24);
+  } catch (_) {
+    return '';
+  }
+}
+
+function isHealthMismatch(healthData) {
+  if (!app.isPackaged) return false;
+  const expectedSig = getBackendExeSignature();
+  if (!expectedSig) return false;
+  if (!healthData || typeof healthData !== 'object') return true;
+  if (healthData.frozen === false) return false;
+  const actualSig = String(healthData.exe_sig || '').trim();
+  return !actualSig || actualSig !== expectedSig;
+}
+
+async function restartStaleDaemonIfNeeded() {
+  if (isAppQuitting || !app.isPackaged) return false;
+  const now = Date.now();
+  if (now - lastStaleRestartMs < 8000) return false;
+  if (staleRestartPromise) return staleRestartPromise;
+  lastStaleRestartMs = now;
+  staleRestartPromise = (async () => {
+    try {
+      await new Promise((resolve) => {
+        const req = http.request({
+          hostname: '127.0.0.1',
+          port: 48198,
+          path: '/shutdown',
+          method: 'POST',
+          headers: daemonRequestHeaders({ 'Content-Type': 'application/json' }),
+          timeout: 600,
+        }, (res) => { res.resume(); resolve(); });
+        req.on('error', resolve);
+        req.on('timeout', () => { req.destroy(); resolve(); });
+        req.write(JSON.stringify({ source: 'electron' }));
+        req.end();
+      });
+      await new Promise((r) => setTimeout(r, 350));
+      if (process.platform === 'win32') {
+        const stillUp = await new Promise((resolve) => {
+          const r = http.request({ hostname: '127.0.0.1', port: 48198, path: '/health', method: 'GET', timeout: 250 }, (res) => {
+            res.resume();
+            resolve(res.statusCode === 200);
+          });
+          r.on('error', () => resolve(false));
+          r.on('timeout', () => { r.destroy(); resolve(false); });
+          r.end();
+        });
+        if (stillUp) {
+          await execFileAsync('taskkill', ['/IM', 'AntigravityFlowDaemon.exe', '/T', '/F'], 2000);
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }
+      isSpawningDaemon = false;
+      spawnedDaemonPid = null;
+      spawnDaemonProcess();
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      staleRestartPromise = null;
+    }
+  })();
+  return staleRestartPromise;
+}
+
 function checkDaemonReadyOnce(timeoutMs = 450) {
   return new Promise((resolve) => {
     const req = http.request({
@@ -526,10 +602,19 @@ function checkDaemonReadyOnce(timeoutMs = 450) {
       method: 'GET',
       timeout: timeoutMs
     }, (res) => {
-      res.resume();
-      const ok = res.statusCode === 200;
-      if (ok) isSpawningDaemon = false;
-      resolve(ok);
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => {
+        if (res.statusCode !== 200) return resolve(false);
+        let parsed = null;
+        try { parsed = JSON.parse(body || '{}'); } catch (_) {}
+        if (isHealthMismatch(parsed)) {
+          restartStaleDaemonIfNeeded().catch(() => {});
+          return resolve(false);
+        }
+        isSpawningDaemon = false;
+        resolve(true);
+      });
     });
     req.on('error', () => resolve(false));
     req.on('timeout', () => { req.destroy(); resolve(false); });
@@ -568,8 +653,18 @@ function ensureDaemonRunning() {
     method: 'GET',
     timeout: 500
   }, (res) => {
-    res.resume();
-    if (res.statusCode === 200) isSpawningDaemon = false;
+    let body = '';
+    res.on('data', (c) => { body += c; });
+    res.on('end', () => {
+      if (res.statusCode !== 200) return;
+      let parsed = null;
+      try { parsed = JSON.parse(body || '{}'); } catch (_) {}
+      if (isHealthMismatch(parsed)) {
+        restartStaleDaemonIfNeeded().catch(() => {});
+        return;
+      }
+      isSpawningDaemon = false;
+    });
   });
   pingReq.on('error', () => {
     if (!isAppQuitting) spawnDaemonProcess();
