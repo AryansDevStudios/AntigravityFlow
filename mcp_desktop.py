@@ -296,13 +296,13 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             "draw_marks": bool(a.get("draw_marks", True)),
             "quality": int(a.get("quality") if a.get("quality") is not None else 78),
             "include_b64": True,
-        }, timeout=10.0)
+        }, timeout=30.0)
         return _image_to_content(res), not bool(res.get("success"))
 
     if name == "desktop_camera":
         res = _call_daemon("POST", "/desktop/camera", {
             "prefer_index": int(a.get("prefer_index") if a.get("prefer_index") is not None else -1),
-        }, timeout=20.0)
+        }, timeout=45.0)
         return _image_to_content(res), not bool(res.get("success"))
 
     if name == "desktop_launch":
@@ -312,13 +312,13 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             "title_hint": str(a.get("title_hint") or ""),
             "process_hint": str(a.get("process_hint") or ""),
             "wait_sec": float(a.get("wait_sec") if a.get("wait_sec") is not None else 4.0),
-        }, timeout=15.0)
+        }, timeout=60.0)
         return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
 
     if name == "desktop_livetalk":
         res = _call_daemon("POST", "/desktop/livetalk", {
             "action": str(a.get("action") or "end_call"),
-        }, timeout=5.0)
+        }, timeout=15.0)
         return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
 
     if name == "desktop_click":
@@ -412,7 +412,7 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             "steps": steps,
             "stop_on_error": bool(a.get("stop_on_error", True)),
             "default_delay_ms": int(a.get("default_delay_ms") if a.get("default_delay_ms") is not None else 45),
-        }, timeout=180.0)
+        }, timeout=600.0)
         for item in reversed(res.get("results") or []):
             if item.get("image_b64"):
                 res["image_b64"] = item.pop("image_b64")
@@ -430,9 +430,9 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             payload["delta"] = a["delta"]
         if a.get("device") is not None:
             payload["device"] = str(a["device"])
-        res = _call_daemon("POST", "/desktop/sound", payload, timeout=10.0)
+        res = _call_daemon("POST", "/desktop/sound", payload, timeout=30.0)
         if a.get("inspect_after"):
-            shot = _call_daemon("POST", "/desktop/inspect", {"include_b64": True}, timeout=12.0)
+            shot = _call_daemon("POST", "/desktop/inspect", {"include_b64": True}, timeout=30.0)
             if shot.get("image_b64"):
                 res["image_b64"] = shot["image_b64"]
                 res["mime_type"] = shot.get("mime_type", "image/jpeg")
@@ -442,45 +442,45 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
     if name == "desktop_window":
         act = str(a.get("action") or "").strip().lower()
         if act in ("list", "windows"):
-            res = _call_daemon("GET", "/desktop/windows", timeout=5.0)
+            res = _call_daemon("GET", "/desktop/windows", timeout=20.0)
         elif act == "clipboard_read":
-            res = _call_daemon("GET", "/desktop/clipboard", timeout=5.0)
+            res = _call_daemon("GET", "/desktop/clipboard", timeout=20.0)
         elif act == "focus":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "focus",
                 "title": str(a.get("title") or ""),
                 "process": str(a.get("process") or ""),
-            }, timeout=5.0)
+            }, timeout=20.0)
         elif act in ("close", "close_window"):
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "close_window",
                 "title": str(a.get("title") or ""),
                 "process": str(a.get("process") or ""),
-            }, timeout=8.0)
+            }, timeout=25.0)
         elif act == "elements":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "elements",
                 "window_title": str(a.get("title") or ""),
                 "include_text": bool(a.get("include_text", False)),
-            }, timeout=5.0)
+            }, timeout=25.0)
         elif act == "hotkey":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "hotkey",
                 "keys": str(a.get("keys") or ""),
                 "window_title": str(a.get("title") or ""),
                 "process": str(a.get("process") or ""),
-            }, timeout=6.0)
+            }, timeout=25.0)
         elif act == "scroll":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "scroll",
                 "delta_y": int(a.get("delta_y") if a.get("delta_y") is not None else -4),
                 **({"x": a["x"], "y": a["y"]} if a.get("x") is not None and a.get("y") is not None else {}),
-            }, timeout=6.0)
+            }, timeout=25.0)
         elif act == "media":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "media",
                 "command": str(a.get("command") or "play_pause"),
-            }, timeout=5.0)
+            }, timeout=20.0)
         elif act == "sound":
             sp = {"action": str(a.get("command") or "status")}
             if a.get("level") is not None:
@@ -489,7 +489,7 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
                 sp["delta"] = a["delta"]
             if a.get("device") is not None:
                 sp["device"] = str(a["device"])
-            res = _call_daemon("POST", "/desktop/sound", sp, timeout=10.0)
+            res = _call_daemon("POST", "/desktop/sound", sp, timeout=30.0)
         else:
             res = {"success": False, "error": f"Unknown action '{act}'"}
         return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))

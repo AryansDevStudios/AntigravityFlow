@@ -1462,7 +1462,7 @@
     let activeSystemInstruction = '';
     let savedPresets = {};
     let currentThemeSetting = 'auto';
-    let currentExecutionMode = 'review_dangerous';
+    let currentExecutionMode = 'unrestricted';
     let isSystemCommandsEnabled = true;
     let ttsAutoSpeakVoice = true;
     let isScreenVisionEnabled = true;
@@ -3989,7 +3989,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     function applyExecutionModeUI(mode, enabled = true) {
-      currentExecutionMode = mode || 'review_dangerous';
+      currentExecutionMode = mode || 'unrestricted';
       isSystemCommandsEnabled = Boolean(enabled);
       const meta = getExecModeMeta(currentExecutionMode, isSystemCommandsEnabled);
       if (policyExecMode) {
@@ -4147,7 +4147,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (policyEnableCmds && cfg.enable_system_commands !== undefined) {
         policyEnableCmds.checked = cfg.enable_system_commands !== false;
       }
-      applyExecutionModeUI(cfg.ai_execution_mode || 'review_dangerous', cfg.enable_system_commands !== false);
+      applyExecutionModeUI(cfg.ai_execution_mode || 'unrestricted', cfg.enable_system_commands !== false);
       setActivePresetUI(activeMode);
     }
 
@@ -4630,7 +4630,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
     if (policyExecMode) {
       policyExecMode.addEventListener('change', async () => {
-        const nextExecMode = policyExecMode.value || 'review_dangerous';
+        const nextExecMode = policyExecMode.value || 'unrestricted';
         if (policyEnableCmds && !policyEnableCmds.checked) policyEnableCmds.checked = true;
         applyExecutionModeUI(nextExecMode, true);
         if (window.api && window.api.saveConfig) {

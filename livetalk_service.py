@@ -198,7 +198,7 @@ def encode_voice_setup_asr_hints(hints: list) -> bytes:
     return bytes(out)
 
 
-def build_vocabulary_asr_hints(max_items: int = 80) -> dict:
+def build_vocabulary_asr_hints(max_items: int = 300) -> dict:
     """Collects user custom vocabulary corrections, speech macro triggers, and phonetic hints."""
     vocab = {}
     try:
@@ -219,7 +219,7 @@ def build_vocabulary_asr_hints(max_items: int = 80) -> dict:
         else:
             default_pairs.append((ks, vs))
 
-    ordered_pairs = (custom_pairs + default_pairs)[:max(10, int(max_items or 80))]
+    ordered_pairs = (custom_pairs + default_pairs)[:max(10, int(max_items or 300))]
     macro_triggers = []
     try:
         for row in (db.get_macros() or []):
@@ -236,7 +236,7 @@ def build_vocabulary_asr_hints(max_items: int = 80) -> dict:
         if low not in seen:
             seen.add(low)
             terms.append(target)
-    for trig in macro_triggers[:25]:
+    for trig in macro_triggers[:100]:
         low = trig.lower()
         if low not in seen:
             seen.add(low)
@@ -733,7 +733,7 @@ _LIVETALK_WS_RULE_TEXT = (
 def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
     """Builds always-on desktop automation & live vocabulary ASR hint rules for the LiveTalk workspace."""
     ps_prefix = f'powershell -NoProfile -ExecutionPolicy Bypass -File "{flow_script_path}"'
-    hints = build_vocabulary_asr_hints(max_items=80)
+    hints = build_vocabulary_asr_hints(max_items=300)
     pair_lines = []
     for spoken, target in (hints.get("pairs") or [])[:45]:
         if spoken.lower() != target.lower():
@@ -780,9 +780,9 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         "3. **Verify BEFORE Claiming Done (Especially on Long Calls):** NEVER say 'Sent', 'Opened', 'Playing', 'Closed', 'Clicked', or 'Changed' until AFTER YOUR tool call returned `success: true` AND you confirmed the effect (`desktop_inspect` screenshot for messages/videos/UI, `desktop_sound(action=\"status\")` for audio, or active window focus check). Never guess from memory or checkpoints.\n"
         "4. **Zero-Screenshot UIA First, Then Visual Verify:** For known buttons, browser tabs (`control_type=\"TabItem\"`), Taskbar buttons (`window_title=\"Taskbar\"`), or named controls, try `desktop_click` or `elements` first; if ambiguous or after typing/clicking in chats/videos, call `desktop_inspect(window_only=True)` to verify.\n"
         "5. **Never spawn GUI apps with `Start-Process` or `& chrome`:** Always use `desktop_launch` (or `flow.ps1 launch`) so launched apps stay alive.\n"
-        "6. **Ending LiveTalk vs Closing External Apps:**\n"
-        "   - To end THIS voice call: call `desktop_livetalk(action=\"end\")` (or `flow.ps1 end`). NEVER click LiveTalk's End button and NEVER press `Alt+F4`.\n"
-        "   - To close external apps: call `desktop_window(action=\"close\", title=\"...\")` — NEVER press blind `Alt+F4`.\n"
+        "6. **Ending LiveTalk vs Closing Windows:**\n"
+        "   - To end THIS voice call: call `desktop_livetalk(action=\"end\")` (or `flow.ps1 end`).\n"
+        "   - To close any window or app: call `desktop_window(action=\"close\", title=\"...\")` or `desktop_window(action=\"hotkey\", keys=\"alt+f4\")` cleanly with no blocks.\n"
         "7. **Chat Apps (WhatsApp / Unigram / Telegram) & Media:** Focus target window explicitly, click the exact contact/message field (`desktop_click(name=\"<contact>\", window_title=\"WhatsApp\")`), send/type via `desktop_type(target_name=\"Type a message\", window_title=\"WhatsApp\", text=\"<msg>\", press_enter=True, inspect_after=True)`, and verify via `desktop_inspect(title=..., window_only=True)` before saying sent.\n"
         "8. **Natural Tone:** Keep spoken updates direct, crisp, and aligned with the user's casual Hinglish/Hindi style.\n"
         + vocab_block
@@ -1967,7 +1967,7 @@ class LiveTalkManager:
                         detail = str(cand).strip()
                         break
 
-        return detail[:140], output[:220], exit_code
+        return detail[:240], output[:600], exit_code
 
     def _cascade_step_watcher(self, gen: int):
         """Observes Thinker thinking, tool calls, outputs, replies, and pending approvals with adaptive cadence."""
@@ -1985,7 +1985,7 @@ class LiveTalkManager:
                         self._ls_csrf,
                         "GetCascadeTrajectorySteps",
                         {"cascadeId": cid, "stepOffset": 0},
-                        timeout=2.0,
+                        timeout=5.0,
                     )
                     if ok and isinstance(data, dict):
                         steps = data.get("steps") or []
@@ -2090,8 +2090,8 @@ class LiveTalkManager:
                                     "done": "DONE" in status,
                                     "error": "ERROR" in status,
                                 })
-                        recent_steps = compact[-8:]
-                        trimmed_thought = latest_thinking[-900:] if latest_thinking else ""
+                        recent_steps = compact[-20:]
+                        trimmed_thought = latest_thinking[-3000:] if latest_thinking else ""
                         sig = repr((recent_steps, waiting_item, trimmed_thought, active_thinking))
                         if sig != last_sig:
                             last_sig = sig

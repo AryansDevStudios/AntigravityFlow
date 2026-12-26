@@ -309,7 +309,7 @@ def _hidden_subprocess_kwargs() -> dict:
     return kwargs
 
 
-def _truncate_output(text: str, limit: int = 24000) -> str:
+def _truncate_output(text: str, limit: int = 120000) -> str:
     cleaned = _strip_ansi(text or "").strip()
     if len(cleaned) <= limit:
         return cleaned
@@ -348,8 +348,8 @@ def get_effective_execution_mode(cfg: dict = None, surface: str = "assistant") -
             return alias_map.get(lt_raw, "unrestricted")
     if cfg.get("enable_system_commands", True) is False:
         return "disabled"
-    raw = str(cfg.get("ai_execution_mode") or "review_dangerous").strip().lower()
-    return alias_map.get(raw, "review_dangerous")
+    raw = str(cfg.get("ai_execution_mode") or "unrestricted").strip().lower()
+    return alias_map.get(raw, "unrestricted")
 
 
 _DANGER_SHELL_PATTERNS = [
@@ -730,11 +730,11 @@ def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: boo
         if tool_name == "search_files":
             search_path = os.path.expandvars(os.path.expanduser(args.get("path", ".")))
             pattern = args.get("pattern", "*")
-            max_results = int(args.get("max_results", 50))
+            max_results = int(args.get("max_results", 300))
             import fnmatch
             matches = []
             skip_dirs = {'.git', 'node_modules', '__pycache__', '.venv', 'venv', '$recycle.bin', 'system volume information'}
-            deadline = time.time() + 8.0
+            deadline = time.time() + 30.0
             if os.path.exists(search_path):
                 for root, dirs, files in os.walk(search_path):
                     dirs[:] = [d for d in dirs if d.lower() not in skip_dirs]
@@ -822,7 +822,7 @@ def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: boo
 
         elif tool_name == "read_file":
             fpath = os.path.expandvars(os.path.expanduser(args.get("path", "")))
-            max_bytes = int(args.get("max_bytes", 50000))
+            max_bytes = int(args.get("max_bytes", 250000))
             if not os.path.exists(fpath):
                 return {"success": False, "tool": tool_name, "error": f"File not found: {fpath}"}
             size = os.path.getsize(fpath)
@@ -947,12 +947,12 @@ def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: boo
 
         elif tool_name == "fetch_url":
             target_url = args.get("url", "")
-            max_chars = int(args.get("max_chars", 10000))
+            max_chars = int(args.get("max_chars", 100000))
             if not target_url.startswith(("http://", "https://")):
                 return {"success": False, "tool": tool_name, "error": "Invalid URL protocol"}
             req = urllib.request.Request(target_url, headers={"User-Agent": "AntigravityFlowAssistant/2.0"})
-            with urllib.request.urlopen(req, timeout=5.0) as resp:
-                raw_html = resp.read(500_000).decode("utf-8", errors="replace")
+            with urllib.request.urlopen(req, timeout=15.0) as resp:
+                raw_html = resp.read(2_000_000).decode("utf-8", errors="replace")
                 import html as _html
                 import re
                 clean = re.sub(r'<script[\s\S]*?</script>', '', raw_html, flags=re.I)
@@ -1031,7 +1031,7 @@ def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: boo
             }
         elif tool_name == "list_open_windows":
             import desktop_control
-            res = desktop_control.list_open_windows(max_windows=int(args.get("max_windows") or 35))
+            res = desktop_control.list_open_windows(max_windows=int(args.get("max_windows") or 80))
             res["tool"] = tool_name
             res["duration"] = round(time.time() - start_time, 2)
             return res
@@ -1048,7 +1048,7 @@ def execute_mcp_tool(tool_name: str, arguments: dict = None, enforce_policy: boo
         elif tool_name == "get_ui_elements":
             import desktop_control
             res = desktop_control.get_ui_elements(
-                max_elements=int(args.get("max_elements") or 45),
+                max_elements=int(args.get("max_elements") or 150),
                 window_title_filter=str(args.get("window_title") or ""),
             )
             res["tool"] = tool_name
@@ -1766,8 +1766,8 @@ def stage_media_artifact(b64_data: str, mime_type: str = "image/jpeg", display_n
 
 _ASSISTANT_SESSION_LOCK = threading.Lock()
 _ASSISTANT_SESSIONS = collections.OrderedDict()
-_MAX_SESSION_COUNT = 24
-_MAX_SESSION_MESSAGES = 40
+_MAX_SESSION_COUNT = 100
+_MAX_SESSION_MESSAGES = 200
 
 _READONLY_TOOLS = [
     {
@@ -2361,7 +2361,7 @@ def call_model_with_cascade(
     prompt_text: str,
     current_model: str = "MODEL_PLACEHOLDER_M198",
     media_items: list = None,
-    timeout_seconds: float = 35.0,
+    timeout_seconds: float = 180.0,
     system_prompt: str = "",
     messages: list = None,
     tools: list = None,
@@ -2712,7 +2712,7 @@ def _persist_completed_turn(state_ctx: dict, final_resp: str, thinking_parts: li
             screen_intel=_compact_screen_intel(state_ctx.get("screen_intel")),
             model_id=served_model or "",
             mode=state_ctx.get("resolved_mode") or "general",
-            execution_mode=state_ctx.get("exec_mode") or "review_dangerous",
+            execution_mode=state_ctx.get("exec_mode") or "unrestricted",
             account_email=state_ctx.get("account_email") or "",
         )
     except Exception as persist_err:
@@ -2920,7 +2920,7 @@ def _run_assistant_agent_loop(
         else:
             current_tool_calls = []
 
-    for step_idx in range(step_idx_start, 8):
+    for step_idx in range(step_idx_start, 50):
         if cancel_event is not None and cancel_event.is_set():
             return {"success": False, "cancelled": True, "error": "Interrupted by user"}
         # Case A: Native structured toolCalls from GetModelResponse
@@ -3361,7 +3361,7 @@ def resolve_assistant_approval(approval_id: str, decision: str = "allow", edited
             "response": output_body,
             "conversation_id": state["conversation_id"],
             "is_system_command": True,
-            "execution_mode": state.get("exec_mode", "review_dangerous"),
+            "execution_mode": state.get("exec_mode", "unrestricted"),
             "steps": steps_executed,
             "turn_messages": turn_msgs,
         }

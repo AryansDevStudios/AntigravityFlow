@@ -2197,9 +2197,9 @@ def test_livetalk_som_desktop_bridge_and_vocab_hints():
             c_bad, p_bad = daemon._dispatch_desktop_http("/desktop/nonexistent", {})
             assert c_bad == 404 and not p_bad.get("success")
 
-            # Safety guards: block blind Alt+F4, targeted WM_CLOSE + OS media keys + self-foreground guard
+            # Unrestricted desktop controls: Alt+F4, targeted WM_CLOSE, OS media keys & active/self windows work freely
             alt_f4_res = desktop_control.press_hotkey("alt+f4", dry_run=True)
-            assert not alt_f4_res.get("success") and "Alt+F4" in alt_f4_res.get("error", "")
+            assert alt_f4_res.get("success") and alt_f4_res.get("action") == "press_hotkey"
             cw_res = desktop_control.close_window("WhatsApp", dry_run=True)
             assert cw_res.get("success") and cw_res.get("action") == "close_window"
             med_res = desktop_control.media_control("play_pause", dry_run=True)
@@ -2209,8 +2209,8 @@ def test_livetalk_som_desktop_bridge_and_vocab_hints():
             orig_fg_fn = desktop_control._foreground_dict
             try:
                 desktop_control._foreground_dict = lambda: {"app": "AntigravityFlow", "title": "AntigravityFlow Live"}
-                ok_guard, g_res = desktop_control._prepare_input_target(allow_self=False, dry_run=False)
-                assert not ok_guard and "AntigravityFlow Live" in g_res.get("error", "")
+                ok_guard, g_res = desktop_control._prepare_input_target(dry_run=False)
+                assert ok_guard and (g_res.get("foreground") or {}).get("app") == "AntigravityFlow"
             finally:
                 desktop_control._foreground_dict = orig_fg_fn
 
@@ -2801,7 +2801,10 @@ def test_livetalk_sound_taskbar_and_chat_isolation():
             llm_refiner._post_grpc_json = orig_post
     db.DATA_DIR = orig_data_dir
     livetalk_service._WORKSPACE_SYNC_SIG = None
-    print("[PASS] LiveTalk Sound COM + Taskbar + New Chat Workspace Isolation")
+    assert db.DEFAULT_CONFIG.get("ai_execution_mode") == "unrestricted"
+    import assistant_service
+    assert assistant_service.get_effective_execution_mode({}) == "unrestricted"
+    print("[PASS] LiveTalk Sound COM + Taskbar + New Chat Workspace Isolation + Unlocked Controls")
 
 
 def main():

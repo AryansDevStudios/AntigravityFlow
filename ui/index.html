@@ -4661,7 +4661,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setCheck('cfg-cascade-enabled', cfg.enable_context_cascade !== false);
 
       // Sync AI Policy mirror checkboxes with General Settings master switches
-      const execModeVal = cfg.ai_execution_mode || 'review_dangerous';
+      const execModeVal = cfg.ai_execution_mode || 'unrestricted';
       const cmdsEnabled = cfg.enable_system_commands !== false;
       setCheck('ai-mirror-system-commands', cmdsEnabled);
       setVal('ai-mirror-exec-mode', execModeVal);
@@ -5042,7 +5042,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const sysCommands = sysCommandsEl ? sysCommandsEl.checked : (currentConfig.enable_system_commands !== false);
 
       const mirrorExecEl = document.getElementById('ai-mirror-exec-mode');
-      const execMode = currentConfig.ai_execution_mode || (mirrorExecEl ? mirrorExecEl.value : 'review_dangerous') || 'review_dangerous';
+      const execMode = currentConfig.ai_execution_mode || (mirrorExecEl ? mirrorExecEl.value : 'unrestricted') || 'unrestricted';
 
       const cmdTimeoutEl = document.getElementById('cfg-command-timeout');
       const parsedCmdTimeout = cmdTimeoutEl ? parseInt(cmdTimeoutEl.value, 10) : (currentConfig.command_timeout_seconds !== undefined ? Number(currentConfig.command_timeout_seconds) : 0);
@@ -5435,7 +5435,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (el) {
         el.addEventListener('change', async () => {
           if (id === 'cfg-enable-system-commands') {
-            applyExecutionModeUI(currentConfig.ai_execution_mode || 'review_dangerous', el.checked);
+            applyExecutionModeUI(currentConfig.ai_execution_mode || 'unrestricted', el.checked);
           } else if (id === 'cfg-app-profiles-enabled') {
             const box = document.getElementById('app-profiles-list');
             if (box) box.classList.toggle('opacity-45', !el.checked);
@@ -5597,7 +5597,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     function applyExecutionModeUI(modeVal, cmdsEnabled = true) {
-      const mode = modeVal || 'review_dangerous';
+      const mode = modeVal || 'unrestricted';
       const panel = document.getElementById('exec-mode-panel');
       if (panel) {
         panel.classList.toggle('opacity-50', !cmdsEnabled);
@@ -5636,7 +5636,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
     document.querySelectorAll('.btn-exec-mode').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextMode = btn.dataset.execMode || 'review_dangerous';
+        const nextMode = btn.dataset.execMode || 'unrestricted';
         currentConfig.ai_execution_mode = nextMode;
         const sysEl = document.getElementById('cfg-enable-system-commands');
         if (sysEl && !sysEl.checked) {
@@ -5652,7 +5652,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const mirrorExecSelect = document.getElementById('ai-mirror-exec-mode');
     if (mirrorExecSelect) {
       mirrorExecSelect.addEventListener('change', () => {
-        const nextMode = mirrorExecSelect.value || 'review_dangerous';
+        const nextMode = mirrorExecSelect.value || 'unrestricted';
         currentConfig.ai_execution_mode = nextMode;
         applyExecutionModeUI(nextMode, document.getElementById('cfg-enable-system-commands')?.checked !== false);
         saveAllConfig();
@@ -8382,7 +8382,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     let onboardingStep = 1;
     let obSelectedNoise = 0.0065;
     let obSelectedStyle = 'raw';
-    let obSelectedExecMode = 'review_dangerous';
+    let obSelectedExecMode = 'unrestricted';
     let hasAutoOpenedOnboardingThisSession = false;
 
     function isOnboardingModalOpen() {
@@ -8543,7 +8543,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setC('ob-tts-autospeak', cfg.tts_auto_speak_voice !== false);
       setC('ob-screen-vision', cfg.enable_screen_vision !== false);
       setV('ob-screen-res', String(cfg.screen_capture_resolution || '720p').toLowerCase());
-      obSelectedExecMode = cfg.ai_execution_mode || 'review_dangerous';
+      obSelectedExecMode = cfg.ai_execution_mode || 'unrestricted';
       const setSelectClosest = (id, numVal, fallback) => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -8609,7 +8609,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         nextCfg.tts_auto_speak_voice = document.getElementById('ob-tts-autospeak')?.checked !== false;
         nextCfg.enable_screen_vision = document.getElementById('ob-screen-vision')?.checked !== false;
         nextCfg.screen_capture_resolution = document.getElementById('ob-screen-res')?.value || '720p';
-        nextCfg.ai_execution_mode = obSelectedExecMode || 'review_dangerous';
+        nextCfg.ai_execution_mode = obSelectedExecMode || 'unrestricted';
         const intOr = (id, fb) => {
           const n = parseInt(document.getElementById(id)?.value || '', 10);
           return Number.isFinite(n) && n >= 0 ? n : fb;
@@ -8668,7 +8668,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     });
     document.querySelectorAll('.ob-exec-preset').forEach((btn) => {
       btn.addEventListener('click', () => {
-        obSelectedExecMode = btn.dataset.obExec || 'review_dangerous';
+        obSelectedExecMode = btn.dataset.obExec || 'unrestricted';
         syncOnboardingExecSelection();
       });
     });

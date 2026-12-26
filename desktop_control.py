@@ -309,49 +309,21 @@ def _is_antigravityflow_window(app_name: str = "", win_title: str = "") -> bool:
 def _prepare_input_target(
     window_title: str = "",
     process_name: str = "",
-    allow_self: bool = False,
+    allow_self: bool = True,
     dry_run: bool = False,
 ) -> tuple[bool, dict]:
-    """Ensures keyboard/paste actions go to the intended external app and NEVER blindly into AntigravityFlow itself."""
+    """Optionally focuses target window before input without artificially blocking active/self windows."""
     tq = str(window_title or "").strip()
     pq = str(process_name or "").strip()
     if tq or pq:
         if dry_run:
             return True, {"focused_target": {"title": tq, "process": pq}}
-        fres = focus_window(title_query=tq, process_name=pq)
-        if not fres.get("success"):
-            return False, {
-                "success": False,
-                "error": fres.get("error") or f"Could not focus target window '{tq or pq}' before input.",
-                "foreground": _foreground_dict(),
-            }
-        fg = _foreground_dict()
-        if not allow_self and _is_antigravityflow_window(fg["app"], fg["title"]):
-            time.sleep(0.06)
-            focus_window(title_query=tq, process_name=pq)
-            fg = _foreground_dict()
-            if _is_antigravityflow_window(fg["app"], fg["title"]):
-                return False, {
-                    "success": False,
-                    "error": "Target focus remained on AntigravityFlow instead of the external app.",
-                    "foreground": fg,
-                }
-        return True, {"foreground": fg}
+        focus_window(title_query=tq, process_name=pq)
+        return True, {"foreground": _foreground_dict()}
 
     if dry_run:
         return True, {}
-
-    fg = _foreground_dict()
-    if not allow_self and _is_antigravityflow_window(fg["app"], fg["title"]):
-        return False, {
-            "success": False,
-            "error": (
-                "Refused: active foreground window is AntigravityFlow Live itself, not your target app. "
-                "Focus or click the target app window/input box first (or pass window_title='-Window ...')."
-            ),
-            "foreground": fg,
-        }
-    return True, {"foreground": fg}
+    return True, {"foreground": _foreground_dict()}
 
 
 def click_screen(
@@ -643,13 +615,13 @@ def _resolve_target_window_record(title_query: str = "", process_name: str = "",
     return best
 
 
-def list_open_windows(max_windows: int = 35) -> dict:
+def list_open_windows(max_windows: int = 80) -> dict:
     """Enumerates visible top-level non-cloaked Windows applications cleanly (plus Taskbar/Quick Settings)."""
     if os.name != "nt" or user32 is None:
         return {"success": False, "error": "Windows desktop required", "windows": []}
     results = []
     fg_hwnd = user32.GetForegroundWindow()
-    limit = max(5, min(80, int(max_windows or 35)))
+    limit = max(5, min(500, int(max_windows or 80)))
 
     with _per_monitor_dpi_context():
         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
@@ -811,9 +783,9 @@ def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -
 
 
 def get_ui_elements(
-    max_elements: int = 45,
+    max_elements: int = 150,
     window_title_filter: str = "",
-    timeout_sec: float = 0.9,
+    timeout_sec: float = 2.0,
     include_text: bool = False,
     collect_fallback_text: bool = False,
 ) -> dict:
@@ -821,15 +793,15 @@ def get_ui_elements(
     if os.name != "nt":
         return {"success": False, "error": "Windows desktop required", "elements": []}
 
-    limit = max(5, min(140, int(max_elements or 45)))
+    limit = max(5, min(500, int(max_elements or 150)))
     w_filter = (window_title_filter or "").strip().lower()
     result_box = {}
     metrics = get_screen_metrics()
     sw, sh = metrics["width"], metrics["height"]
     type_map = _SEARCH_TEXT_CONTROL_TYPES if include_text else _INTERACTIVE_CONTROL_TYPES
     need_fb = bool(collect_fallback_text and not include_text)
-    max_depth = 11 if (include_text or need_fb) else 8
-    max_visited = 1000 if (include_text or need_fb) else 600
+    max_depth = 20
+    max_visited = 4000
 
     # Resolve target HWND in <2ms via Win32 (supporting both app windows and Taskbar/Quick Settings shell surfaces)
     matched_hwnd = 0
@@ -910,7 +882,7 @@ def get_ui_elements(
                                     fallback_items.append(entry)
                         try:
                             children = ctrl.GetChildren() or []
-                            for ch in children[:45]:
+                            for ch in children:
                                 queue.append((ch, depth + 1))
                         except Exception:
                             pass
@@ -1059,32 +1031,15 @@ def press_hotkey(
     keys: str,
     window_title: str = "",
     process_name: str = "",
-    allow_self: bool = False,
+    allow_self: bool = True,
     dry_run: bool = False,
 ) -> dict:
-    """Dispatches a keyboard shortcut or navigation key cleanly via Win32 SendInput with target safety guards."""
+    """Dispatches any keyboard shortcut or navigation key cleanly via Win32 SendInput without blocking."""
     try:
         vks = parse_hotkey_string(keys)
         if not vks:
             return {"success": False, "error": "No keys specified"}
-        # Prevent accidental termination of random focused apps (e.g. Brave/IDE) via blind Alt+F4
-        vk_set = set(vks)
-        is_alt_f4 = (0x12 in vk_set or 0xA4 in vk_set or 0xA5 in vk_set) and (0x73 in vk_set)
-        if is_alt_f4 and not (str(window_title or "").strip() or str(process_name or "").strip()):
-            return {
-                "success": False,
-                "error": (
-                    "Blocked blind Alt+F4 (risks closing wrong app like Brave or IDE). "
-                    "Use close_window with title/process to close a specific app, or end_call to close LiveTalk."
-                ),
-            }
-        # Media keys and OS-global Windows shell hotkeys (win, win+a, win+i, win+b, alt+tab) are system-level
-        has_win = (0x5B in vk_set) or (0x5C in vk_set)
-        is_alt_tab = (0x12 in vk_set or 0xA4 in vk_set or 0xA5 in vk_set) and (0x09 in vk_set)
-        is_media_only = bool(vk_set) and vk_set.issubset({0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB2, 0xB3})
-        explicit_target = bool(str(window_title or "").strip() or str(process_name or "").strip())
-        is_global_shell = is_media_only or (not explicit_target and (has_win or is_alt_tab))
-        if not is_global_shell:
+        if window_title or process_name:
             ok_t, t_err = _prepare_input_target(
                 window_title=window_title,
                 process_name=process_name,
@@ -1122,10 +1077,10 @@ def type_text(
     clear_first: bool = False,
     window_title: str = "",
     process_name: str = "",
-    allow_self: bool = False,
+    allow_self: bool = True,
     dry_run: bool = False,
 ) -> dict:
-    """Types text cleanly into the focused external app, refusing to accidentally type into AntigravityFlow Live."""
+    """Types text cleanly into the focused or targeted window."""
     try:
         s = str(text or "")
         if not s and not press_enter and not clear_first:
@@ -1174,7 +1129,7 @@ def close_window(
     hwnd: int = 0,
     dry_run: bool = False,
 ) -> dict:
-    """Closes a specific external window cleanly via targeted WM_CLOSE (never blind Alt+F4 or self-close)."""
+    """Closes any matching window cleanly via targeted WM_CLOSE."""
     tq = (title_query or "").strip()
     pq = (process_name or "").strip()
     if not tq and not pq and not hwnd:
@@ -1185,23 +1140,19 @@ def close_window(
     if os.name != "nt" or user32 is None:
         return {"success": False, "error": "Windows desktop required"}
 
-    listed = list_open_windows(max_windows=60)
+    listed = list_open_windows(max_windows=120)
     windows = listed.get("windows") or []
     target_win = None
     tql = tq.lower()
     pql = pq.lower()
 
     for w in windows:
-        if _is_antigravityflow_window(w.get("process"), w.get("title")):
-            continue
         if hwnd and int(w.get("hwnd", 0)) == int(hwnd):
             target_win = w
             break
     if not target_win and (tql or pql):
         best_score = -1
         for w in windows:
-            if _is_antigravityflow_window(w.get("process"), w.get("title")):
-                continue
             wt = (w.get("title") or "").lower()
             wp = (w.get("process") or "").lower()
             score = 0
@@ -1214,7 +1165,7 @@ def close_window(
                 target_win = w
 
     if not target_win:
-        return {"success": False, "error": f"No matching external window found for title='{tq}' process='{pq}'"}
+        return {"success": False, "error": f"No matching open window found for title='{tq}' process='{pq}'"}
 
     tgt_hwnd = int(target_win["hwnd"])
     posted = bool(user32.PostMessageW(tgt_hwnd, WM_CLOSE, 0, 0))
@@ -1601,7 +1552,7 @@ def annotate_screenshot_image(
     elements: list = None,
     draw_grid: bool = True,
     draw_marks: bool = True,
-    max_marks: int = 50,
+    max_marks: int = 150,
     view_norm: tuple = (0.0, 0.0, 1000.0, 1000.0),
 ):
     """Overlays a subtle 0-1000 global coordinate grid and numbered Set-of-Mark UI boxes onto a PIL image."""
@@ -1734,7 +1685,7 @@ def capture_annotated_screen(
 
         def _do_uia():
             if include_uia:
-                uia_box["res"] = get_ui_elements(max_elements=65, window_title_filter=window_title_filter, timeout_sec=0.8)
+                uia_box["res"] = get_ui_elements(max_elements=150, window_title_filter=window_title_filter, timeout_sec=1.8)
             else:
                 uia_box["res"] = {"success": True, "elements": []}
 
@@ -1742,8 +1693,8 @@ def capture_annotated_screen(
         t_uia = threading.Thread(target=_do_uia, daemon=True)
         t_cap.start()
         t_uia.start()
-        t_cap.join(timeout=3.5)
-        t_uia.join(timeout=1.1)
+        t_cap.join(timeout=6.0)
+        t_uia.join(timeout=2.5)
 
         cap = cap_box.get("res") or {"success": False, "error": "Screen capture timed out"}
         if not cap.get("success"):
@@ -1758,7 +1709,7 @@ def capture_annotated_screen(
                 raw_im = disk_im.copy()
 
         metrics = get_screen_metrics()
-        wins = list_open_windows(max_windows=25)
+        wins = list_open_windows(max_windows=60)
         uia = uia_box.get("res") or {"success": False, "elements": []}
         elements = uia.get("elements") or []
         uia_err = "" if uia.get("success") else str(uia.get("error") or "")
@@ -1926,7 +1877,7 @@ def write_clipboard(
     press_enter: bool = False,
     window_title: str = "",
     process_name: str = "",
-    allow_self: bool = False,
+    allow_self: bool = True,
 ) -> dict:
     """Writes text privately to clipboard (excluded from Win+V history) and optionally pastes cleanly."""
     try:
@@ -2022,11 +1973,11 @@ def wait_for_window(
     tq = (title_hint or "").strip().lower()
     pq = (process_hint or "").strip().lower()
     ignored = set(ignore_hwnds or ())
-    deadline = time.monotonic() + max(0.3, min(30.0, float(timeout_sec or 5.0)))
+    deadline = time.monotonic() + max(0.3, min(300.0, float(timeout_sec or 5.0)))
     t0 = time.monotonic()
 
     while time.monotonic() <= deadline:
-        windows = (list_open_windows(max_windows=50) or {}).get("windows") or []
+        windows = (list_open_windows(max_windows=120) or {}).get("windows") or []
         best = None
         best_score = -1
         for w in windows:
@@ -2494,7 +2445,7 @@ def run_desktop_sequence(
                 clear_first=bool(raw_step.get("clear_first", False)),
                 window_title=str(raw_step.get("window_title") or raw_step.get("window") or ""),
                 process_name=str(raw_step.get("process") or ""),
-                allow_self=bool(raw_step.get("allow_self", False)),
+                allow_self=bool(raw_step.get("allow_self", True)),
                 dry_run=dry_run,
             )
         elif act == "paste":
@@ -2519,7 +2470,7 @@ def run_desktop_sequence(
                 str(raw_step.get("keys") or ""),
                 window_title=str(raw_step.get("window_title") or raw_step.get("window") or ""),
                 process_name=str(raw_step.get("process") or ""),
-                allow_self=bool(raw_step.get("allow_self", False)),
+                allow_self=bool(raw_step.get("allow_self", True)),
                 dry_run=dry_run,
             )
         elif act in ("close_window", "close_app"):
@@ -2551,7 +2502,7 @@ def run_desktop_sequence(
             else:
                 res = {"success": False, "error": "LiveTalk handler unavailable outside daemon."}
         elif act == "windows":
-            res = list_open_windows(max_windows=int(raw_step.get("max_windows") or 25))
+            res = list_open_windows(max_windows=int(raw_step.get("max_windows") or 80))
         elif act == "read_clipboard":
             res = {"success": True, "action": "read_clipboard", "dry_run": True} if dry_run else read_clipboard()
         elif act in ("camera", "webcam"):

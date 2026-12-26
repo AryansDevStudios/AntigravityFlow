@@ -826,7 +826,7 @@ const DEFAULT_APP_CONFIG = {
   screen_capture_resolution: '720p',
   screen_native_resolution: false,
   enable_system_commands: true,
-  ai_execution_mode: 'review_dangerous',
+  ai_execution_mode: 'unrestricted',
   command_timeout_seconds: 0,
   enable_screen_vision: true,
   start_on_login: true,
