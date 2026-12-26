@@ -4,12 +4,12 @@
 
 **Real-Time Voice Dictation, Encrypted Local Audio Vault & Multimodal AI Copilot for Google Antigravity on Windows**
 
-[![Version](https://img.shields.io/badge/version-v3.0.1-amber?style=for-the-badge)](https://github.com/AryansDevStudios/AntigravityFlow/releases/tag/v3.0.1)
+[![Version](https://img.shields.io/badge/version-v3.1.0-amber?style=for-the-badge)](https://github.com/AryansDevStudios/AntigravityFlow/releases/tag/v3.1.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20ARM64%20%7C%20x86-0078D6?style=for-the-badge&logo=windows)](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/AryansDevStudios/AntigravityFlow/build-windows.yml?branch=master&style=for-the-badge&label=Windows%20Build)](https://github.com/AryansDevStudios/AntigravityFlow/actions/workflows/build-windows.yml)
 [![License](https://img.shields.io/badge/license-MIT-emerald?style=for-the-badge)](LICENSE)
 
-[Download Latest Release](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest) · [Release Notes (v3.0.1)](RELEASE_NOTES.md) · [Technical Architecture & Dataflow](docs/ARCHITECTURE_AND_DATAFLOW.md) · [Changelog](CHANGELOG.md) · [API Catalog](docs/API_CATALOG.md)
+[Download Latest Release](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest) · [Release Notes (v3.1.0)](RELEASE_NOTES.md) · [Technical Architecture & Dataflow](docs/ARCHITECTURE_AND_DATAFLOW.md) · [Changelog](CHANGELOG.md) · [API Catalog](docs/API_CATALOG.md)
 
 </div>
 
@@ -38,7 +38,7 @@
 - **🎙️ Native Full-Duplex Antigravity LiveTalk ([`livetalk_service.py`](livetalk_service.py), [`ui/livetalk.html`](ui/livetalk.html), [`ui/livetalk_ws.js`](ui/livetalk_ws.js))**
   - **Real-Time Gemini Live Experience (`Win + Alt + L`)**: Streams 16 kHz WebAudio AEC microphone audio directly to Antigravity's native local `/voice/ws` binary protobuf relay (`jetski-voice-proto`) and plays back 24 kHz Talker audio with instant `clear_audio` barge-in, karaoke-synchronized live captions, custom **Vocabulary ASR hints**, 10 selectable voice personas (`Fola`..`Zephyr`), speed control (`0.75x`–`2x`), Cascade permission presets (`Turbo`/`Auto`/`Default`/`Review`), Live Background Thinking & Step Peek, written Cascade Markdown drawer, and 1-click transcript copying.
 - **⚡ Autonomous Desktop MCP Engine ([`mcp_desktop.py`](mcp_desktop.py), [`desktop_control.py`](desktop_control.py))**
-  - **Zero-Latency Stdio MCP Server (`antigravityflow_desktop`)**: Auto-registered in Antigravity `mcp_config.json` and hot-reloaded via `RefreshMcpServers` (`daemon.py --mcp-desktop`), delivering **inline JPEG Set-of-Mark (`0..1000` grid) screenshots**, zero-copy window-cropped vision (`window_only=True`), **zero-screenshot single-pass UIA clicking (`ControlFromHandle`)**, **1-turn compound click+type actions**, detached `desktop_launch`, non-black WebRTC webcam probing, targeted `WM_CLOSE`, OS media playback keys, self-foreground paste guards, and `flow.ps1` CLI fallback.
+  - **Zero-Latency Stdio MCP Server (`antigravityflow_desktop`)**: Auto-registered in Antigravity `mcp_config.json` and hot-reloaded via `RefreshMcpServers` (`daemon.py --mcp-desktop`), delivering **inline JPEG Set-of-Mark (`0..1000` grid) screenshots**, zero-copy window-cropped vision (`window_only=True`), **zero-screenshot single-pass UIA clicking (`ControlFromHandle` with deadline-safe partial results & Taskbar/Quick Settings support)**, **CoreAudio speaker/microphone/per-app Volume Mixer (`desktop_sound`)**, **native Windows brightness, Dark/Light theme, panels, snapping & power controls (`desktop_system`)**, **1-turn compound click+type actions**, detached `desktop_launch` (including UWP/StartApps & `ms-settings:`), non-black WebRTC webcam probing, targeted `WM_CLOSE`, OS media playback keys, automatic external-window focus handoff, and `flow.ps1` CLI fallback.
 - **✦ Floating AntigravityFlow AI Window ([`ui/assistant.html`](ui/assistant.html), [`ui/artifact-preview.html`](ui/artifact-preview.html))**
   - **Decluttered Multimodal Workspace & Safe Artifact Viewer**: Streamlined composer with `Ctrl+V` screenshot/image paste, voice button next to Send, automatic agentic web search, persistent SQLite chat history (**Continue Chat**), reusable **Pinned Prompt Snippets**, dynamic per-model reasoning effort levels, syntax-highlighted code blocks (**Copy** / **▶ Run**), scrollable tables, KaTeX math, full selectable/copyable text + native right-click Copy/Paste context menus, disabled DevTools debug shortcuts in production, and a dedicated closeable **Artifact Preview Window** when opening clicked files or artifacts.
   - **Human-in-the-Loop Command Guardrails**: Runs silent hidden PowerShell/Python automation (`0`-second unlimited default timeout) with selectable safety modes (**Full Automation**, **Smart Review** requiring **Allow Run** on dangerous actions, or **Manual Approval**).
@@ -73,9 +73,9 @@ No Python or Node.js installation is required. Download the installer matching y
 
 | Architecture | Installer Asset |
 |---|---|
-| **Windows x64 (Standard)** | `AntigravityFlow-Installer-3.0.1-x64.exe` / `AntigravityFlow-Setup-3.0.1-x64.exe` |
-| **Windows ARM64 (Snapdragon / Surface)** | `AntigravityFlow-Setup-3.0.1-arm.exe` |
-| **Windows x86 (32-bit)** | `AntigravityFlow-Setup-3.0.1-x32.exe` |
+| **Windows x64 (Standard)** | `AntigravityFlow-Installer-3.1.0-x64.exe` / `AntigravityFlow-Setup-3.1.0-x64.exe` |
+| **Windows ARM64 (Snapdragon / Surface)** | `AntigravityFlow-Setup-3.1.0-arm.exe` |
+| **Windows x86 (32-bit)** | `AntigravityFlow-Setup-3.1.0-x32.exe` |
 
 > Running a newer installer updates existing installations in-place while preserving your local settings, vocabulary, macros, and encrypted recordings vault under `%APPDATA%\AntigravityFlow`.
 

@@ -407,7 +407,7 @@
     <div class="flex items-center gap-1.5 shrink-0">
       <button id="btn-banner-whats-new" type="button" class="px-2.5 py-1 rounded-lg bg-[#1d2230] hover:bg-[#272e40] border border-[#2f384d] text-slate-200 text-[11px] font-medium transition cursor-pointer">What's New</button>
       <button id="btn-banner-download" type="button" class="hidden px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition cursor-pointer">Download</button>
-      <button id="btn-banner-install" type="button" class="hidden px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition cursor-pointer">Restart &amp; Install</button>
+      <button id="btn-banner-install" type="button" class="hidden px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition cursor-pointer">Close &amp; Install</button>
       <button id="btn-banner-cancel" type="button" class="hidden px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[11px] font-medium transition cursor-pointer">Cancel</button>
       <button id="btn-banner-dismiss" type="button" class="p-1 text-slate-400 hover:text-white rounded-md transition cursor-pointer inline-flex items-center justify-center" title="Dismiss Banner"><span data-icon="x" data-icon-class="w-3.5 h-3.5"></span></button>
     </div>
@@ -2764,7 +2764,7 @@
                 <span id="upd-status-badge" class="text-[9px] font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">UP TO DATE</span>
               </div>
               <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
-                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v3.0.1</strong></span>
+                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v3.1.0</strong></span>
                 <span id="upd-arch-badge" class="text-[10px] font-mono text-slate-300 bg-[#181a22] border border-[#282c3a] px-1.5 py-0.5 rounded">win32-x64</span>
                 <span id="upd-last-checked" class="text-slate-500">Not checked yet</span>
               </div>
@@ -2778,8 +2778,8 @@
               <button id="btn-view-release-notes" type="button" class="hidden px-3 py-1.5 bg-[#181a22] hover:bg-[#232632] text-slate-200 border border-[#2b2e3b] rounded-xl text-xs font-medium transition cursor-pointer">Release Notes</button>
               <button id="btn-download-update" type="button" class="hidden px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition cursor-pointer">Download Update</button>
               <button id="btn-cancel-update" type="button" class="hidden px-3 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-medium transition cursor-pointer">Cancel</button>
-              <button id="btn-install-update" type="button" class="hidden px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition cursor-pointer">Restart &amp; Install Update</button>
-              <button id="btn-install-update-wizard" type="button" class="hidden px-3 py-1.5 bg-[#181a22] hover:bg-[#232632] text-slate-300 border border-[#2b2e3b] rounded-xl text-xs font-medium transition cursor-pointer" title="Launch interactive setup wizard">Setup Wizard</button>
+              <button id="btn-install-update" type="button" class="hidden px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition cursor-pointer" title="Closes AntigravityFlow cleanly and runs the downloaded installer .exe">Close &amp; Install Update</button>
+              <button id="btn-install-update-wizard" type="button" class="hidden px-3 py-1.5 bg-[#181a22] hover:bg-[#232632] text-slate-300 border border-[#2b2e3b] rounded-xl text-xs font-medium transition cursor-pointer" title="Close AntigravityFlow and apply update silently in background">Silent Auto-Install</button>
               <button id="btn-unskip-version" type="button" class="hidden px-2.5 py-1.5 bg-[#181a22] hover:bg-[#232632] text-slate-200 border border-[#2b2e3b] rounded-xl text-[11px] font-medium transition cursor-pointer">Clear Skipped Version</button>
             </div>
           </div>
@@ -3141,7 +3141,7 @@
               <div>
                 <h3 class="text-sm font-bold text-white tracking-tight flex items-center gap-2 flex-wrap">
                   AntigravityFlow
-                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v3.0.1 PRODUCTION</span>
+                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v3.1.0 PRODUCTION</span>
                 </h3>
                 <p class="text-[11px] text-slate-400 mt-0.5">Context-Aware Real-Time Dictation &amp; Multimodal AI Copilot for Windows</p>
               </div>
@@ -3285,7 +3285,7 @@
         <div class="flex items-center gap-2">
           <button id="btn-modal-upd-cancel" type="button" class="hidden px-3.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium transition cursor-pointer">Cancel Download</button>
           <button id="btn-modal-upd-download" type="button" class="hidden px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer">Download Update</button>
-          <button id="btn-modal-upd-install" type="button" class="hidden px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer">Restart &amp; Install</button>
+          <button id="btn-modal-upd-install" type="button" class="hidden px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer">Close &amp; Install Update</button>
         </div>
       </div>
     </div>
@@ -8137,7 +8137,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         if (showBanner) {
           if (isReady) {
             if (bTitle) bTitle.textContent = `AntigravityFlow v${st.availableVersion} is ready to install`;
-            if (bDesc) bDesc.textContent = `Verified${st.verifiedSha256 ? ' (SHA-256)' : ''} • Restarts seamlessly without losing your settings or vault.`;
+            if (bDesc) bDesc.textContent = `Verified${st.verifiedSha256 ? ' (SHA-256)' : ''} • Closes the app and runs the downloaded installer without losing your settings or vault.`;
           } else if (isDl) {
             const pct = st.progress ? st.progress.percent : 0;
             if (bTitle) bTitle.textContent = `Downloading AntigravityFlow v${st.availableVersion} (${pct}%)`;
@@ -8245,9 +8245,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         applyUpdateStateToUI(res);
       }
     };
-    const triggerInstallUpdate = async (interactive = false) => {
+    const triggerInstallUpdate = async (silentMode = false) => {
       if (window.api && window.api.installUpdate) {
-        const res = await window.api.installUpdate({ interactive });
+        const res = await window.api.installUpdate({ interactive: !silentMode, silent: Boolean(silentMode) });
         if (res && !res.success && res.error) {
           showToast(`Update installation error: ${res.error}`, 'error');
         } else if (res && res.message) {

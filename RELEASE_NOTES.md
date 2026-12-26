@@ -1,36 +1,31 @@
-## AntigravityFlow v3.0.1
+## AntigravityFlow v3.1.0
 
-**Major Release: Native Full-Duplex Antigravity LiveTalk (`Win+Alt+L`), Zero-Latency Stdio MCP Desktop Automation (`antigravityflow_desktop`), Single-Pass UIA Control & Installer/Daemon Upgrade Hardening (Supersedes removed `v3.0.0`).**
-
----
-
-### ✨ Highlights & Major New Capabilities
-
-- **🎙️ Native Full-Duplex Antigravity LiveTalk (`Win + Alt + L`, [`livetalk_service.py`](livetalk_service.py), [`ui/livetalk.html`](ui/livetalk.html), [`ui/livetalk_ws.js`](ui/livetalk_ws.js))**:
-  - Connects directly to Google Antigravity's native local `/voice/ws` binary protobuf relay (`jetski-voice-proto`) with browser WebAudio Acoustic Echo Cancellation (`16 kHz` mic PCM upstream / `24 kHz` stereo-smooth native Talker PCM downstream) and instant `clear_audio` barge-in.
-  - Features 10 native voice personas (`Fola`, `Arlo`, `Cleo`, `Finn`, `Gero`, `Lora`, `Neno`, `Olin`, `Tari`, `Zephyr`), adjustable playback speed (`0.75x`–`2x`), Cascade permission presets (`Turbo`, `Auto`, `Default`, `Review`), **Live Background Thinking & Execution Peek**, word-by-word synchronized live captions, custom **Vocabulary ASR phonetic hints**, collapsible written Cascade Markdown responses, and inline action approval cards.
-
-- **⚡ Zero-Latency Stdio MCP Desktop Server (`antigravityflow_desktop`, [`mcp_desktop.py`](mcp_desktop.py), [`desktop_control.py`](desktop_control.py))**:
-  - Built-in lightweight stdio MCP server (`daemon.py --mcp-desktop`, automatically merged into Antigravity `mcp_config.json` without overwriting existing servers and live-refreshed via `RefreshMcpServers`) delivering **inline JPEG screenshots (`ImageContent`)** so Cascade sees the desktop cleanly without separate `view_file` turns or cold `powershell.exe` boots.
-  - **Zero-Screenshot Single-Pass UIA Control**: `desktop_click` resolves target HWNDs in `<2ms` (`ControlFromHandle`), collects interactive and fallback text elements in a single bounded BFS pass, focuses target apps (`AllowSetForegroundWindow` + UWP child handling), and clicks buttons, browser tabs (`TabItem`), contacts, or fields in one step.
-  - **1-Turn Compound Automation & Zero-Copy Cropped Vision**: `desktop_click(text=..., press_enter=True)` and `desktop_type(target_name=...)` execute click + Unicode paste + Enter + verification in a single round-trip; `desktop_inspect(..., window_only=True)` uses a zero-copy in-memory PIL/BytesIO pipeline and optional target-window cropping with accurate global `0..1000` cyan grid + Set-of-Mark coordinates.
-  - Includes detached app launching (`desktop_launch`), targeted `WM_CLOSE` window closing, OS media controls, WebRTC non-black webcam probing (`desktop_camera`), self-foreground paste guards, blind `Alt+F4` blocking, and the upgraded `flow.ps1` CLI fallback (with PowerShell 5.1 raw JSON array serialization fixes).
+**Unrestricted LiveTalk System Control, Full CoreAudio & Display Automation, Isolated New-Chat Sessions, Single-User One-Click Installer & Reliable In-App Updater Handoff.**
 
 ---
 
-### 🛡️ Stability, Security & UX Fixes (Including `v3.0.1` Hotfixes)
+### ✨ Highlights & New Features
 
-- **Upgrade Lock Elimination & Stale Daemon Auto-Recycle ([`ui/installer.nsh`](ui/installer.nsh), [`ui/updater.js`](ui/updater.js), [`ui/main.js`](ui/main.js), [`daemon.py`](daemon.py))**:
-  - Fixed a race condition during upgrades where terminating `AntigravityFlowDaemon.exe` before closing `AntigravityFlow.exe` allowed Electron's 10s daemon supervisor to respawn the old daemon while NSIS extracted files over `_internal` / PyInstaller archives — which caused `Error -3 while decompressing data: incorrect header check`, HTTP connection drops on `/livetalk/status` and `/tts/voices`, and broken Pill/Dictation sessions after updating.
-  - Added `!macro customCheckAppRunning` (UI-first shutdown before daemon teardown) in NSIS, re-ordered `Stop-AppLocks` in the silent updater, exposed non-PII `exe_sig` on `/health` for automatic stale-daemon detection & restart (`restartStaleDaemonIfNeeded`), added HTTP 500 error trapping in `do_GET`, fixed `discover_server(auto_start=True)` in `livetalk_service.py`, and fixed saved `pill_custom_x`/`pill_custom_y` position restoration in `pill.py`.
-- **Selectable & Copyable Text Everywhere ([`ui/assistant.html`](ui/assistant.html), [`ui/livetalk.html`](ui/livetalk.html), [`ui/index.html`](ui/index.html), [`ui/main.js`](ui/main.js))**:
-  - Enabled text selection across all Floating AI responses, Thinking traces, tool step outputs, Dashboard AI Chat bubbles, Dictation rows, and LiveTalk captions/steps, plus a native right-click **Copy / Cut / Paste / Select All** context menu and LiveTalk **Copy Transcript** / **Copy Written Response** buttons.
-- **Closeable Framed Artifact & Created File Viewer ([`ui/artifact-preview.html`](ui/artifact-preview.html), [`ui/main.js`](ui/main.js), [`ui/preload.js`](ui/preload.js))**:
-  - Routed clicked local files, code, Markdown, and images to a standalone native-framed **Artifact Viewer Window** (`Close [X]`, `Esc`, `Copy All`, Rendered/Source toggle, `Show in Folder`) and added `[X]` close controls to `#image-preview-modal`.
-- **Disabled Debug Panel / DevTools in Production ([`ui/main.js`](ui/main.js))**:
-  - Cleared the default Electron application menu (`Menu.setApplicationMenu(null)`), set `devTools: false` across all windows, and blocked `F12` / `Ctrl+Shift+I/J/C` / reloads unless `ANTIGRAVITYFLOW_ALLOW_DEVTOOLS=1` is set.
-- **LiveTalk Written Details Markdown & Packaging Fixes ([`ui/livetalk.html`](ui/livetalk.html), [`requirements.txt`](requirements.txt), [`build_daemon.spec`](build_daemon.spec))**:
-  - Fixed `window.AFMarkdown` -> `window.AGMarkdown` in LiveTalk's Cascade details drawer and bundled `websocket-client` explicitly for clean PyInstaller daemon builds.
+- **🎙️ Zero-Refusal LiveTalk Talker Persona & Turbo Auto-Approval ([`livetalk_service.py`](livetalk_service.py), [`ui/livetalk_ws.js`](ui/livetalk_ws.js), [`ui/main.js`](ui/main.js), [`prompts.py`](prompts.py))**:
+  - Encodes `VoiceClientMessage.Setup` directly at `/voice/ws` connect time (`agent_name`, `persona_instructions`, and vocabulary `asr_hints`) so the voice Talker routes Windows OS, sound, display, taskbar, and shell requests straight to Cascade instead of refusing on turn 0.
+  - Automatically approves non-`askQuestion` `WAITING` steps in `_cascade_step_watcher` when LiveTalk's permission preset is set to **Turbo**.
+- **🔊 Complete Windows CoreAudio, Microphone & Per-App Volume Mixer ([`desktop_control.py`](desktop_control.py), [`mcp_desktop.py`](mcp_desktop.py), [`daemon.py`](daemon.py))**:
+  - Upgraded `desktop_sound` (`/desktop/sound` & `flow.ps1 sound`) to manage both playback (`output`) and microphone capture (`input` / `both`) endpoints as well as per-application Volume Mixer sessions (`list_apps`, `app_volume`, `app_mute`, `app_unmute`, `unmute_all_apps`).
+- **🖥️ Native Windows System, Brightness, Theme & Taskbar Controls ([`desktop_control.py`](desktop_control.py), [`mcp_desktop.py`](mcp_desktop.py))**:
+  - Added `desktop_system` (`system_control` / `/desktop/system` / `flow.ps1 system`) for display brightness (`WmiMonitorBrightness`), Dark/Light theme switching (`Personalize` + `WM_SETTINGCHANGE`), OS panels (`quick_settings`, `sound`, `display`, `bluetooth`, `wifi`, `mixer`, `task_manager`), window snapping/minimize, and power controls (`lock`, `display_off`, `sleep`, `shutdown`, `restart`).
+  - Added Windows Taskbar (`Shell_TrayWnd` + `Shell_SecondaryTrayWnd`) & Quick Settings UIA resolution plus UWP/Start-menu (`Get-StartApps`) and `ms-settings:` launching.
+- **🔒 True LiveTalk New-Chat Isolation & Unrestricted Desktop Capabilities ([`livetalk_service.py`](livetalk_service.py), [`ui/livetalk.html`](ui/livetalk.html), [`desktop_control.py`](desktop_control.py), [`db.py`](db.py))**:
+  - Gives each LiveTalk session its own isolated workspace under `%APPDATA%\AntigravityFlow\livetalk_workspace\sessions\<tag>`, retires stopped `cascade_id`s against late WebSocket events (`session_gen`), and clears transcript/thinking/details panels cleanly on **New Chat**.
+  - Added deadline-safe partial UIA harvesting (resolving Windows 11 Settings UIA cleanly), automatic Z-order focus handoff away from LiveTalk onto external apps, raised window/element/SoM limits (`80`/`150`/`120`), and synced `'unrestricted'` default execution across `db.py` and `ui/main.js`.
+
+---
+
+### 🛡️ Updater & Installer Fixes
+
+- **Reliable Close-and-Launch Updater Handoff ([`ui/updater.js`](ui/updater.js), [`ui/index.html`](ui/index.html))**:
+  - Fixed downloaded updates closing `AntigravityFlow.exe` without launching the downloaded installer `.exe`: clicking **Close & Install Update** now waits for helper spawn confirmation (`powershell.exe` in `%TEMP%\AntigravityFlowUpdates` with `Zone.Identifier` unblocking and `cmd /c start` / `shell.openPath` fallback), shuts down the UI and daemon cleanly to release `%LOCALAPPDATA%\Programs\AntigravityFlow`, and launches the downloaded installer `.exe` directly on screen (with `-Silent` `/S` mode preserved for **Silent Auto-Install** and `auto_install_on_quit`).
+- **Streamlined Current-User One-Click Installer ([`ui/package.json`](ui/package.json), [`ui/installer.nsh`](ui/installer.nsh))**:
+  - Removed the legacy system-wide / all-users install option (`oneClick: true`, `perMachine: false`, `allowElevation: false`), ensuring fast single-user installation under `%LOCALAPPDATA%\Programs\AntigravityFlow` with clean daemon lock cleanup.
 
 ---
 
@@ -38,7 +33,7 @@
 
 Each installer below is an **all-in-one standalone installer & updater** bundling the Electron UI, native daemon, stdio MCP desktop engine, Edge TTS voices, and Antigravity bridges (no Python installation required):
 
-- **[AntigravityFlow-Installer-3.0.1-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.0.1/AntigravityFlow-Installer-3.0.1-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
-- **[AntigravityFlow-Setup-3.0.1-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.0.1/AntigravityFlow-Setup-3.0.1-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
-- **[AntigravityFlow-Setup-3.0.1-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.0.1/AntigravityFlow-Setup-3.0.1-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
-- **[AntigravityFlow-Setup-3.0.1-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.0.1/AntigravityFlow-Setup-3.0.1-x32.exe)**: Windows 32-bit (x86 PCs)
+- **[AntigravityFlow-Installer-3.1.0-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.0/AntigravityFlow-Installer-3.1.0-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
+- **[AntigravityFlow-Setup-3.1.0-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.0/AntigravityFlow-Setup-3.1.0-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
+- **[AntigravityFlow-Setup-3.1.0-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.0/AntigravityFlow-Setup-3.1.0-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
+- **[AntigravityFlow-Setup-3.1.0-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.0/AntigravityFlow-Setup-3.1.0-x32.exe)**: Windows 32-bit (x86 PCs)

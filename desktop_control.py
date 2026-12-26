@@ -654,13 +654,13 @@ def _resolve_target_window_record(title_query: str = "", process_name: str = "",
     return best
 
 
-def list_open_windows(max_windows: int = 60) -> dict:
+def list_open_windows(max_windows: int = 80) -> dict:
     """Enumerates visible top-level non-cloaked Windows applications cleanly (plus Taskbar/Quick Settings)."""
     if os.name != "nt" or user32 is None:
         return {"success": False, "error": "Windows desktop required", "windows": []}
     results = []
     fg_hwnd = user32.GetForegroundWindow()
-    limit = max(5, min(120, int(max_windows or 60)))
+    limit = max(5, min(200, int(max_windows or 80)))
 
     with _per_monitor_dpi_context():
         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
@@ -822,7 +822,7 @@ def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -
 
 
 def get_ui_elements(
-    max_elements: int = 120,
+    max_elements: int = 150,
     window_title_filter: str = "",
     timeout_sec: float = 1.8,
     include_text: bool = False,
@@ -832,7 +832,7 @@ def get_ui_elements(
     if os.name != "nt":
         return {"success": False, "error": "Windows desktop required", "elements": []}
 
-    limit = max(5, min(250, int(max_elements or 120)))
+    limit = max(5, min(300, int(max_elements or 150)))
     budget = max(0.35, float(timeout_sec or 1.8))
     w_filter = (window_title_filter or "").strip().lower()
     live_items = []
@@ -2049,7 +2049,7 @@ def capture_annotated_screen(
 
         def _do_uia():
             if include_uia:
-                uia_box["res"] = get_ui_elements(max_elements=140, window_title_filter=window_title_filter, timeout_sec=1.5)
+                uia_box["res"] = get_ui_elements(max_elements=150, window_title_filter=window_title_filter, timeout_sec=1.5)
             else:
                 uia_box["res"] = {"success": True, "elements": []}
 
@@ -2073,7 +2073,7 @@ def capture_annotated_screen(
                 raw_im = disk_im.copy()
 
         metrics = get_screen_metrics()
-        wins = list_open_windows(max_windows=45)
+        wins = list_open_windows(max_windows=80)
         uia = uia_box.get("res") or {"success": False, "elements": []}
         elements = uia.get("elements") or []
         uia_err = "" if uia.get("success") else str(uia.get("error") or "")
@@ -2107,7 +2107,7 @@ def capture_annotated_screen(
             elements=elements,
             draw_grid=bool(draw_grid),
             draw_marks=bool(draw_marks),
-            max_marks=90,
+            max_marks=120,
             view_norm=view_norm,
         )
 

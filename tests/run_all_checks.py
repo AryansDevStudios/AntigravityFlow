@@ -1400,11 +1400,13 @@ def test_pill_text_fit_and_silent_updater():
         _cleanup_pill_on_tk_thread(p)
         del p
 
-    # 2. Verify silent updater spawns PowerShell outside $INSTDIR (cwd: updatesDir), clears app locks, and keeps CWD in TEMP
+    # 2. Verify updater spawns PowerShell outside $INSTDIR (cwd: updatesDir), clears app locks, unblocks, and launches .exe cleanly
     upd_src = Path("ui/updater.js").read_text(encoding="utf-8")
     assert "cwd: updatesDir" in upd_src, "updater.js must spawn PowerShell with cwd: updatesDir to avoid locking $INSTDIR"
     assert "Set-Location $env:TEMP" in upd_src, "apply_update.ps1 must switch CWD to $env:TEMP"
     assert "Stop-AppLocks" in upd_src and "-WorkingDirectory $env:TEMP" in upd_src
+    assert "spawn(filePath, []" not in upd_src, "Interactive installs must not use bare spawn() before UI/daemon exit"
+    assert "Unblock-File" in upd_src and "-Silent" in upd_src
     nsh_src = Path("ui/installer.nsh").read_text(encoding="utf-8")
     assert "AntigravityFlowDaemon.exe" in nsh_src and "customInit" in nsh_src
 
@@ -2838,6 +2840,9 @@ def test_livetalk_sound_taskbar_and_chat_isolation():
             llm_refiner._post_grpc_json = orig_post
     db.DATA_DIR = orig_data_dir
     livetalk_service._WORKSPACE_SYNC_SIG = None
+    assert db.DEFAULT_CONFIG.get("ai_execution_mode") == "unrestricted"
+    import assistant_service
+    assert assistant_service.get_effective_execution_mode({}) == "unrestricted"
     print("[PASS] LiveTalk Sound COM + Taskbar + New Chat Workspace Isolation")
 
 

@@ -2,6 +2,27 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [3.1.0] - 2026-12-26
+
+### Added & Improved
+- **Direct Voice Talker Persona Setup & Turbo Auto-Approval (`livetalk_service.py`, `ui/livetalk_ws.js`, `ui/main.js`, `prompts.py`)**:
+  - Injected `VoiceClientMessage.Setup` fields `agent_name` (`20`), `persona_instructions` (`21`), and vocabulary `asr_hints` (`13`) directly on `/voice/ws` handshake in both Python and Node relays so the front voice layer routes Windows OS, audio, screen, taskbar, and shell tasks directly to Cascade without false turn-0 refusals.
+  - Added automatic step confirmation in `_cascade_step_watcher` for non-`askQuestion` `WAITING` steps when LiveTalk `permission_preset` is set to `turbo`.
+- **Per-App Volume Mixer, Microphone CoreAudio & Windows OS System Control (`desktop_control.py`, `mcp_desktop.py`, `daemon.py`, `livetalk_service.py`)**:
+  - Extended `desktop_sound` (`/desktop/sound` & `flow.ps1 sound`) to control microphone capture devices (`flow="input|both"`) and per-application Volume Mixer sessions (`IAudioSessionManager2`/`ISimpleAudioVolume`: `list_apps`, `app_volume`, `app_mute`, `app_unmute`, `unmute_all_apps`).
+  - Added `desktop_system` (`system_control` / `/desktop/system` / `flow.ps1 system`) for display brightness (`WmiMonitorBrightness` `brightness_status`/`set_brightness`), Windows Dark/Light theme (`Personalize` + `WM_SETTINGCHANGE` `get_theme`/`set_theme`), OS panels (`open_panel`), window snapping/minimize, and power controls (`lock`, `display_off`, `sleep`, `shutdown`, `restart`).
+  - Added Windows Taskbar (`Shell_TrayWnd` + `Shell_SecondaryTrayWnd`) & Quick Settings UIA resolution plus UWP `Get-StartApps` / `ms-settings:` app launching.
+- **Unrestricted Limits, Deadline-Safe UIA & Auto Focus Handoff (`desktop_control.py`, `assistant_service.py`, `db.py`, `ui/main.js`)**:
+  - Replaced rigid Win11 `Settings` UIA timeout drops with deadline-safe partial element harvesting (`timeout_sec=1.8`, `max_elements=150`, `max_windows=80`, `max_marks=120`) and automatic Z-order focus handoff away from `AntigravityFlow Live` onto external windows (with `force=True` option on `press_hotkey`).
+  - Aligned default `ai_execution_mode` to `'unrestricted'` across `db.py`, `ui/main.js`, `assistant_service.py`, `ui/assistant.html`, and `ui/index.html`.
+- **Isolated LiveTalk New-Chat Sessions (`livetalk_service.py`, `ui/livetalk.html`, `ui/main.js`)**:
+  - Isolated each LiveTalk session under `%APPDATA%\AntigravityFlow\livetalk_workspace\sessions\<tag>`, retired stopped `cascade_id`s with `session_gen` stale-event guards, and added full transcript/details UI reset on **New Chat**.
+
+### Fixed
+- **In-App Update Close-and-Launch Handoff & One-Click Per-User Installer (`ui/updater.js`, `ui/index.html`, `ui/package.json`, `ui/installer.nsh`)**:
+  - Fixed clicking install after downloading an update closing `AntigravityFlow.exe` without launching the downloaded installer `.exe`: all packaged install actions now wait for clean UI + daemon shutdown via detached `apply_update.ps1` (CWD in `%TEMP%`, Zone unblock, `Stop-AppLocks`, and `cmd /c start` / `shell.openPath` fallback) before launching the downloaded `.exe` visibly on screen (while keeping `-Silent` mode for `auto_install_on_quit` and the secondary **Silent Auto-Install** button).
+  - Configured NSIS `oneClick: true`, `perMachine: false`, `allowElevation: false`, and strict `$LocalAppData\Programs\AntigravityFlow` resolution to remove the legacy all-users prompt.
+
 ## [3.0.1] - 2026-12-26
 
 ### Fixed

@@ -429,7 +429,7 @@ function createUpdater({
   onOpenUpdateUi,
   onShutdownForInstall,
 }) {
-  const currentVersion = (pkgMeta && pkgMeta.version) || (app && typeof app.getVersion === 'function' ? app.getVersion() : '3.0.1');
+  const currentVersion = (pkgMeta && pkgMeta.version) || (app && typeof app.getVersion === 'function' ? app.getVersion() : '3.1.0');
   const repoSlug = parseGithubRepo(pkgMeta && pkgMeta.repository);
   const userAgent = `AntigravityFlow/${currentVersion} (${process.platform}; ${process.arch})`;
   const updatesDir = path.join(app.getPath('temp'), 'AntigravityFlowUpdates');
@@ -1045,7 +1045,7 @@ function createUpdater({
     });
   }
 
-  function spawnDetachedWindowsUpdateHelper({ installerPath, appExePath, relaunch }) {
+  function spawnDetachedWindowsUpdateHelper({ installerPath, appExePath, relaunch = true, silent = false }) {
     if (!fs.existsSync(updatesDir)) {
       fs.mkdirSync(updatesDir, { recursive: true });
     }
@@ -1059,7 +1059,8 @@ function createUpdater({
       '  [string]$AppExe = "",',
       '  [string]$InstallDir = "",',
       '  [string]$LogFile = "",',
-      '  [int]$Relaunch = 1',
+      '  [int]$Relaunch = 1,',
+      '  [int]$Silent = 0',
       ')',
       '$ErrorActionPreference = "SilentlyContinue"',
       'Set-Location $env:TEMP',
@@ -1082,31 +1083,44 @@ function createUpdater({
       '    try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch {}',
       '  }',
       '}',
-      'Write-UpdLog "Waiting for ParentPid=$ParentPid and AntigravityFlowDaemon to exit"',
-      '$deadline = (Get-Date).AddSeconds(12)',
+      'Write-UpdLog "Waiting for ParentPid=$ParentPid and AntigravityFlowDaemon to exit (Silent=$Silent)"',
+      '$waitStart = Get-Date',
+      '$deadline = $waitStart.AddSeconds(10)',
       'while ((Get-Date) -lt $deadline) {',
       '  $pMain = Get-Process -Id $ParentPid -ErrorAction SilentlyContinue',
       '  $pAll = Get-Process -Name "AntigravityFlow" -ErrorAction SilentlyContinue',
       '  $pDaemon = Get-Process -Name "AntigravityFlowDaemon" -ErrorAction SilentlyContinue',
       '  if (-not $pMain -and -not $pAll -and -not $pDaemon) { break }',
+      '  if (((Get-Date) - $waitStart).TotalSeconds -ge 2.2) { Stop-AppLocks $InstallDir }',
       '  Start-Sleep -Milliseconds 200',
       '}',
       'Stop-AppLocks $InstallDir',
-      'Start-Sleep -Milliseconds 700',
+      'Start-Sleep -Milliseconds 400',
+      'try { Unblock-File -LiteralPath $Installer -ErrorAction SilentlyContinue } catch {}',
+      'if ($Silent -ne 1) {',
+      '  Write-UpdLog "Launching installer visibly: $Installer"',
+      '  $proc = $null',
+      '  try { $proc = Start-Process -FilePath $Installer -WorkingDirectory $env:TEMP -PassThru } catch { $proc = $null }',
+      '  if (-not $proc) {',
+      '    Write-UpdLog "Start-Process returned null; falling back to cmd start"',
+      '    Start-Process -FilePath "$env:WINDIR\\System32\\cmd.exe" -ArgumentList @("/c", "start", """""", ("`"" + $Installer + "`"")) -WorkingDirectory $env:TEMP -WindowStyle Hidden',
+      '  }',
+      '  exit 0',
+      '}',
       'Write-UpdLog "Running silent installer: $Installer /S"',
       '$proc = Start-Process -FilePath $Installer -ArgumentList "/S" -WorkingDirectory $env:TEMP -Wait -PassThru',
       '$code = if ($proc) { [int]$proc.ExitCode } else { -1 }',
       'Write-UpdLog "First silent pass ExitCode=$code"',
       'if ($code -ne 0) {',
       '  Stop-AppLocks $InstallDir',
-      '  Start-Sleep -Milliseconds 1500',
+      '  Start-Sleep -Milliseconds 1200',
       '  Write-UpdLog "Retrying silent installer pass 2"',
       '  $proc = Start-Process -FilePath $Installer -ArgumentList "/S" -WorkingDirectory $env:TEMP -Wait -PassThru',
       '  $code = if ($proc) { [int]$proc.ExitCode } else { -1 }',
       '  Write-UpdLog "Second silent pass ExitCode=$code"',
       '}',
       'if ($code -ne 0) {',
-      '  Write-UpdLog "Silent install returned $code; falling back to Setup Wizard"',
+      '  Write-UpdLog "Silent install returned $code; falling back to visible installer"',
       '  Start-Process -FilePath $Installer -WorkingDirectory $env:TEMP',
       '  exit 0',
       '}',
@@ -1125,41 +1139,65 @@ function createUpdater({
     ].join('\r\n');
 
     fs.writeFileSync(helperPath, psScript, 'utf8');
-    const child = spawn(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-WindowStyle',
-        'Hidden',
-        '-File',
-        helperPath,
-        '-Installer',
-        installerPath,
-        '-ParentPid',
-        String(process.pid),
-        '-AppExe',
-        appExePath || '',
-        '-InstallDir',
-        installDir || '',
-        '-LogFile',
-        logPath,
-        '-Relaunch',
-        relaunch ? '1' : '0',
-      ],
-      {
-        cwd: updatesDir,
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        resolve(ok);
+      };
+      const timer = setTimeout(() => done(true), 1200);
+      try {
+        const child = spawn(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-WindowStyle',
+            'Hidden',
+            '-File',
+            helperPath,
+            '-Installer',
+            installerPath,
+            '-ParentPid',
+            String(process.pid),
+            '-AppExe',
+            appExePath || '',
+            '-InstallDir',
+            installDir || '',
+            '-LogFile',
+            logPath,
+            '-Relaunch',
+            relaunch ? '1' : '0',
+            '-Silent',
+            silent ? '1' : '0',
+          ],
+          {
+            cwd: updatesDir,
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true,
+          }
+        );
+        child.once('spawn', () => {
+          clearTimeout(timer);
+          try { child.unref(); } catch (_) {}
+          done(true);
+        });
+        child.once('error', () => {
+          clearTimeout(timer);
+          done(false);
+        });
+      } catch (_) {
+        clearTimeout(timer);
+        done(false);
       }
-    );
-    child.unref();
+    });
   }
 
-  async function installUpdate({ interactive = false, relaunch = true } = {}) {
+  async function installUpdate({ interactive = true, silent = false, relaunch = true } = {}) {
     const filePath = state.downloadedFilePath;
     if (!filePath || !fs.existsSync(filePath)) {
       return { success: false, error: 'Downloaded installer file is missing. Please download the update again.' };
@@ -1183,52 +1221,53 @@ function createUpdater({
       updateConfig({ skipped_update_version: '' });
     }
 
-    // In unpackaged dev checkouts, launch interactive installer without tearing down source workspace
-    if (!app.isPackaged || interactive) {
-      if (interactive && app.isPackaged) {
-        broadcast({ status: 'installing', installOnQuitPending: false });
-        try {
-          const child = spawn(filePath, [], { detached: true, stdio: 'ignore' });
-          child.unref();
-        } catch (err) {
-          return { success: false, error: err.message };
-        }
-        if (typeof onShutdownForInstall === 'function') {
-          onShutdownForInstall();
-        }
-        return { success: true, mode: 'interactive' };
-      }
-
+    // In unpackaged dev checkouts, launch installer without tearing down source workspace
+    if (!app.isPackaged) {
       try {
         const openErr = await shell.openPath(filePath);
         if (openErr) return { success: false, error: openErr };
         return {
           success: true,
           mode: 'interactive-dev',
-          message: 'Launched installer wizard (running from source checkout; silent in-place self-replace applies to packaged builds).',
+          message: 'Launched downloaded installer (running from source checkout).',
         };
       } catch (err) {
         return { success: false, error: err.message };
       }
     }
 
-    // Packaged production build: silent NSIS in-place upgrade + optional relaunch after daemon exit
+    // Packaged production build: wait until UI + daemon close cleanly, then launch downloaded installer .exe
+    const useSilent = Boolean(silent && !interactive);
     broadcast({ status: 'installing', installOnQuitPending: false });
     try {
       const exePath = app.getPath('exe');
-      spawnDetachedWindowsUpdateHelper({
+      const helperOk = await spawnDetachedWindowsUpdateHelper({
         installerPath: filePath,
         appExePath: exePath,
         relaunch,
+        silent: useSilent,
       });
+      if (!helperOk) {
+        const openErr = await shell.openPath(filePath);
+        if (openErr) {
+          return broadcast({ status: 'error', error: `Failed to launch installer: ${openErr}` });
+        }
+      }
     } catch (err) {
+      try {
+        const openErr = await shell.openPath(filePath);
+        if (!openErr) {
+          if (typeof onShutdownForInstall === 'function') onShutdownForInstall();
+          return { success: true, mode: 'shell-fallback' };
+        }
+      } catch (_) {}
       return broadcast({ status: 'error', error: `Failed to start update installer: ${err.message}` });
     }
 
     if (typeof onShutdownForInstall === 'function') {
       onShutdownForInstall();
     }
-    return { success: true, mode: relaunch ? 'silent-relaunch' : 'silent-quit' };
+    return { success: true, mode: useSilent ? (relaunch ? 'silent-relaunch' : 'silent-quit') : 'interactive' };
   }
 
   function maybeInstallOnQuit() {
@@ -1244,7 +1283,8 @@ function createUpdater({
         installerPath: state.downloadedFilePath,
         appExePath: app.getPath('exe'),
         relaunch: false,
-      });
+        silent: true,
+      }).catch(() => {});
       return true;
     } catch (_) {
       return false;
