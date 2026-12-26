@@ -982,19 +982,23 @@ class FloatingPill:
             cancel_z, confirm_z = self._hit_zones()
             if self.layout_mode == "horizontal":
                 if x <= cancel_z:
+                    self._hide_now()
                     if self.on_cancel:
                         self.on_cancel()
                     return "break"
                 if x >= self.width - confirm_z:
+                    self.state = "processing"
                     if self.on_confirm:
                         self.on_confirm()
                     return "break"
             else:
                 if y <= cancel_z:
+                    self._hide_now()
                     if self.on_cancel:
                         self.on_cancel()
                     return "break"
                 if y >= self.height - confirm_z:
+                    self.state = "processing"
                     if self.on_confirm:
                         self.on_confirm()
                     return "break"

@@ -3053,7 +3053,59 @@ class DictationDaemon:
             except Exception:
                 pass
             return
+        if action == "cancel":
+            # Immediately silence & hide pill before queueing teardown so X/close is always 0ms instant
+            self.stop_requested.set()
+            self.is_recording = False
+            try:
+                self.hotkey_mgr.sync_session_state(False)
+            except Exception:
+                pass
+            self._broadcast_voice_event({"type": "voice", "recording": False, "session_type": "idle", "level": 0.0, "bands": [0.0] * 7})
+            if self.pill:
+                try:
+                    self.pill.hide()
+                except Exception:
+                    pass
         self._lifecycle_queue.put((action, mode, session_type))
+
+    def _abort_stream_async(self, active_sid: str = None, active_resp=None, port: int = 0, csrf: str = ""):
+        """Ends AudioSession and shuts down any blocked HTTP stream socket off the lifecycle thread."""
+        def _worker():
+            llm_mod = globals().get("llm_refiner")
+            if active_sid and port and csrf and llm_mod:
+                try:
+                    llm_mod._post_grpc_json(
+                        port,
+                        csrf,
+                        "EndAudioSession",
+                        {"sessionId": active_sid},
+                        timeout=1.2,
+                    )
+                except Exception:
+                    pass
+            if active_resp is not None:
+                try:
+                    import socket
+                    raw_fp = getattr(active_resp, "fp", None)
+                    raw_sock = getattr(raw_fp, "raw", None)
+                    inner_sock = getattr(raw_sock, "_sock", None) if raw_sock is not None else None
+                    if inner_sock is not None:
+                        try:
+                            inner_sock.shutdown(socket.SHUT_RDWR)
+                        except Exception:
+                            pass
+                        try:
+                            inner_sock.close()
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+                try:
+                    active_resp.close()
+                except Exception:
+                    pass
+        threading.Thread(target=_worker, daemon=True, name="AbortAudioStream").start()
 
     def register_voice_listener(self) -> queue.Queue:
         q = queue.Queue(maxsize=48)
@@ -3868,6 +3920,19 @@ class DictationDaemon:
                 allow_default_fallback=True,
             )
             self.input_stream = open_res.get("stream")
+            if self.stop_requested.is_set():
+                if self.input_stream is not None:
+                    try:
+                        self.input_stream.stop()
+                        self.input_stream.close()
+                    except Exception:
+                        pass
+                    self.input_stream = None
+                self.is_recording = False
+                self.hotkey_mgr.sync_session_state(False)
+                if self.pill:
+                    self.pill.hide()
+                return
             if self.input_stream is not None:
                 self.active_input_rate = int(open_res.get("sr") or self.input_rate)
                 self.active_channels = int(open_res.get("ch") or self.channels)
@@ -4239,38 +4304,49 @@ class DictationDaemon:
                 # 5. Sentinel in queue to let sender_worker finish
                 self.audio_queue.put(None)
 
-                # Wait briefly for async UIA context probe if it hasn't settled already
-                self._ctx_ready_event.wait(timeout=0.15)
+                has_any_voice = bool(
+                    float(getattr(self, "_session_last_voiced_sec", 0.0) or 0.0) > 0.0
+                    or float(getattr(self, "_session_last_asr_sec", 0.0) or 0.0) > 0.0
+                )
 
-                # 6. Wait for sender_worker to flush chunks (< 200ms)
-                self.sender_done_event.wait(timeout=1.2)
+                # Wait briefly for sender_worker & stream only when speech/ASR actually occurred
+                if has_any_voice:
+                    self._ctx_ready_event.wait(timeout=0.15)
+                    self.sender_done_event.wait(timeout=1.2)
+                else:
+                    self.sender_done_event.wait(timeout=0.2)
 
                 # 7. Dispatch /EndAudioSession over pooled TLS keep-alive
                 end_port = int(getattr(self, "_session_port", 0) or self.port or 0)
                 end_csrf = str(getattr(self, "_session_csrf", "") or self.csrf_token or "")
                 with self._stream_state_lock:
                     active_sid = self.session_id
-                if active_sid and end_port and end_csrf:
-                    try:
-                        llm_refiner._post_grpc_json(
-                            end_port,
-                            end_csrf,
-                            "EndAudioSession",
-                            {"sessionId": active_sid},
-                            timeout=2.0,
-                        )
-                    except Exception as e:
-                        print(f"[Daemon] EndAudioSession error: {e}")
-
-                # 8. Wait for Google stream to complete (~150-200ms)
-                if not self.stream_done_event.wait(timeout=2.0):
-                    if self.stream_response:
+                if has_any_voice:
+                    if active_sid and end_port and end_csrf:
                         try:
-                            self.stream_response.close()
-                        except Exception:
-                            pass
+                            llm_refiner._post_grpc_json(
+                                end_port,
+                                end_csrf,
+                                "EndAudioSession",
+                                {"sessionId": active_sid},
+                                timeout=2.0,
+                            )
+                        except Exception as e:
+                            print(f"[Daemon] EndAudioSession error: {e}")
 
-                self.update_tray_tooltip("AntigravityFlow: Transcribing...")
+                    # 8. Wait for Google stream to complete (~150-200ms); never block lifecycle on BufferedReader.close()
+                    if not self.stream_done_event.wait(timeout=2.0):
+                        stale_resp = self.stream_response
+                        self.stream_response = None
+                        if stale_resp is not None:
+                            self._abort_stream_async(active_sid=None, active_resp=stale_resp)
+                else:
+                    stale_resp = self.stream_response
+                    self.stream_response = None
+                    if active_sid or stale_resp is not None:
+                        self._abort_stream_async(active_sid, stale_resp, end_port, end_csrf)
+
+                self.update_tray_tooltip("AntigravityFlow: Transcribing..." if has_any_voice else "AntigravityFlow: Idle")
 
                 duration = max(0.3, time.time() - self.start_time)
                 recorded_pcm = bytes(self.session_pcm_bytes)
@@ -4279,21 +4355,22 @@ class DictationDaemon:
                 raw_text = self.accumulator.get_full_text().strip()
                 raw_words = len(raw_text.split()) if raw_text else 0
 
-                # 9. Intelligent Zero-Loss Fallback & Discrepancy Recovery:
+                # 9. Intelligent Zero-Loss Fallback & Discrepancy Recovery (only when voice activity occurred):
                 last_voiced_sec = float(getattr(self, "_session_last_voiced_sec", 0.0) or 0.0)
                 last_asr_sec = float(getattr(self, "_session_last_asr_sec", 0.0) or 0.0)
                 stream_had_gap = bool(getattr(self, "_session_stream_had_gap", False))
                 needs_recovery = False
-                if not raw_text and len(recorded_pcm) > 8000:
-                    needs_recovery = True
-                elif stream_had_gap and len(recorded_pcm) > 16000:
-                    needs_recovery = True
-                elif duration >= 3.0 and len(recorded_pcm) > 96000 and (last_voiced_sec - last_asr_sec) >= 2.2:
-                    needs_recovery = True
-                elif duration >= 4.5 and len(recorded_pcm) > 144000:
-                    expected_min_words = int(duration * 0.85)
-                    if raw_words < expected_min_words:
+                if has_any_voice:
+                    if not raw_text and len(recorded_pcm) > 8000:
                         needs_recovery = True
+                    elif stream_had_gap and len(recorded_pcm) > 16000:
+                        needs_recovery = True
+                    elif duration >= 3.0 and len(recorded_pcm) > 96000 and (last_voiced_sec - last_asr_sec) >= 2.2:
+                        needs_recovery = True
+                    elif duration >= 4.5 and len(recorded_pcm) > 144000:
+                        expected_min_words = int(duration * 0.85)
+                        if raw_words < expected_min_words:
+                            needs_recovery = True
 
                 rec_port = end_port
                 rec_csrf = end_csrf
@@ -4450,6 +4527,18 @@ class DictationDaemon:
                 self.update_tray_tooltip(f"AntigravityFlow: Idle ({self.toggle_hotkey.upper()} / {self.ptt_hotkey.upper()})")
 
     def cancel_session(self):
+        # Hide pill and reset flags immediately even before acquiring session_lock
+        self.stop_requested.set()
+        self.is_recording = False
+        try:
+            self.hotkey_mgr.sync_session_state(False)
+        except Exception:
+            pass
+        if self.pill:
+            try:
+                self.pill.hide()
+            except Exception:
+                pass
         with self.session_lock:
             self.hotkey_mgr.sync_session_state(False)
             self._voice_level_norm = 0.0
@@ -4457,21 +4546,19 @@ class DictationDaemon:
             self._last_live_text_sent = ""
             self._last_live_text_ts = 0.0
             self._broadcast_voice_event({"type": "voice", "recording": False, "session_type": "idle", "level": 0.0, "bands": [0.0] * 7})
-            if not self.is_recording:
-                if self.pill:
-                    self.pill.hide()
-                return
-            self.stop_requested.set()
-            if self.active_session_type == "ai":
-                threading.Thread(target=notify_assistant_bridge, args=("voice-state", "", "idle"), daemon=True).start()
-            if self.stream_response:
-                try:
-                    self.stream_response.close()
-                except Exception:
-                    pass
             if self.pill:
                 self.pill.hide()
-            self.is_recording = False
+            if self.active_session_type == "ai":
+                threading.Thread(target=notify_assistant_bridge, args=("voice-state", "", "idle"), daemon=True).start()
+
+            stale_resp = self.stream_response
+            self.stream_response = None
+            end_port = int(getattr(self, "_session_port", 0) or self.port or 0)
+            end_csrf = str(getattr(self, "_session_csrf", "") or self.csrf_token or "")
+            with self._stream_state_lock:
+                active_sid = self.session_id
+                self.session_id = None
+
             if self.input_stream:
                 try:
                     self.input_stream.stop()
@@ -4487,27 +4574,13 @@ class DictationDaemon:
                     pass
 
             try:
-                self.audio_queue.put(None)
+                self.audio_queue.put_nowait(None)
             except Exception:
                 pass
 
-            llm_mod = globals().get("llm_refiner")
-            end_port = int(getattr(self, "_session_port", 0) or self.port or 0)
-            end_csrf = str(getattr(self, "_session_csrf", "") or self.csrf_token or "")
-            with self._stream_state_lock:
-                active_sid = self.session_id
-                self.session_id = None
-            if active_sid and end_port and end_csrf and llm_mod:
-                try:
-                    llm_mod._post_grpc_json(
-                        end_port,
-                        end_csrf,
-                        "EndAudioSession",
-                        {"sessionId": active_sid},
-                        timeout=1.0,
-                    )
-                except Exception:
-                    pass
+            # Abort HTTP stream & notify backend asynchronously so BufferedReader locks never stall close
+            if active_sid or stale_resp is not None:
+                self._abort_stream_async(active_sid, stale_resp, end_port, end_csrf)
 
             self.session_pcm_bytes.clear()
             self.accumulator.reset()
