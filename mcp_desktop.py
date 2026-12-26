@@ -42,14 +42,15 @@ TOOLS = [
             "Click any UI element instantly by UIA `name` (e.g. 'Ayushman' or 'YouTube' "
             "with control_type='TabItem' and window_title='Brave', ZERO screenshot needed!), "
             "by Set-of-Mark `mark_id`, or by 0..1000 normalized `(x, y)` coordinates. "
-            "Optionally pass `text` + `press_enter=True` to click AND type/send in 1 turn, "
-            "and `inspect_after=true` for an inline verification screenshot."
+            "If a named element is not exposed via UIA, automatically attaches a cropped inline "
+            "annotated screenshot + marks when `fallback_inspect=true` so you can click `x,y` immediately in the next call. "
+            "Optionally pass `text` + `press_enter=True` to click AND type/send in 1 turn."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "name": {"type": "string", "description": "Visible UI text/name of button, tab, contact, or input."},
-                "control_type": {"type": "string", "description": "Optional filter: Button, TabItem, ListItem, Edit, MenuItem, Hyperlink."},
+                "name": {"type": "string", "description": "Visible UI text/name of button, link, tab, contact, or input."},
+                "control_type": {"type": "string", "description": "Optional filter: Button, Hyperlink, TabItem, ListItem, Edit, MenuItem."},
                 "window_title": {"type": "string", "description": "Target window title (focuses it cleanly first)."},
                 "mark_id": {"type": "integer", "description": "Numbered Set-of-Mark box ID from latest desktop_inspect."},
                 "x": {"type": "number", "description": "Normalized 0..1000 X coordinate."},
@@ -61,7 +62,8 @@ TOOLS = [
                 "clear_first": {"type": "boolean", "default": False},
                 "paste": {"type": "boolean", "default": True},
                 "inspect_after": {"type": "boolean", "default": False},
-                "delay_ms": {"type": "integer", "default": 160},
+                "fallback_inspect": {"type": "boolean", "default": True, "description": "When clicking by name misses UIA, attach cropped annotated screenshot + marks inline."},
+                "delay_ms": {"type": "integer", "default": 110},
             },
         },
     },
@@ -100,7 +102,7 @@ TOOLS = [
             "properties": {
                 "steps": {"type": "array", "items": {"type": "object"}},
                 "stop_on_error": {"type": "boolean", "default": True},
-                "default_delay_ms": {"type": "integer", "default": 45},
+                "default_delay_ms": {"type": "integer", "default": 20},
                 "inspect_after": {"type": "boolean", "default": False},
             },
             "required": ["steps"],
@@ -321,6 +323,8 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             "quality": int(a.get("quality") if a.get("quality") is not None else 78),
             "include_b64": True,
         }, timeout=10.0)
+        if res.get("success"):
+            res["inline_image_note"] = "Screenshot is ALREADY attached inline; read marks/grid directly and NEVER call read_file/view_file on image_path or media_*.jpg."
         return _image_to_content(res), not bool(res.get("success"))
 
     if name == "desktop_camera":
@@ -362,7 +366,7 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             steps = [step]
             if has_text:
                 use_paste = bool(a.get("paste", True))
-                steps.append({"action": "wait", "ms": 35})
+                steps.append({"action": "wait", "ms": 15})
                 steps.append({
                     "action": "paste" if (use_paste and not a.get("clear_first")) else "type",
                     "text": str(txt_after),
@@ -371,12 +375,12 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
                     "window_title": str(a.get("window_title") or ""),
                 })
             if a.get("inspect_after"):
-                steps.append({"action": "wait", "ms": int(a.get("delay_ms") or 160)})
+                steps.append({"action": "wait", "ms": int(a.get("delay_ms") or 110)})
                 steps.append({"action": "inspect", "title": str(a.get("window_title") or ""), "include_b64": True})
             res = _call_daemon("POST", "/desktop/seq", {
                 "steps": steps,
                 "stop_on_error": bool(has_text),
-                "default_delay_ms": 35,
+                "default_delay_ms": 15,
             }, timeout=15.0)
             for item in reversed(res.get("results") or []):
                 if item.get("action") == "inspect" and item.get("image_b64"):
@@ -384,7 +388,33 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
                     res["mime_type"] = item.pop("mime_type", "image/jpeg")
                     break
             return _image_to_content(res), not bool(res.get("success"))
+        if a.get("window_title") and a.get("name") is None and (a.get("mark_id") is not None or (a.get("x") is not None and a.get("y") is not None)):
+            res = _call_daemon("POST", "/desktop/seq", {
+                "steps": [{"action": "focus", "title": str(a["window_title"])}, step],
+                "stop_on_error": True,
+                "default_delay_ms": 10,
+            }, timeout=10.0)
+            return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
         res = _call_daemon("POST", "/desktop/act", step, timeout=10.0)
+        if not res.get("success") and a.get("name") and a.get("fallback_inspect", True):
+            win_t = str(a.get("window_title") or "")
+            insp = _call_daemon("POST", "/desktop/inspect", {
+                "title": win_t,
+                "window_only": bool(win_t),
+                "draw_grid": True,
+                "draw_marks": True,
+                "quality": 74,
+                "include_b64": True,
+            }, timeout=10.0)
+            if insp.get("success") and insp.get("image_b64"):
+                res["fallback_inspect"] = True
+                res["marks_count"] = insp.get("marks_count", 0)
+                res["marks"] = insp.get("marks") or []
+                res["active_window"] = insp.get("active_window")
+                res["image_b64"] = insp["image_b64"]
+                res["mime_type"] = insp.get("mime_type", "image/jpeg")
+                res["hint"] = "UIA name missed — annotated inline screenshot + marks are attached right here. Click mark_id or x,y directly without calling desktop_inspect or read_file."
+                return _image_to_content(res), True
         return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
 
     if name == "desktop_type":
@@ -400,21 +430,25 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
         if target_name or a.get("inspect_after"):
             steps = []
             if target_name:
+                t_low = target_name.lower()
+                is_generic_composer = any(w in t_low for w in ("message", "chat", "reply", "input", "type here", "write a", "search"))
                 click_step = {"action": "click", "name": target_name}
+                if is_generic_composer:
+                    click_step["optional"] = True
                 if a.get("window_title"):
                     click_step["window_title"] = str(a.get("window_title"))
                 if a.get("control_type"):
                     click_step["control_type"] = str(a.get("control_type"))
                 steps.append(click_step)
-                steps.append({"action": "wait", "ms": 35})
+                steps.append({"action": "wait", "ms": 15})
             steps.append(step)
             if a.get("inspect_after"):
-                steps.append({"action": "wait", "ms": 180})
+                steps.append({"action": "wait", "ms": 110})
                 steps.append({"action": "inspect", "title": str(a.get("window_title") or ""), "include_b64": True})
             res = _call_daemon("POST", "/desktop/seq", {
                 "steps": steps,
                 "stop_on_error": True,
-                "default_delay_ms": 35,
+                "default_delay_ms": 15,
             }, timeout=15.0)
             for item in reversed(res.get("results") or []):
                 if item.get("action") == "inspect" and item.get("image_b64"):
@@ -435,7 +469,7 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
         res = _call_daemon("POST", "/desktop/seq", {
             "steps": steps,
             "stop_on_error": bool(a.get("stop_on_error", True)),
-            "default_delay_ms": int(a.get("default_delay_ms") if a.get("default_delay_ms") is not None else 45),
+            "default_delay_ms": int(a.get("default_delay_ms") if a.get("default_delay_ms") is not None else 20),
         }, timeout=180.0)
         for item in reversed(res.get("results") or []):
             if item.get("image_b64"):

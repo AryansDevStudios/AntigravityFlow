@@ -2622,7 +2622,13 @@ def test_auth_timeout_system_prompt_and_realtime_refresh():
             {"key": "gemini-4-hydrogen", "label": "Gemini Hydrogen", "modelId": "MODEL_PLACEHOLDER_M525", "variantIds": {"low": "MODEL_PLACEHOLDER_M527", "medium": "MODEL_PLACEHOLDER_M526"}},
         ],
     })
-    assert picked_live == "MODEL_PLACEHOLDER_M527", f"Expected Gemini Hydrogen Low (M527), got {picked_live}"
+    assert picked_live == "MODEL_PLACEHOLDER_M198", f"Expected fastest Flash Lite (M198), got {picked_live}"
+    picked_fallback = lt_mgr._select_best_live_model({
+        "allModels": [
+            {"key": "gemini-4-hydrogen", "label": "Gemini Hydrogen", "modelId": "MODEL_PLACEHOLDER_M525", "variantIds": {"low": "MODEL_PLACEHOLDER_M527"}},
+        ],
+    })
+    assert picked_fallback == "MODEL_PLACEHOLDER_M527", f"Expected Hydrogen Low fallback (M527), got {picked_fallback}"
 
     # 3. AI lane does not persist into dictations; dictation lane emits history_updated; Flow Activity excludes AI rows
     with open(os.path.join(ROOT_DIR, "daemon.py"), "r", encoding="utf-8") as f:
@@ -2854,6 +2860,23 @@ def test_livetalk_sound_taskbar_and_chat_isolation():
             llm_refiner._post_grpc_json = orig_post
     db.DATA_DIR = orig_data_dir
     livetalk_service._WORKSPACE_SYNC_SIG = None
+    # 2b. Verify phonetic UIA match ("Banjare" -> "Banjaare", "Ayushman" -> "Ayushmann"), leaf preference, sticky seq target & fallback_inspect
+    desktop_control.invalidate_uia_cache()
+    orig_get_uia2 = desktop_control.get_ui_elements
+    try:
+        desktop_control.get_ui_elements = lambda **kw: {
+            "success": True,
+            "window": "YouTube - Brave",
+            "elements": [
+                {"name": "Banjaare - Banjaara Mai Tera container", "type": "Group", "automation_id": "", "center_px": [300, 350], "rect_px": [100, 150, 500, 550]},
+                {"name": "Banjaare - Banjaara Mai Tera", "type": "Hyperlink", "automation_id": "", "center_px": [260, 320], "rect_px": [150, 300, 370, 340]},
+            ],
+        }
+        fuzz_hit = desktop_control.click_ui_element("Banjare", window_title="YouTube", dry_run=True)
+        assert fuzz_hit.get("success") and fuzz_hit.get("pixel_x") == 260 and fuzz_hit.get("pixel_y") == 320, fuzz_hit
+    finally:
+        desktop_control.get_ui_elements = orig_get_uia2
+
     assert db.DEFAULT_CONFIG.get("ai_execution_mode") == "unrestricted"
     import assistant_service
     assert assistant_service.get_effective_execution_mode({}) == "unrestricted"

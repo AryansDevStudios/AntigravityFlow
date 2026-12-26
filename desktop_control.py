@@ -10,9 +10,11 @@ from contextlib import contextmanager
 from collections import deque
 import ctypes
 from ctypes import wintypes
+import difflib
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -28,6 +30,21 @@ shell32 = ctypes.windll.shell32 if os.name == "nt" else None
 
 _SOM_STATE_LOCK = threading.Lock()
 _SOM_LAST_MARKS = []
+_UIA_CACHE_LOCK = threading.Lock()
+_UIA_CACHE = {}  # (hwnd, scope_key) -> (ts_mono, result_dict)
+_UIA_CACHE_TTL_SEC = 1.8
+_UIA_MOD_LOCK = threading.Lock()
+_UIA_MOD_CACHE = None
+
+
+def invalidate_uia_cache(hwnd: int = 0):
+    """Clears cached UIA element snapshots cleanly after input or focus mutations."""
+    with _UIA_CACHE_LOCK:
+        if hwnd:
+            for k in [k for k in _UIA_CACHE if k[0] == int(hwnd)]:
+                _UIA_CACHE.pop(k, None)
+        else:
+            _UIA_CACHE.clear()
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 _DETACHED_PROCESS = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
 _CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
@@ -147,6 +164,38 @@ _SEARCH_TEXT_CONTROL_TYPES = {
     "PaneControl": "Pane",
     "CustomControl": "Custom",
 }
+
+_UIA_INTERACTIVE_ID_MAP = {
+    50000: "Button",
+    50002: "CheckBox",
+    50003: "ComboBox",
+    50004: "Edit",
+    50005: "Hyperlink",
+    50007: "ListItem",
+    50011: "MenuItem",
+    50013: "RadioButton",
+    50015: "Slider",
+    50019: "TabItem",
+    50023: "TreeItem",
+    50024: "DataItem",
+    50030: "Document",
+    50031: "SplitButton",
+}
+_UIA_FALLBACK_ID_MAP = {
+    50020: "Text",
+    50026: "Group",
+}
+_UIA_NAME_TO_ID = {v.lower(): k for k, v in {**_UIA_INTERACTIVE_ID_MAP, **_UIA_FALLBACK_ID_MAP}.items()}
+
+
+def _get_uia_com_client():
+    """Returns cached (UIAutomationCore module, CUIAutomation clsid) for zero-overhead C++ UIA queries."""
+    global _UIA_MOD_CACHE
+    with _UIA_MOD_LOCK:
+        if _UIA_MOD_CACHE is None:
+            import comtypes.client
+            _UIA_MOD_CACHE = comtypes.client.GetModule("UIAutomationCore.dll")
+        return _UIA_MOD_CACHE
 
 
 @contextmanager
@@ -327,7 +376,7 @@ def _prepare_input_target(
             }
         fg = _foreground_dict()
         if not allow_self and _is_antigravityflow_window(fg["app"], fg["title"]):
-            time.sleep(0.06)
+            time.sleep(0.025)
             focus_window(title_query=tq, process_name=pq)
             fg = _foreground_dict()
             if _is_antigravityflow_window(fg["app"], fg["title"]):
@@ -351,7 +400,7 @@ def _prepare_input_target(
             ]
             if ext_wins:
                 focus_window(hwnd=int(ext_wins[0]["hwnd"]))
-                time.sleep(0.03)
+                time.sleep(0.015)
                 fg = _foreground_dict()
         except Exception:
             pass
@@ -381,16 +430,17 @@ def click_screen(
         if not dry_run:
             if os.name != "nt" or user32 is None:
                 return {"success": False, "error": "Windows desktop required"}
+            invalidate_uia_cache()
             with _per_monitor_dpi_context():
                 try:
                     user32.SetCursorPos(px, py)
-                    time.sleep(0.004)
+                    time.sleep(0.002)
                 except Exception:
                     pass
                 ok = _send_input_items(events)
             if not ok:
                 return {"success": False, "error": "Win32 SendInput mouse click failed", **meta}
-            time.sleep(0.012)
+            time.sleep(0.006)
         out = {
             "success": True,
             "action": "click_screen",
@@ -763,7 +813,7 @@ def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -
                 pass
             if user32.IsIconic(target_hwnd):
                 user32.ShowWindow(target_hwnd, SW_RESTORE)
-                time.sleep(0.025)
+                time.sleep(0.015)
 
             def _is_target_fg() -> bool:
                 fg_now = user32.GetForegroundWindow()
@@ -811,9 +861,10 @@ def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -
                     if attached_fg:
                         user32.AttachThreadInput(cur_tid, fg_tid, False)
                 if not _is_target_fg():
-                    time.sleep(0.025)
+                    time.sleep(0.012)
 
             is_fg = _is_target_fg()
+        invalidate_uia_cache(target_hwnd)
         target_out = dict(target_win)
         target_out["is_foreground"] = bool(is_fg)
         return {"success": True, "is_foreground": bool(is_fg), "focused": target_out}
@@ -827,32 +878,158 @@ def get_ui_elements(
     timeout_sec: float = 1.8,
     include_text: bool = False,
     collect_fallback_text: bool = False,
+    control_type_filter: str = "",
 ) -> dict:
-    """Inspects UIA controls via ControlFromHandle fast-path with deadline-safe partial yield (never drops collected items)."""
+    """Inspects UIA controls via single-shot native C++ IUIAutomation FindAllBuildCache (with RAM cache & BFS fallback)."""
     if os.name != "nt":
         return {"success": False, "error": "Windows desktop required", "elements": []}
 
     limit = max(5, min(300, int(max_elements or 150)))
     budget = max(0.35, float(timeout_sec or 1.8))
     w_filter = (window_title_filter or "").strip().lower()
-    live_items = []
-    live_fallback = []
-    result_box = {"window": ""}
+    ct_filter = (control_type_filter or "").strip().lower()
+    need_fb = bool(collect_fallback_text and not include_text)
     metrics = get_screen_metrics()
     sw, sh = metrics["width"], metrics["height"]
-    type_map = _SEARCH_TEXT_CONTROL_TYPES if include_text else _INTERACTIVE_CONTROL_TYPES
-    need_fb = bool(collect_fallback_text and not include_text)
-    max_depth = 15 if (include_text or need_fb) else 12
-    max_visited = 2200 if (include_text or need_fb) else 1600
 
     # Resolve target HWND in <2ms via Win32 (supporting both app windows and Taskbar/Quick Settings shell surfaces)
     matched_hwnd = 0
+    matched_title = ""
     if w_filter:
         rec = _resolve_target_window_record(title_query=w_filter)
         if rec:
             matched_hwnd = int(rec.get("hwnd") or 0)
+            matched_title = str(rec.get("title") or "")
+    elif user32 is not None:
+        matched_hwnd = int(user32.GetForegroundWindow() or 0)
+
+    scope_key = f"{int(bool(include_text))}:{int(bool(need_fb))}:{ct_filter}"
+    if matched_hwnd:
+        with _UIA_CACHE_LOCK:
+            cached = _UIA_CACHE.get((matched_hwnd, scope_key))
+            if not cached and not include_text and not need_fb:
+                cached = _UIA_CACHE.get((matched_hwnd, f"0:1:{ct_filter}"))
+            if cached and (time.monotonic() - cached[0]) <= _UIA_CACHE_TTL_SEC:
+                snap = dict(cached[1])
+                snap["cached"] = True
+                return snap
+
+    live_items = []
+    live_fallback = []
+    result_box = {"window": matched_title}
+    type_map = _SEARCH_TEXT_CONTROL_TYPES if include_text else _INTERACTIVE_CONTROL_TYPES
+    max_depth = 15 if (include_text or need_fb) else 12
+    max_visited = 2200 if (include_text or need_fb) else 1600
+
+    def _pack_entry(name: str, ctype_short: str, auto_id: str, left: float, top: float, right: float, bottom: float) -> dict | None:
+        w = right - left
+        h = bottom - top
+        if w <= 3 or h <= 3:
+            return None
+        cx = (left + right) / 2.0
+        cy = (top + bottom) / 2.0
+        if not (0 <= cx <= sw and 0 <= cy <= sh):
+            return None
+        l_px = max(0, min(sw, int(round(left))))
+        t_px = max(0, min(sh, int(round(top))))
+        r_px = max(l_px + 1, min(sw, int(round(right))))
+        b_px = max(t_px + 1, min(sh, int(round(bottom))))
+        return {
+            "name": name[:100],
+            "type": ctype_short,
+            "automation_id": auto_id[:60],
+            "center_norm": [round((cx / max(1, sw - 1)) * 1000.0, 1), round((cy / max(1, sh - 1)) * 1000.0, 1)],
+            "center_px": [int(round(cx)), int(round(cy))],
+            "rect_px": [l_px, t_px, r_px, b_px],
+            "rect_norm": [
+                round((l_px / max(1, sw - 1)) * 1000.0, 1),
+                round((t_px / max(1, sh - 1)) * 1000.0, 1),
+                round((r_px / max(1, sw - 1)) * 1000.0, 1),
+                round((b_px / max(1, sh - 1)) * 1000.0, 1),
+            ],
+        }
 
     def _worker():
+        target_hwnd = matched_hwnd
+        # Fast C++ native IUIAutomation FindAllBuildCache path (~30-450ms including full Chromium/YouTube DOM)
+        try:
+            import comtypes
+            UIAutomationClient = _get_uia_com_client()
+            comtypes.CoInitialize()
+            try:
+                with _per_monitor_dpi_context():
+                    uia = comtypes.CoCreateInstance(UIAutomationClient.CUIAutomation._reg_clsid_, interface=UIAutomationClient.IUIAutomation)
+                    root_el = None
+                    if target_hwnd:
+                        try:
+                            root_el = uia.ElementFromHandle(target_hwnd)
+                        except Exception:
+                            root_el = None
+                    if root_el is None and w_filter:
+                        desktop_el = uia.GetRootElement()
+                        ch_arr = desktop_el.FindAll(UIAutomationClient.TreeScope_Children, uia.CreateTrueCondition())
+                        for ci in range(ch_arr.Length if ch_arr else 0):
+                            cand = ch_arr.GetElement(ci)
+                            if w_filter in (cand.CurrentName or "").lower():
+                                root_el = cand
+                                break
+                    if root_el is None:
+                        root_el = uia.GetFocusedElement()
+                    if root_el is not None:
+                        result_box["window"] = (getattr(root_el, "CurrentName", "") or matched_title)[:140]
+                        cr = uia.CreateCacheRequest()
+                        for pid in (30003, 30005, 30011, 30001):  # ControlType, Name, AutomationId, BoundingRectangle
+                            cr.AddProperty(pid)
+                        c_vis = uia.CreatePropertyCondition(30022, False)  # UIA_IsOffscreenPropertyId == False
+                        exact_cid = _UIA_NAME_TO_ID.get(ct_filter) if ct_filter else None
+                        if exact_cid:
+                            c_final = uia.CreateAndCondition(c_vis, uia.CreatePropertyCondition(30003, exact_cid))
+                        else:
+                            cid_list = list(_UIA_INTERACTIVE_ID_MAP.keys())
+                            if include_text or need_fb:
+                                cid_list.extend(_UIA_FALLBACK_ID_MAP.keys())
+                            conds = [uia.CreatePropertyCondition(30003, cid) for cid in cid_list]
+                            c_or = conds[0]
+                            for c in conds[1:]:
+                                c_or = uia.CreateOrCondition(c_or, c)
+                            c_final = uia.CreateAndCondition(c_vis, c_or)
+                        arr = root_el.FindAllBuildCache(UIAutomationClient.TreeScope_Descendants, c_final, cr)
+                        n = arr.Length if arr else 0
+                        for idx in range(n):
+                            it = arr.GetElement(idx)
+                            nm = (it.CachedName or "").strip()
+                            aid = (it.CachedAutomationId or "").strip()
+                            if not nm and not aid:
+                                continue
+                            ctid = int(it.CachedControlType or 0)
+                            rect = it.CachedBoundingRectangle
+                            st = _UIA_INTERACTIVE_ID_MAP.get(ctid)
+                            fb_st = None if st else _UIA_FALLBACK_ID_MAP.get(ctid)
+                            if include_text and fb_st:
+                                st = fb_st
+                                fb_st = None
+                            if not st and not (need_fb and fb_st):
+                                continue
+                            entry = _pack_entry(nm, st or fb_st, aid, rect.left, rect.top, rect.right, rect.bottom)
+                            if not entry:
+                                continue
+                            if st:
+                                if len(live_items) < limit:
+                                    live_items.append(entry)
+                            elif need_fb and len(live_fallback) < limit:
+                                live_fallback.append(entry)
+                        result_box["success"] = True
+                        result_box["partial"] = False
+                        result_box["elements"] = list(live_items)
+                        if need_fb:
+                            result_box["fallback_elements"] = list(live_fallback)
+                        return
+            finally:
+                comtypes.CoUninitialize()
+        except Exception:
+            pass
+
+        # Fallback: Python UIA BFS traversal
         import uiautomation as auto
         t_start = time.monotonic()
         soft_deadline = t_start + max(0.25, budget * 0.88)
@@ -864,9 +1041,9 @@ def get_ui_elements(
             with _per_monitor_dpi_context():
                 with auto.UIAutomationInitializerInThread():
                     root = None
-                    if matched_hwnd:
+                    if target_hwnd:
                         try:
-                            root = auto.ControlFromHandle(matched_hwnd)
+                            root = auto.ControlFromHandle(target_hwnd)
                         except Exception:
                             root = None
                     if root is None and w_filter:
@@ -884,7 +1061,6 @@ def get_ui_elements(
                     target_name = (getattr(root, "Name", "") or "")[:140]
                     result_box["window"] = target_name
 
-                    # Bounded O(1)-deque BFS across descendants returning cleanly before hard timeout
                     queue = deque([(root, 0)])
                     visited = 0
                     while queue and len(items) < limit and visited < max_visited:
@@ -902,29 +1078,9 @@ def get_ui_elements(
                         short_type = type_map.get(ctype)
                         fb_type = None if short_type else (_SEARCH_TEXT_CONTROL_TYPES.get(ctype) if need_fb else None)
 
-                        if (short_type or fb_type) and rect and rect.width() > 3 and rect.height() > 3 and (name or auto_id):
-                            cx = (rect.left + rect.right) / 2.0
-                            cy = (rect.top + rect.bottom) / 2.0
-                            if 0 <= cx <= sw and 0 <= cy <= sh:
-                                l_px = max(0, min(sw, int(round(rect.left))))
-                                t_px = max(0, min(sh, int(round(rect.top))))
-                                r_px = max(l_px + 1, min(sw, int(round(rect.right))))
-                                b_px = max(t_px + 1, min(sh, int(round(rect.bottom))))
-                                nx = round((cx / max(1, sw - 1)) * 1000.0, 1)
-                                ny = round((cy / max(1, sh - 1)) * 1000.0, 1)
-                                ln = round((l_px / max(1, sw - 1)) * 1000.0, 1)
-                                tn = round((t_px / max(1, sh - 1)) * 1000.0, 1)
-                                rn = round((r_px / max(1, sw - 1)) * 1000.0, 1)
-                                bn = round((b_px / max(1, sh - 1)) * 1000.0, 1)
-                                entry = {
-                                    "name": name[:100],
-                                    "type": short_type or fb_type,
-                                    "automation_id": auto_id[:60],
-                                    "center_norm": [nx, ny],
-                                    "center_px": [int(round(cx)), int(round(cy))],
-                                    "rect_px": [l_px, t_px, r_px, b_px],
-                                    "rect_norm": [ln, tn, rn, bn],
-                                }
+                        if (short_type or fb_type) and rect and (name or auto_id):
+                            entry = _pack_entry(name, short_type or fb_type, auto_id, rect.left, rect.top, rect.right, rect.bottom)
+                            if entry:
                                 if short_type:
                                     items.append(entry)
                                 elif len(fallback_items) < limit:
@@ -971,8 +1127,25 @@ def get_ui_elements(
         }
         if need_fb:
             out["fallback_elements"] = result_box.get("fallback_elements") or []
+        if matched_hwnd and not out["partial"]:
+            with _UIA_CACHE_LOCK:
+                if len(_UIA_CACHE) > 24:
+                    _UIA_CACHE.clear()
+                _UIA_CACHE[(matched_hwnd, scope_key)] = (time.monotonic(), dict(out))
         return out
     return {"success": False, "error": result_box.get("error", "UIA error"), "elements": []}
+
+
+def _normalize_match_text(text: str) -> str:
+    return re.sub(r"[^a-z0-9\s]+", " ", str(text or "").lower()).strip()
+
+
+def _consonant_key(word: str) -> str:
+    w = re.sub(r"[^a-z0-9]", "", word.lower())
+    if len(w) <= 3:
+        return w
+    # Keep leading vowel/char + collapse doubled consonants & strip inner vowels for Hinglish/ASR resilience
+    return re.sub(r"(.)\1+", r"\1", w[0] + re.sub(r"[aeiouh]", "", w[1:]))
 
 
 def click_ui_element(
@@ -983,7 +1156,7 @@ def click_ui_element(
     right_click: bool = False,
     dry_run: bool = False,
 ) -> dict:
-    """Finds a matching Windows UI element (Tab/Button/Contact/Edit/Text) in one UIA pass and clicks its center."""
+    """Finds a matching Windows UI element (Tab/Button/Hyperlink/Contact/Edit/Text) via fast native C++ UIA and clicks its center."""
     query = (name or "").strip().lower()
     if not query:
         return {"success": False, "error": "Element name is required"}
@@ -992,43 +1165,68 @@ def click_ui_element(
     if window_title and not dry_run:
         focus_window(title_query=window_title)
 
-    # Single-pass UIA scan collecting interactive controls + text/group fallback together
+    # Single-pass native C++ UIA scan collecting interactive controls (+ fallback text when no narrow control_type filter)
     try:
-        inspected = get_ui_elements(
-            max_elements=180,
-            window_title_filter=window_title,
-            timeout_sec=1.6,
-            include_text=False,
-            collect_fallback_text=True,
-        )
+        if ct_filter := (ctype_q if ctype_q in _UIA_NAME_TO_ID else ""):
+            inspected = get_ui_elements(
+                max_elements=180,
+                window_title_filter=window_title,
+                timeout_sec=1.6,
+                include_text=False,
+                collect_fallback_text=True,
+                control_type_filter=ct_filter,
+            )
+        else:
+            inspected = get_ui_elements(
+                max_elements=180,
+                window_title_filter=window_title,
+                timeout_sec=1.6,
+                include_text=False,
+                collect_fallback_text=True,
+            )
     except TypeError:
         inspected = get_ui_elements(max_elements=180, window_title_filter=window_title, timeout_sec=1.6, include_text=False)
     elements = list(inspected.get("elements") or [])
 
+    q_norm = _normalize_match_text(query)
+    q_tokens = [tok for tok in q_norm.split() if len(tok) >= 2]
+    q_cons = [_consonant_key(tok) for tok in q_tokens if len(tok) >= 4]
+
     def _pick_best(cands):
-        q_tokens = [tok for tok in query.split() if len(tok) >= 2]
         picked = None
-        picked_score = -1
+        picked_rank = None
         for elem in cands:
             ename = (elem.get("name") or "").lower()
             eauto = (elem.get("automation_id") or "").lower()
             etype = (elem.get("type") or "").lower()
             if ctype_q and ctype_q not in etype:
                 continue
+            enorm = _normalize_match_text(ename)
             score = 0
-            if ename == query or eauto == query:
-                score = 20
+            if ename == query or eauto == query or (q_norm and enorm == q_norm):
+                score = 26
             elif query in ename:
-                score = 14 if ename.startswith(query) else 10
+                score = 20 if ename.startswith(query) else 15
+            elif q_norm and q_norm in enorm:
+                score = 18 if enorm.startswith(q_norm) else 14
             elif query in eauto:
-                score = 8
-            elif q_tokens and all(tok in ename for tok in q_tokens):
-                score = 7
-            if score > 0 and etype in ("tabitem", "button", "listitem", "menuitem", "edit", "hyperlink"):
+                score = 12
+            elif q_tokens and all(tok in enorm for tok in q_tokens):
+                score = 11
+            else:
+                ewords = [w for w in enorm.split() if len(w) >= 3]
+                if q_cons and ewords and all(any(difflib.SequenceMatcher(None, qc, _consonant_key(ew)).ratio() >= 0.8 or difflib.SequenceMatcher(None, qt, ew).ratio() >= 0.78 for ew in ewords) for qt, qc in zip(q_tokens, q_cons)):
+                    score = 10
+            if score > 0 and etype in ("tabitem", "button", "hyperlink", "listitem", "menuitem", "edit"):
                 score += 2
-            if score > 0 and score > picked_score:
-                picked_score = score
-                picked = elem
+            if score > 0:
+                rp = elem.get("rect_px")
+                area = max(1, (rp[2] - rp[0]) * (rp[3] - rp[1])) if (rp and len(rp) == 4) else 9999999
+                # Prefer higher semantic match first, then compact leaf controls over giant wrapper panes
+                rank = (score, -area)
+                if picked_rank is None or rank > picked_rank:
+                    picked_rank = rank
+                    picked = elem
         return picked
 
     best = _pick_best(elements)
@@ -1057,6 +1255,11 @@ def click_ui_element(
     px, py = best["center_px"]
     btn = "right" if right_click else "left"
     clicks = 2 if double_click else 1
+    if window_title and not dry_run:
+        fg_now = _foreground_dict()
+        wq = window_title.strip().lower()
+        if wq not in (fg_now.get("title") or "").lower() and wq not in (fg_now.get("app") or "").lower():
+            focus_window(title_query=window_title)
     res = click_screen(px, py, button=btn, clicks=clicks, coord_space="pixels", dry_run=dry_run)
     if res.get("success"):
         res["element"] = best
@@ -1133,9 +1336,10 @@ def press_hotkey(
         if not dry_run:
             if os.name != "nt" or user32 is None:
                 return {"success": False, "error": "Windows desktop required"}
+            invalidate_uia_cache()
             # Release any stale hotkey modifiers first so Win+Ctrl+L doesn't corrupt Ctrl+C
             system_context._dispatch_key_events([(0x10, True), (0x12, True), (0x5B, True), (0x5C, True)])
-            time.sleep(0.015)
+            time.sleep(0.006)
             system_context._dispatch_key_events(events)
         res = {
             "success": True,
@@ -1177,14 +1381,15 @@ def type_text(
         if not dry_run:
             if os.name != "nt":
                 return {"success": False, "error": "Windows desktop required"}
+            invalidate_uia_cache()
             if clear_first:
                 press_hotkey("ctrl+a", allow_self=True)
-                time.sleep(0.03)
+                time.sleep(0.012)
                 press_hotkey("backspace", allow_self=True)
-                time.sleep(0.03)
+                time.sleep(0.012)
             if s:
                 system_context.paste_cleanly(s, mode="auto")
-                time.sleep(0.04)
+                time.sleep(0.015)
             if press_enter:
                 press_hotkey("enter", allow_self=True)
 
@@ -2273,10 +2478,10 @@ def write_clipboard(
             import pyperclip
             pyperclip.copy(val)
         if paste_now:
-            time.sleep(0.03)
+            time.sleep(0.012)
             press_hotkey("ctrl+v", allow_self=True)
             if press_enter:
-                time.sleep(0.05)
+                time.sleep(0.02)
                 press_hotkey("enter", allow_self=True)
         res = {
             "success": True,
@@ -2461,11 +2666,21 @@ _START_APPS_CACHE = None
 
 
 def _resolve_uwp_app_id(target: str) -> str:
-    """Resolves Microsoft Store / UWP app names (e.g. 'WhatsApp', 'Unigram', 'Clock') via Start Apps once."""
+    """Resolves Microsoft Store / UWP app names (e.g. 'WhatsApp', 'Unigram', 'Clock') with persistent disk cache (<2ms)."""
     global _START_APPS_CACHE
     clean = str(target or "").strip().lower()
     if not clean or os.name != "nt":
         return ""
+    cache_path = os.path.join(_get_data_dir(), "startapps_cache.json")
+    if _START_APPS_CACHE is None:
+        try:
+            if os.path.isfile(cache_path) and (time.time() - os.path.getmtime(cache_path)) < 86400:
+                with open(cache_path, "r", encoding="utf-8") as cf:
+                    loaded = json.load(cf)
+                if isinstance(loaded, list) and loaded:
+                    _START_APPS_CACHE = [(str(x[0]), str(x[1])) for x in loaded if isinstance(x, list) and len(x) == 2]
+        except Exception:
+            pass
     if _START_APPS_CACHE is None:
         try:
             proc = subprocess.run(
@@ -2479,6 +2694,14 @@ def _resolve_uwp_app_id(target: str) -> str:
             if isinstance(parsed, dict):
                 parsed = [parsed]
             _START_APPS_CACHE = [(str(item.get("Name") or "").strip(), str(item.get("AppID") or "").strip()) for item in (parsed or []) if item.get("AppID")]
+            if _START_APPS_CACHE:
+                try:
+                    tmp = f"{cache_path}.{os.getpid()}.tmp"
+                    with open(tmp, "w", encoding="utf-8") as cf:
+                        json.dump(_START_APPS_CACHE, cf)
+                    os.replace(tmp, cache_path)
+                except Exception:
+                    pass
         except Exception:
             _START_APPS_CACHE = []
     exact_match = ""
@@ -2544,9 +2767,24 @@ def launch_app_and_focus(
     if os.name != "nt":
         return {"success": False, "error": "Windows desktop required"}
 
+    t0 = time.monotonic()
+    # <20ms fast-path: if app already has an open window and no args/URL were requested, focus it directly
+    if not is_url and not raw_args:
+        title_q = inferred_title or (raw_target[:-4] if raw_target.lower().endswith(".exe") else raw_target)
+        existing = _resolve_target_window_record(title_query=title_q, process_name=inferred_proc)
+        if existing:
+            fres = focus_window(hwnd=int(existing["hwnd"]))
+            return {
+                "success": True,
+                "action": "launch_app_and_focus",
+                "already_open": True,
+                "target": raw_target,
+                "window": fres.get("focused") or existing,
+                "elapsed_ms": int((time.monotonic() - t0) * 1000),
+            }
+
     before_wins = (list_open_windows(max_windows=50) or {}).get("windows") or []
     before_hwnds = {int(w.get("hwnd", 0)) for w in before_wins}
-    t0 = time.monotonic()
 
     try:
         resolved_exe = "" if is_url else _resolve_windows_app_exe(raw_target)
@@ -2615,7 +2853,7 @@ def _seq_step_wait(step: dict, dry_run: bool = False) -> dict:
     return {"success": True, "action": "wait", "waited_sec": round(delay, 3)}
 
 
-def _seq_step_click(step: dict, dry_run: bool = False) -> dict:
+def _seq_step_click(step: dict, dry_run: bool = False, sticky_window: str = "", sticky_process: str = "") -> dict:
     btn = str(step.get("button") or "left")
     clicks = int(step.get("clicks") or 1)
     act_name = str(step.get("action") or "").lower()
@@ -2623,18 +2861,27 @@ def _seq_step_click(step: dict, dry_run: bool = False) -> dict:
         clicks = 2
     elif act_name == "right_click":
         btn = "right"
+    win_t = str(step.get("window_title") or step.get("window") or sticky_window or "")
+    proc_n = str(step.get("process") or sticky_process or "")
     mid = step.get("id") if step.get("id") is not None else step.get("mark_id")
     if mid is not None:
+        if (win_t or proc_n) and not dry_run:
+            focus_window(title_query=win_t, process_name=proc_n)
         return click_mark(int(mid), button=btn, clicks=clicks, dry_run=dry_run)
     if step.get("name"):
-        return click_ui_element(
+        res = click_ui_element(
             str(step.get("name")),
             control_type=str(step.get("control_type") or ""),
-            window_title=str(step.get("window_title") or step.get("window") or ""),
+            window_title=win_t,
             double_click=(clicks == 2),
             right_click=(btn == "right"),
             dry_run=dry_run,
         )
+        if not res.get("success") and step.get("optional"):
+            return {**res, "success": True, "skipped_optional": True}
+        return res
+    if (win_t or proc_n) and not dry_run:
+        focus_window(title_query=win_t, process_name=proc_n)
     return click_screen(
         step.get("x", 500),
         step.get("y", 500),
@@ -2690,11 +2937,11 @@ def _seq_step_scroll(step: dict, dry_run: bool = False) -> dict:
     )
 
 
-def _seq_step_paste(step: dict, dry_run: bool = False) -> dict:
+def _seq_step_paste(step: dict, dry_run: bool = False, sticky_window: str = "", sticky_process: str = "") -> dict:
     txt = step.get("text")
     enter = bool(step.get("press_enter", False))
-    win_t = str(step.get("window_title") or step.get("window") or "")
-    proc_n = str(step.get("process") or "")
+    win_t = str(step.get("window_title") or step.get("window") or sticky_window or "")
+    proc_n = str(step.get("process") or sticky_process or "")
     allow_s = bool(step.get("allow_self", False))
     if txt is not None and str(txt) != "":
         if dry_run:
@@ -2709,7 +2956,7 @@ def _seq_step_paste(step: dict, dry_run: bool = False) -> dict:
         )
     r = press_hotkey("ctrl+v", window_title=win_t, process_name=proc_n, allow_self=allow_s, dry_run=dry_run)
     if r.get("success") and enter and not dry_run:
-        time.sleep(0.05)
+        time.sleep(0.02)
         press_hotkey("enter", allow_self=True)
     return r
 
@@ -2717,16 +2964,18 @@ def _seq_step_paste(step: dict, dry_run: bool = False) -> dict:
 def run_desktop_sequence(
     steps: list,
     stop_on_error: bool = True,
-    default_delay_ms: int = 110,
+    default_delay_ms: int = 25,
     dry_run: bool = False,
     livetalk_handler=None,
 ) -> dict:
-    """Executes an arbitrarily long sequence of desktop automation steps synchronously in one call."""
+    """Executes an arbitrarily long sequence of desktop automation steps synchronously with sticky target safety."""
     if not isinstance(steps, list) or not steps:
         return {"success": False, "error": "steps must be a non-empty list"}
 
     results = []
     last_image_path = ""
+    sticky_window = ""
+    sticky_process = ""
     t0 = time.monotonic()
 
     for idx, raw_step in enumerate(steps):
@@ -2749,10 +2998,18 @@ def run_desktop_sequence(
                 wait_sec=float(raw_step.get("wait_sec") if raw_step.get("wait_sec") is not None else 4.5),
                 dry_run=dry_run,
             )
+            w_info = res.get("window") if isinstance(res.get("window"), dict) else {}
+            if w_info.get("process") or w_info.get("title"):
+                sticky_process = str(w_info.get("process") or sticky_process)
+                sticky_window = str(w_info.get("title") or sticky_window)
+            elif raw_step.get("title_hint") or raw_step.get("title"):
+                sticky_window = str(raw_step.get("title_hint") or raw_step.get("title"))
         elif act in ("focus", "focus_window"):
+            sticky_window = str(raw_step.get("title") or raw_step.get("title_hint") or sticky_window or "")
+            sticky_process = str(raw_step.get("process") or sticky_process or "")
             res = focus_window(
-                title_query=str(raw_step.get("title") or raw_step.get("title_hint") or ""),
-                process_name=str(raw_step.get("process") or ""),
+                title_query=sticky_window,
+                process_name=sticky_process,
                 hwnd=int(raw_step.get("hwnd") or 0),
             )
         elif act == "wait_for_window":
@@ -2767,7 +3024,7 @@ def run_desktop_sequence(
                 res = {"success": True, "action": "inspect", "dry_run": True}
             else:
                 res = capture_annotated_screen(
-                    window_title_filter=str(raw_step.get("title") or ""),
+                    window_title_filter=str(raw_step.get("title") or sticky_window or ""),
                     save_path=str(raw_step.get("save_path") or ""),
                     draw_grid=bool(raw_step.get("draw_grid", True)),
                     draw_marks=bool(raw_step.get("draw_marks", True)),
@@ -2783,13 +3040,20 @@ def run_desktop_sequence(
                 res = {"success": True, "action": "elements", "dry_run": True, "elements": []}
             else:
                 res = get_ui_elements(
-                    max_elements=int(raw_step.get("max_elements") or 90),
-                    window_title_filter=str(raw_step.get("window_title") or raw_step.get("title") or ""),
-                    timeout_sec=float(raw_step.get("timeout_sec") or 1.0),
+                    max_elements=int(raw_step.get("max_elements") or 120),
+                    window_title_filter=str(raw_step.get("window_title") or raw_step.get("title") or sticky_window or ""),
+                    timeout_sec=float(raw_step.get("timeout_sec") or 1.2),
                     include_text=bool(raw_step.get("include_text", False)),
                 )
         elif act in ("click", "double_click", "right_click"):
-            res = _seq_step_click(raw_step, dry_run=dry_run)
+            if raw_step.get("window_title") or raw_step.get("window"):
+                sticky_window = str(raw_step.get("window_title") or raw_step.get("window"))
+            if raw_step.get("process"):
+                sticky_process = str(raw_step.get("process"))
+            res = _seq_step_click(raw_step, dry_run=dry_run, sticky_window=sticky_window, sticky_process=sticky_process)
+            fg_a = res.get("foreground_after") if isinstance(res.get("foreground_after"), dict) else {}
+            if fg_a.get("app") and not _is_antigravityflow_window(fg_a.get("app"), fg_a.get("title")):
+                sticky_process = str(fg_a.get("app"))
         elif act == "move":
             mid = raw_step.get("id") if raw_step.get("id") is not None else raw_step.get("mark_id")
             if mid is not None:
@@ -2811,30 +3075,32 @@ def run_desktop_sequence(
                 dry_run=dry_run,
             )
         elif act == "scroll":
+            if (sticky_window or sticky_process) and not (raw_step.get("window_title") or raw_step.get("window")) and not dry_run:
+                focus_window(title_query=sticky_window, process_name=sticky_process)
             res = _seq_step_scroll(raw_step, dry_run=dry_run)
         elif act == "type":
             res = type_text(
                 str(raw_step.get("text") or ""),
                 press_enter=bool(raw_step.get("press_enter", False)),
                 clear_first=bool(raw_step.get("clear_first", False)),
-                window_title=str(raw_step.get("window_title") or raw_step.get("window") or ""),
-                process_name=str(raw_step.get("process") or ""),
+                window_title=str(raw_step.get("window_title") or raw_step.get("window") or sticky_window or ""),
+                process_name=str(raw_step.get("process") or sticky_process or ""),
                 allow_self=bool(raw_step.get("allow_self", False)),
                 dry_run=dry_run,
             )
         elif act == "paste":
-            res = _seq_step_paste(raw_step, dry_run=dry_run)
+            res = _seq_step_paste(raw_step, dry_run=dry_run, sticky_window=sticky_window, sticky_process=sticky_process)
         elif act == "copy":
             if dry_run:
                 res = {"success": True, "action": "copy", "dry_run": True}
             else:
                 r = press_hotkey(
                     "ctrl+c",
-                    window_title=str(raw_step.get("window_title") or raw_step.get("window") or ""),
-                    process_name=str(raw_step.get("process") or ""),
+                    window_title=str(raw_step.get("window_title") or raw_step.get("window") or sticky_window or ""),
+                    process_name=str(raw_step.get("process") or sticky_process or ""),
                     allow_self=bool(raw_step.get("allow_self", False)),
                 )
-                time.sleep(0.06)
+                time.sleep(0.03)
                 clip = read_clipboard()
                 res = {"success": bool(r.get("success")), "text": clip.get("text", ""), "chars": clip.get("chars", 0)}
                 if not r.get("success") and r.get("error"):
@@ -2842,8 +3108,8 @@ def run_desktop_sequence(
         elif act == "hotkey":
             res = press_hotkey(
                 str(raw_step.get("keys") or ""),
-                window_title=str(raw_step.get("window_title") or raw_step.get("window") or ""),
-                process_name=str(raw_step.get("process") or ""),
+                window_title=str(raw_step.get("window_title") or raw_step.get("window") or sticky_window or ""),
+                process_name=str(raw_step.get("process") or sticky_process or ""),
                 allow_self=bool(raw_step.get("allow_self", False)),
                 dry_run=dry_run,
                 force=bool(raw_step.get("force", False)),

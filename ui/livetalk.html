@@ -1157,6 +1157,8 @@
           const target = state.selectedModelId || selectedModelId;
           if (target && Array.from(modelSelect.options).some((o) => o.value === target)) {
             modelSelect.value = target;
+          } else if (Array.from(modelSelect.options).some((o) => o.value === 'MODEL_PLACEHOLDER_M198')) {
+            modelSelect.value = 'MODEL_PLACEHOLDER_M198';
           } else if (Array.from(modelSelect.options).some((o) => o.value === 'MODEL_PLACEHOLDER_M527')) {
             modelSelect.value = 'MODEL_PLACEHOLDER_M527';
           }
