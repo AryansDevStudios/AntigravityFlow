@@ -1040,21 +1040,23 @@ def test_instant_rendering_and_hybrid_tts():
         finally:
             edge_tts_service._run_tts_coro = orig_coro
 
-    # Verify UI invariants: no fake 14ms token-interval throttling, no 1500-char blocking batch
+    # Verify UI invariants: token-by-token chat streaming restored alongside t=0 pipelined TTS (no 1500-char blocking batch)
     with open(os.path.join(ROOT_DIR, "ui", "assistant.html"), "r", encoding="utf-8") as f:
         asst_html = f.read()
-    assert "setInterval(() => {" not in asst_html, "Found removed fake typewriter setInterval in assistant.html"
+    assert "streamTimer = setInterval(() => {" in asst_html, "Expected word-by-word streamText setInterval in assistant.html"
+    assert "tokens.length > 700" in asst_html and "ttsQueue.speakFullText(finalRaw);" in asst_html
     assert "fullCleaned.length <= 1500" not in asst_html, "Found removed 1500-char synchronous TTS batch block"
     assert "splitSpeechChunks(" in asst_html and "_schedulePrefetch(" in asst_html
     assert 'id="policy-tts-service"' in asst_html
 
     with open(os.path.join(ROOT_DIR, "ui", "index.html"), "r", encoding="utf-8") as f:
         index_html = f.read()
+    assert "dash-streamed-tokens" in index_html, "Expected word-by-word dash-streamed-tokens in index.html"
     assert 'id="cfg-tts-service"' in index_html
     assert "tts_service: ttsService" in index_html
     assert "tts_service: 'edge-tts'" not in index_html, "Found old hardcoded tts_service string in index.html"
 
-    print("[PASS] Instant Native Rendering + Pipelined Edge TTS & Windows OneCore SAPI Fallback")
+    print("[PASS] Word-by-Word AI Streaming + Pipelined Edge TTS & Windows OneCore SAPI Fallback")
 
 
 def test_unlimited_history_and_retention():
@@ -1518,9 +1520,9 @@ const ctx = {
   chatGeneration: 1,
   assistantAntigravityInstalled: true,
   assistantAntigravityLoggedOut: false,
-  Date, Math, Promise, Map, setTimeout, clearInterval, String, Boolean, Array
+  Number, Date, Math, Promise, Map, setTimeout, setInterval, clearInterval, String, Boolean, Array
 };
-vm.runInNewContext(fnCode + '\nconst b = createStreamingAssistantBubble(); b.streamText("Hello **world**", [], [], null, false);', ctx);
+vm.runInNewContext(fnCode + '\nconst b = createStreamingAssistantBubble(); b.streamText("Hello **world**", [], [], null, false).then(() => {});', ctx);
 """
         proc = subprocess.run(
             [node_exe, "-e", smoke_js],
@@ -1572,6 +1574,42 @@ def test_assistant_cascade_error_and_multiframe_recovery():
         )
         assert res_rec.get("ok") is True and res_rec.get("response") == "Recovered plain reply"
         assert len(seen_bodies) == 3 and "thinkingLevel" not in seen_bodies[-1] and "tools" not in seen_bodies[-1]
+
+        # 3b. Recover automatically when older Antigravity LS rejects messages[] with GenerateContentRequest.contents error
+        legacy_bodies = []
+
+        def fake_post_legacy(port, csrf, method, frame_bytes, timeout=15.0):
+            import json as _j
+            body = _j.loads(frame_bytes[5:].decode("utf-8"))
+            legacy_bodies.append(body)
+            if "messages" in body or not (body.get("prompt") or "").strip():
+                return (
+                    200,
+                    "3",
+                    "transport error (InvalidArgument, HTTP 400): * GenerateContentRequest.contents: contents is not specified",
+                    b"",
+                )
+            if body.get("thinkingLevel") or body.get("tools"):
+                return (200, "3", "thinkingLevel not supported", b"")
+            return (200, "0", "", llm_refiner.make_grpc_web_frame(b'{"response":"Legacy prompt recovery OK"}', flag=0))
+
+        llm_refiner._grpc_web_post = fake_post_legacy
+        res_legacy = llm_refiner.call_model_response(
+            4186,
+            "tok",
+            "MODEL_PLACEHOLDER_M198",
+            prompt="hloooo",
+            system_prompt="You are helpful.",
+            messages=[
+                {"role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER", "text": "hloooo", "media": [{"mimeType": "image/jpeg", "inlineData": "ZmFrZQ=="}]}
+            ],
+            tools=[{"name": "t"}],
+            thinking_level="GET_MODEL_RESPONSE_THINKING_LEVEL_HIGH",
+        )
+        assert res_legacy.get("ok") is True and res_legacy.get("response") == "Legacy prompt recovery OK", f"Legacy fallback failed: {res_legacy}"
+        assert "messages" not in legacy_bodies[-1]
+        assert legacy_bodies[-1].get("prompt") == "hloooo"
+        assert legacy_bodies[-1].get("media") and legacy_bodies[-1]["media"][0]["mimeType"] == "image/jpeg"
     finally:
         llm_refiner._grpc_web_post = orig_post
 
@@ -1880,6 +1918,62 @@ def test_quota_and_dict_grpc_response_parsing():
         assert q_out.get("success") is True and q_out.get("authenticated") is True
         assert q_out["user"]["email"] == "friend@example.com" and q_out["user"]["planBadge"] == "Google AI Pro"
         assert q_out["gemini"]["weeklyPercentRemaining"] == 60.0 and q_out["gemini"]["fiveHourPercentRemaining"] == 80.0
+
+        # 3. Verify authoritative userTier overrides deprecated planStatus.planInfo ('Pro') on Free, Trial, and Ultra accounts
+        tier_cases = [
+            # Free / non-Pro accounts where deprecated planInfo still says 'Pro'
+            (
+                {"planStatus": {"planInfo": {"planName": "Pro", "teamsTier": "TEAMS_TIER_PRO"}}, "userTier": {"id": "free-tier", "name": "Free"}},
+                ("free", "Free", "Google AI Free"),
+            ),
+            (
+                {"planStatus": {"planInfo": {"planName": "Pro", "teamsTier": "TEAMS_TIER_PRO"}}, "userTier": {"id": "standard-tier", "name": "Standard"}},
+                ("free", "Free", "Google AI Free"),
+            ),
+            (
+                {"planStatus": {"planInfo": {"planName": "Pro"}}, "userTier": {"id": "consumer-free", "name": "Individual"}},
+                ("free", "Free", "Google AI Free"),
+            ),
+            # Pro Trial
+            (
+                {"planStatus": {"planInfo": {"planName": "Pro", "teamsTier": "TEAMS_TIER_PRO"}}, "userTier": {"id": "g1-pro-tier", "name": "Google AI Pro · Trial"}},
+                ("pro", "Pro Trial", "Google AI Pro · Trial"),
+            ),
+            # Paid Ultra where deprecated planInfo still says 'Pro'
+            (
+                {"planStatus": {"planInfo": {"planName": "Pro", "teamsTier": "TEAMS_TIER_PRO"}}, "userTier": {"id": "g1-ultra-tier", "name": "Google AI Ultra"}},
+                ("ultra", "Ultra", "Google AI Ultra"),
+            ),
+            (
+                {"planStatus": {"planInfo": {"planName": "Pro", "teamsTier": "TEAMS_TIER_PRO"}}, "userTier": {"id": "gcp-ge-ultra-tier", "name": "Ultra"}},
+                ("ultra", "Ultra", "Google AI Ultra"),
+            ),
+            (
+                {"planStatus": {"planInfo": {"planName": "Pro", "teamsTier": "TEAMS_TIER_PRO_ULTIMATE"}}},
+                ("ultra", "Ultra", "Google AI Ultra"),
+            ),
+            # Plus & Enterprise
+            (
+                {"planStatus": {"planInfo": {"planName": "Pro"}}, "userTier": {"id": "g1-plus-tier", "name": "Google AI Plus"}},
+                ("plus", "Plus", "Google AI Plus"),
+            ),
+            (
+                {"planStatus": {"planInfo": {"planName": "Pro"}}, "userTier": {"id": "ghp-workspace-cymbal", "name": "Google AI Enterprise"}},
+                ("enterprise", "Enterprise", "Google AI Enterprise"),
+            ),
+        ]
+        for mock_status, expected_tuple in tier_cases:
+            resolved = quota_service._resolve_user_plan(mock_status)
+            assert resolved == expected_tuple, f"Expected tier {expected_tuple} for {mock_status}, got {resolved}"
+
+        # 4. Verify Insights quota card cannot vertically shrink/clip inside flex-col view
+        with open(os.path.join(ROOT_DIR, "ui", "index.html"), "r", encoding="utf-8") as f:
+            idx_src = f.read()
+        assert "#view-insights > *" in idx_src and "flex-shrink: 0;" in idx_src
+        assert "PRO PLAN" not in idx_src, "Hardcoded PRO PLAN fallback still present in index.html"
+        assert "<!-- Live AI Quota & Allowance Card -->\n        <div class=\"shrink-0" in idx_src or "<!-- Live AI Quota & Allowance Card -->\r\n        <div class=\"shrink-0" in idx_src, (
+            "Insights Quota card must have shrink-0 to prevent vertical clipping"
+        )
     finally:
         llm_refiner.get_antigravity_auth_status = orig_auth
         llm_refiner.discover_server = orig_disc

@@ -22,6 +22,110 @@ ctx = ssl.create_default_context()
 ctx.check_hostname = False
 ctx.verify_mode = ssl.CERT_NONE
 
+def _infer_tier_key_from_plan(plan_name: str = "", plan_badge: str = "") -> str:
+    sig = f"{plan_name} {plan_badge}".strip().lower()
+    if not sig:
+        return "free"
+    if "signed out" in sig:
+        return "signed_out"
+    if "syncing" in sig:
+        return "syncing"
+    if "ultra" in sig or "ultimate" in sig:
+        return "ultra"
+    if "enterprise" in sig or "workspace" in sig:
+        return "enterprise"
+    if "team" in sig:
+        return "teams"
+    if "plus" in sig:
+        return "plus"
+    if any(tok in sig for tok in ("free", "standard", "basic", "starter", "consumer", "individual")):
+        return "free"
+    if "pro" in sig or "trial" in sig:
+        return "pro"
+    return "free"
+
+
+def _resolve_user_plan(user_status: dict) -> tuple:
+    """Resolves the user's real Google Antigravity tier from userTier before deprecated planInfo.
+
+    Returns (tier_key, plan_name, plan_badge).
+    Antigravity marks planStatus.planInfo (planName='Pro', teamsTier='TEAMS_TIER_PRO') as deprecated
+    legacy Codeium metadata and populates it for Free, Trial, Pro, and Ultra users alike.
+    """
+    us = user_status if isinstance(user_status, dict) else {}
+    user_tier = us.get("userTier") if isinstance(us.get("userTier"), dict) else {}
+    ut_id = str(user_tier.get("id") or us.get("userTierId") or "").strip()
+    ut_name = str(user_tier.get("name") or "").strip()
+    ut_desc = str(user_tier.get("description") or "").strip()
+    ut_upgrade_txt = str(user_tier.get("upgradeSubscriptionText") or "").strip()
+
+    plan_status = us.get("planStatus") if isinstance(us.get("planStatus"), dict) else {}
+    plan_info = plan_status.get("planInfo") if isinstance(plan_status.get("planInfo"), dict) else {}
+    teams_tier = str(plan_info.get("teamsTier") or "").strip()
+    raw_plan = str(plan_info.get("planName") or "").strip()
+
+    sig_id = ut_id.lower()
+    sig_name = ut_name.lower()
+    sig_desc = ut_desc.lower()
+    sig_teams = teams_tier.lower()
+    sig_legacy = raw_plan.lower()
+
+    if ut_id or ut_name:
+        if "ultra" in sig_id or "ultra" in sig_name or "ultra" in sig_desc or "ultimate" in sig_teams or "ultra" in sig_legacy:
+            if "trial" in sig_name or "trial" in sig_desc or "trial" in ut_upgrade_txt.lower():
+                badge = ut_name if (ut_name and "google" in sig_name and "ultra" in sig_name and len(ut_name) <= 36) else "Google AI Ultra · Trial"
+                return "ultra", "Ultra Trial", badge
+            badge = ut_name if (ut_name and "google" in sig_name and "ultra" in sig_name and len(ut_name) <= 36) else "Google AI Ultra"
+            return "ultra", "Ultra", badge
+
+        if "enterprise" in sig_id or "enterprise" in sig_name or "cymbal" in sig_id or "workspace" in sig_id or "enterprise" in sig_teams:
+            badge = ut_name if (ut_name and len(ut_name) <= 36) else "Google AI Enterprise"
+            return "enterprise", "Enterprise", badge
+
+        if "team" in sig_id or "team" in sig_name or sig_teams == "teams_tier_teams":
+            badge = ut_name if (ut_name and len(ut_name) <= 36) else "Google AI Teams"
+            return "teams", "Teams", badge
+
+        if "plus" in sig_id or "plus" in sig_name:
+            if "trial" in sig_name:
+                badge = ut_name if (ut_name and "google" in sig_name and "plus" in sig_name and len(ut_name) <= 36) else "Google AI Plus · Trial"
+                return "plus", "Plus Trial", badge
+            badge = ut_name if (ut_name and "google" in sig_name and "plus" in sig_name and len(ut_name) <= 36) else "Google AI Plus"
+            return "plus", "Plus", badge
+
+        if any(tok in sig_id for tok in ("free", "standard", "basic", "starter", "legacy", "consumer", "individual")) or any(
+            tok in sig_name for tok in ("free", "standard", "basic", "starter", "consumer", "individual")
+        ):
+            return "free", "Free", "Google AI Free"
+
+        if "pro" in sig_id or "pro" in sig_name or "pro" in sig_desc:
+            if "trial" in sig_name or "trial" in sig_desc or "trial" in ut_upgrade_txt.lower():
+                badge = ut_name if (ut_name and "google" in sig_name and len(ut_name) <= 36) else "Google AI Pro · Trial"
+                return "pro", "Pro Trial", badge
+            badge = ut_name if (ut_name and "google" in sig_name and "pro" in sig_name and len(ut_name) <= 36) else "Google AI Pro"
+            return "pro", "Pro", badge
+
+        if ut_name:
+            return "custom", ut_name, ut_name
+        return "free", "Free", "Google AI Free"
+
+    # Fallback only when userTier is completely omitted
+    if "ultimate" in sig_teams or "ultra" in sig_legacy:
+        return "ultra", "Ultra", "Google AI Ultra"
+    if "enterprise" in sig_teams or "enterprise" in sig_legacy:
+        return "enterprise", "Enterprise", "Google AI Enterprise"
+    if sig_teams == "teams_tier_teams" or "team" in sig_legacy:
+        return "teams", "Teams", "Google AI Teams"
+    if "plus" in sig_legacy:
+        return "plus", "Plus", "Google AI Plus"
+    if any(tok in sig_legacy for tok in ("free", "standard", "basic", "starter")):
+        return "free", "Free", "Google AI Free"
+    if "pro" in sig_legacy or "waitlist_pro" in sig_teams:
+        return "pro", "Pro", "Google AI Pro"
+
+    return "free", "Free", "Google AI Free"
+
+
 def _cached_quota_response(expected_email: str = ""):
     cached = db.get_user_profile()
     if not cached or cached.get("signed_out"):
@@ -44,6 +148,7 @@ def _cached_quota_response(expected_email: str = ""):
             "email": u_email,
             "planName": p_name,
             "planBadge": p_badge,
+            "tierKey": _infer_tier_key_from_plan(p_name, p_badge),
             "availablePromptCredits": cached.get("availablePromptCredits", 0),
             "availableFlowCredits": cached.get("availableFlowCredits", 0)
         },
@@ -234,26 +339,12 @@ def get_quota_summary() -> dict:
         db.clear_user_profile()
         return _signed_out_quota_response(installed=True, reason="No active Antigravity account session.")
 
-    plan_info = (user_status.get("planStatus") or {}).get("planInfo") or {}
-    raw_plan = plan_info.get("planName") or "Free"
-    plan_name = raw_plan.capitalize()
-
     if quota_raw is None and not user_status:
         cached_resp = _cached_quota_response(expected_email=user_email or local_email)
         if cached_resp:
             return cached_resp
 
-    detected_plan_key = "pro"
-    lower_plan = plan_name.lower()
-    if "ultra" in lower_plan:
-        detected_plan_key = "ultra"
-        plan_badge = "Google AI Ultra"
-    elif "free" in lower_plan or "basic" in lower_plan or "starter" in lower_plan:
-        detected_plan_key = "free"
-        plan_badge = "Google AI Free"
-    else:
-        detected_plan_key = "pro"
-        plan_badge = f"Google AI {plan_name}" if "Google" not in plan_name else plan_name
+    detected_plan_key, plan_name, plan_badge = _resolve_user_plan(user_status)
 
     # Parse Quota Groups
     parsed_groups = {}

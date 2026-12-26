@@ -1760,6 +1760,63 @@ def resolve_thinking_level_enum(model_id: str, requested_level: str = "") -> str
     return ""
 
 
+def _sanitize_messages(messages: list) -> list:
+    """Filters malformed or blank messages so upstream contents lists never contain empty turns."""
+    clean = []
+    for msg in messages or []:
+        if not isinstance(msg, dict):
+            continue
+        role = str(msg.get("role") or "").strip()
+        text = str(msg.get("text") or "")
+        media_list = msg.get("media") if isinstance(msg.get("media"), list) else []
+        tool_calls = msg.get("toolCalls") if isinstance(msg.get("toolCalls"), list) else []
+        if role == "GET_MODEL_RESPONSE_MESSAGE_ROLE_TOOL":
+            if text.strip() or msg.get("toolCallId"):
+                clean.append(msg)
+        elif text.strip() or media_list or tool_calls or msg.get("thinking"):
+            clean.append(msg)
+    return clean
+
+
+def _messages_to_prompt_and_media(messages: list, fallback_prompt: str = "", fallback_media: list = None) -> tuple:
+    """Flattens structured GetModelResponseMessage turns into legacy prompt + media for older LS builds."""
+    sanitized = _sanitize_messages(messages)
+    collected_media = []
+    lines = []
+
+    if len(sanitized) == 1 and str(sanitized[0].get("role") or "") in ("", "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER"):
+        only_text = str(sanitized[0].get("text") or "").strip()
+        m_list = sanitized[0].get("media")
+        if isinstance(m_list, list):
+            collected_media.extend([m for m in m_list if isinstance(m, dict)])
+        if not collected_media and isinstance(fallback_media, list):
+            collected_media.extend([m for m in fallback_media if isinstance(m, dict)])
+        return (only_text or str(fallback_prompt or "").strip()), collected_media
+
+    for msg in sanitized:
+        role = str(msg.get("role") or "").strip()
+        text = str(msg.get("text") or "").strip()
+        m_list = msg.get("media")
+        if isinstance(m_list, list):
+            collected_media.extend([m for m in m_list if isinstance(m, dict)])
+        if role == "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL":
+            if text:
+                lines.append(f"Assistant: {text}")
+            elif msg.get("toolCalls"):
+                lines.append("Assistant: [Executed tool calls]")
+        elif role == "GET_MODEL_RESPONSE_MESSAGE_ROLE_TOOL":
+            if text:
+                lines.append(f"Tool Result: {text}")
+        else:
+            if text:
+                lines.append(f"User: {text}")
+
+    if not collected_media and isinstance(fallback_media, list):
+        collected_media.extend([m for m in fallback_media if isinstance(m, dict)])
+    flattened = "\n\n".join(lines).strip() or str(fallback_prompt or "").strip()
+    return flattened, collected_media
+
+
 def _strip_message_signatures(messages: list) -> list:
     """Returns a copy of GetModelResponseMessage dicts without historical thinkingSignature blobs."""
     stripped = []
@@ -1791,23 +1848,29 @@ def call_model_response(
     timeout: float = 15.0,
 ) -> dict:
     """Invokes GetModelResponse directly with structured systemPrompt, multi-turn messages,
-    encrypted thinkingSignature preservation, native tools, and inline media."""
+    encrypted thinkingSignature preservation, native tools, inline media, and legacy prompt fallback."""
     headers = {
         "content-type": "application/grpc-web+json",
         "x-codeium-csrf-token": csrf_token,
         "x-grpc-web": "1"
     }
 
-    def _once(msg_list, include_tools=True, use_thinking_level=thinking_level):
+    def _once(msg_list, include_tools=True, use_thinking_level=thinking_level, use_prompt_mode=False):
         body = {"model": model_id}
         if system_prompt:
             body["systemPrompt"] = system_prompt
-        if msg_list:
+        if not use_prompt_mode and msg_list:
             body["messages"] = msg_list
-        elif prompt:
-            body["prompt"] = prompt
-        if media:
-            body["media"] = media
+            if media and not any(isinstance(m, dict) and m.get("media") for m in msg_list):
+                body["media"] = media
+        else:
+            flat_prompt, flat_media = _messages_to_prompt_and_media(
+                msg_list, fallback_prompt=prompt, fallback_media=media
+            )
+            if flat_prompt:
+                body["prompt"] = flat_prompt
+            if flat_media:
+                body["media"] = flat_media
         if use_thinking_level:
             body["thinkingLevel"] = use_thinking_level
         if include_tools and tools:
@@ -1847,10 +1910,15 @@ def call_model_response(
             _log(f"[LLM Refiner] GetModelResponse ({model_id}) exception: {e}")
             return {"ok": False, "status": 0, "grpcStatus": None, "grpcMessage": str(e)}
 
-    active_msgs = messages
+    active_msgs = _sanitize_messages(messages)
     active_tl = thinking_level
     active_tools = True
-    result = _once(active_msgs, include_tools=active_tools, use_thinking_level=active_tl)
+    use_prompt_mode = not bool(active_msgs)
+    result = _once(active_msgs, include_tools=active_tools, use_thinking_level=active_tl, use_prompt_mode=use_prompt_mode)
+
+    def _is_contents_missing_err(res_dict: dict) -> bool:
+        low = str((res_dict or {}).get("grpcMessage") or "").lower()
+        return any(tok in low for tok in ("contents", "not specified", "unknown field", "messages"))
 
     # 1. If historical thinkingSignature came from another model family, retry cleanly once without signatures
     if (
@@ -1860,16 +1928,37 @@ def call_model_response(
         and "signature" in (result.get("grpcMessage") or "").lower()
     ):
         active_msgs = _strip_message_signatures(active_msgs)
-        result = _once(active_msgs, include_tools=active_tools, use_thinking_level=active_tl)
+        result = _once(active_msgs, include_tools=active_tools, use_thinking_level=active_tl, use_prompt_mode=use_prompt_mode)
 
-    # 2. If thinkingLevel isn't accepted by this model/build on a fresh device, retry cleanly without thinkingLevel
+    # 2. If LS build doesn't populate GenerateContentRequest.contents from messages[], switch immediately to prompt+media
+    if (
+        not result.get("ok")
+        and active_msgs
+        and not use_prompt_mode
+        and (str(result.get("grpcStatus")) in ("3", "12") or result.get("status") == 400)
+        and _is_contents_missing_err(result)
+    ):
+        use_prompt_mode = True
+        result = _once(active_msgs, include_tools=active_tools, use_thinking_level=active_tl, use_prompt_mode=True)
+
+    # 3. If thinkingLevel isn't accepted by this model/build on a fresh device, retry cleanly without thinkingLevel
     if not result.get("ok") and active_tl and (str(result.get("grpcStatus")) in ("3", "12") or result.get("status") == 400):
         active_tl = ""
-        result = _once(active_msgs, include_tools=active_tools, use_thinking_level="")
+        result = _once(active_msgs, include_tools=active_tools, use_thinking_level="", use_prompt_mode=use_prompt_mode)
 
-    # 3. If native tools aren't accepted by this model/build, retry cleanly without tool declarations
+    # 4. If native tools aren't accepted by this model/build, retry cleanly without tool declarations
     if not result.get("ok") and tools and (str(result.get("grpcStatus")) in ("3", "12") or result.get("status") == 400):
-        result = _once(active_msgs, include_tools=False, use_thinking_level=active_tl)
+        active_tools = False
+        result = _once(active_msgs, include_tools=False, use_thinking_level=active_tl, use_prompt_mode=use_prompt_mode)
+
+    # 5. Final v1 compatibility fallback: plain prompt+media without messages, tools, or thinkingLevel
+    if (
+        not result.get("ok")
+        and active_msgs
+        and not use_prompt_mode
+        and (str(result.get("grpcStatus")) in ("3", "12") or result.get("status") == 400)
+    ):
+        result = _once(active_msgs, include_tools=False, use_thinking_level="", use_prompt_mode=True)
 
     return result
 
@@ -1881,6 +1970,7 @@ def _invoke_get_model_response(port: int, csrf_token: str, full_prompt: str, mod
             port=port,
             csrf_token=csrf_token,
             model_id=model_id,
+            prompt=full_prompt,
             system_prompt=system_prompt,
             messages=[{"role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_USER", "text": full_prompt}],
             timeout=timeout,

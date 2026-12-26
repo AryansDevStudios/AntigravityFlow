@@ -341,12 +341,19 @@
     html.light #view-ai-chat .dash-chat-main { background-color: #faf9f5 !important; }
     html.light #view-ai-chat .dash-chat-bar,
     html.light #view-ai-chat .dash-chat-composer { background-color: #f4f2ec !important; border-color: rgba(15,23,42,0.12) !important; }
+    #view-dictations > *,
+    #view-insights > *,
+    #view-ai > *,
+    #view-dictation > *,
+    #view-general > * {
+      flex-shrink: 0;
+    }
   </style>
 </head>
 <body class="h-screen w-screen flex flex-col overflow-hidden bg-[#0d0e12] text-slate-200">
 
   <!-- 1. Top Frameless Header & Titlebar -->
-  <header class="h-10 w-full flex items-center justify-between px-3 bg-[#0d0e12] border-b border-[#181a22] drag-region z-50">
+  <header class="h-10 w-full shrink-0 flex items-center justify-between px-3 bg-[#0d0e12] border-b border-[#181a22] drag-region z-50">
     <div class="flex items-center space-x-2 select-none pl-1">
       <img src="icon.png" class="w-4 h-4 rounded-full border border-white/15" alt="AntigravityFlow">
       <span class="text-xs font-semibold text-slate-300 tracking-wide">Antigravity Flow</span>
@@ -374,7 +381,7 @@
   </header>
 
   <!-- In-App Update Notification Banner (VS Code / Production Style) -->
-  <div id="inapp-update-banner" class="hidden w-full px-4 py-2 bg-[#14151b] border-b border-emerald-500/30 flex items-center justify-between gap-3 text-xs z-40">
+  <div id="inapp-update-banner" class="hidden shrink-0 w-full px-4 py-2 bg-[#14151b] border-b border-emerald-500/30 flex items-center justify-between gap-3 text-xs z-40">
     <div class="flex items-center gap-2.5 min-w-0 flex-1">
       <span id="banner-upd-icon" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
       <span id="banner-upd-title" class="font-semibold text-white truncate">Update Available</span>
@@ -393,7 +400,7 @@
   </div>
 
   <!-- Google Antigravity Requirement Banner (Shown when Antigravity is not installed) -->
-  <div id="antigravity-required-banner" class="hidden w-full px-4 py-2.5 bg-[#1c1412] border-b border-amber-500/40 flex items-center justify-between gap-3 text-xs z-40">
+  <div id="antigravity-required-banner" class="hidden shrink-0 w-full px-4 py-2.5 bg-[#1c1412] border-b border-amber-500/40 flex items-center justify-between gap-3 text-xs z-40">
     <div class="flex items-center gap-2.5 min-w-0 flex-1">
       <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
       <div class="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -409,7 +416,7 @@
   </div>
 
   <!-- Antigravity Sign-In Required Banner (Shown when installed, but user is signed out) -->
-  <div id="antigravity-auth-banner" class="hidden w-full px-4 py-2.5 bg-[#1c1412] border-b border-amber-500/40 flex items-center justify-between gap-3 text-xs z-40">
+  <div id="antigravity-auth-banner" class="hidden shrink-0 w-full px-4 py-2.5 bg-[#1c1412] border-b border-amber-500/40 flex items-center justify-between gap-3 text-xs z-40">
     <div class="flex items-center gap-2.5 min-w-0 flex-1">
       <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
       <div class="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -643,7 +650,7 @@
       <section id="view-insights" class="absolute inset-0 p-5 sm:p-7 lg:p-8 overflow-y-auto custom-scroll hidden flex-col space-y-6">
         
         <!-- Header -->
-        <div class="flex items-center justify-between pb-2 border-b border-[#1b1d25]">
+        <div class="shrink-0 flex items-center justify-between pb-2 border-b border-[#1b1d25]">
           <div>
             <h1 class="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
               <span class="text-emerald-400 inline-flex items-center" data-icon="bar-chart-2" data-icon-class="w-5 h-5"></span>
@@ -654,21 +661,21 @@
         </div>
 
         <!-- Live AI Quota & Allowance Card -->
-        <div class="bg-[#14151b] border border-[#20232c] rounded-2xl p-4 sm:p-6 space-y-5 shadow-lg relative overflow-hidden min-w-0">
+        <div class="shrink-0 bg-[#14151b] border border-[#20232c] rounded-2xl p-4 sm:p-6 space-y-5 shadow-lg relative min-w-0">
           
           <!-- Card Header: User Identity & Auto-Detected Plan -->
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#1f222d]">
-            <div class="flex items-center space-x-3.5">
-              <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-500/20 to-emerald-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-sm">
+            <div class="flex items-center space-x-3.5 min-w-0 flex-1">
+              <div class="w-11 h-11 shrink-0 rounded-xl bg-gradient-to-br from-amber-500/20 to-emerald-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-sm">
                 <span class="inline-flex items-center" data-icon="zap" data-icon-class="w-5 h-5"></span>
               </div>
-              <div>
+              <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2.5 flex-wrap">
                   <span id="quota-user-name" class="text-base font-bold text-white tracking-tight">
                     Loading User...
                   </span>
-                  <span id="quota-plan-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 uppercase tracking-wide">
-                    PRO PLAN
+                  <span id="quota-plan-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold text-slate-300 bg-slate-500/15 border border-slate-500/30 uppercase tracking-wide whitespace-nowrap">
+                    ACCOUNT
                   </span>
                   <button id="quota-email-badge" type="button" class="group inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-md bg-[#161822] hover:bg-[#1e202c] border border-[#262838] transition cursor-pointer select-none" title="Click to show/hide email (Streamer Privacy Mode)">
                     <span id="quota-user-email" class="text-xs text-slate-400 group-hover:text-slate-200 font-mono tracking-tight"></span>
@@ -679,14 +686,14 @@
                   </button>
                 </div>
                 <p class="text-xs text-slate-400 mt-0.5">
-                  Real-time quota percentage & refresh windows auto-detected from Antigravity Language Server
+                  Real-time quota percentage &amp; refresh windows auto-detected from Antigravity Language Server
                 </p>
               </div>
             </div>
 
             <!-- Refresh Button -->
-            <div class="flex items-center space-x-2">
-              <button id="btn-refresh-quota" class="flex items-center space-x-1.5 px-3 py-1.5 bg-[#191b22] hover:bg-[#20232c] border border-[#272b37] text-slate-300 hover:text-white rounded-xl text-xs font-medium transition shadow-sm" title="Refresh Live Quota">
+            <div class="flex items-center space-x-2 shrink-0">
+              <button id="btn-refresh-quota" class="flex items-center space-x-1.5 px-3 py-1.5 bg-[#191b22] hover:bg-[#20232c] border border-[#272b37] text-slate-300 hover:text-white rounded-xl text-xs font-medium transition shadow-sm shrink-0 whitespace-nowrap cursor-pointer" title="Refresh Live Quota">
                 <svg id="refresh-quota-spinner" class="w-3.5 h-3.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path d="M23 4v6h-6M1 20v-6h6M20.49 15a9 9 0 1 1-2.12-9.36L23 10M3.51 9a9 9 0 0 1 2.12-9.36L1 4"></path>
                 </svg>
@@ -832,7 +839,7 @@
         </div>
 
         <!-- Top 3 Stat Cards Row -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
+        <div class="shrink-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
           
           <!-- Card 1: Words Per Minute + Semi-circular Gauge -->
           <div class="bg-[#14151b] border border-[#20232c] rounded-2xl p-4 sm:p-6 flex flex-col justify-between shadow-md min-w-0">
@@ -898,7 +905,7 @@
         </div>
 
         <!-- Bottom 2 Large Cards Row -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
+        <div class="shrink-0 grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
           
           <!-- Card 4: Desktop Usage Breakdown -->
           <div class="bg-[#14151b] border border-[#20232c] rounded-2xl p-4 sm:p-6 space-y-4 shadow-md min-w-0">
@@ -2652,7 +2659,7 @@
                 <span id="upd-status-badge" class="text-[9px] font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">UP TO DATE</span>
               </div>
               <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
-                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v2.3.4</strong></span>
+                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v2.3.5</strong></span>
                 <span id="upd-arch-badge" class="text-[10px] font-mono text-slate-300 bg-[#181a22] border border-[#282c3a] px-1.5 py-0.5 rounded">win32-x64</span>
                 <span id="upd-last-checked" class="text-slate-500">Not checked yet</span>
               </div>
@@ -3029,7 +3036,7 @@
               <div>
                 <h3 class="text-sm font-bold text-white tracking-tight flex items-center gap-2 flex-wrap">
                   AntigravityFlow
-                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v2.3.4 PRODUCTION</span>
+                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v2.3.5 PRODUCTION</span>
                 </h3>
                 <p class="text-[11px] text-slate-400 mt-0.5">Context-Aware Real-Time Dictation &amp; Multimodal AI Copilot for Windows</p>
               </div>
@@ -6410,13 +6417,20 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const quickPlan = document.getElementById('quick-quota-plan');
       const quickPct = document.getElementById('quick-quota-pct');
       const quickReset = document.getElementById('quick-quota-reset');
-      if (quickPlan) quickPlan.textContent = 'SIGNED OUT';
+      if (quickPlan) {
+        quickPlan.textContent = 'SIGNED OUT';
+        quickPlan.className = 'text-slate-400 font-semibold font-mono text-[10px] tracking-wide';
+      }
       if (quickPct) quickPct.textContent = 'Sign in required';
       if (quickReset) quickReset.textContent = 'Locked';
 
       const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
       setTxt('quota-user-name', 'Not Signed In');
-      setTxt('quota-plan-badge', 'SIGNED OUT');
+      const badgeEl = document.getElementById('quota-plan-badge');
+      if (badgeEl) {
+        badgeEl.textContent = 'SIGNED OUT';
+        badgeEl.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold text-slate-300 bg-slate-500/15 border border-slate-500/30 uppercase tracking-wide whitespace-nowrap';
+      }
       setTxt('quota-weekly-pct', '--%');
       setTxt('quota-weekly-reset', 'Sign in required');
       setTxt('quota-weekly-badge', 'SIGNED OUT');
@@ -6432,6 +6446,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setTxt('quota-credits-prompt', '--');
       setTxt('quota-credits-flow', '--');
       setTxt('quota-tier-info', 'SIGNED OUT');
+      const tierEl = document.getElementById('quota-tier-info');
+      if (tierEl) tierEl.className = 'text-[10px] font-mono text-slate-300 bg-slate-500/15 border border-slate-500/30 px-1.5 py-0.5 rounded';
       ['bar-quota-weekly', 'bar-quota-5h', 'bar-quota-3p-weekly', 'bar-quota-3p-5h'].forEach(id => {
         const b = document.getElementById(id);
         if (b) b.style.width = '0%';
@@ -7294,10 +7310,26 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
 
       // 1. Quick pill in Dictations view header
+      const tierKey = String(user.tierKey || '').toLowerCase() || (
+        /ultra|ultimate/i.test(user.planBadge || user.planName || '') ? 'ultra'
+        : (/pro|trial/i.test(user.planBadge || user.planName || '') ? 'pro'
+        : (/plus|team|enterprise/i.test(user.planBadge || user.planName || '') ? 'plus' : 'free'))
+      );
+      const tierColors = tierKey === 'ultra'
+        ? { text: 'text-amber-300', badge: 'text-amber-300 bg-amber-500/15 border-amber-500/35' }
+        : (tierKey === 'pro'
+          ? { text: 'text-emerald-400', badge: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' }
+          : (tierKey === 'plus' || tierKey === 'teams' || tierKey === 'enterprise'
+            ? { text: 'text-sky-300', badge: 'text-sky-300 bg-sky-500/10 border-sky-500/25' }
+            : { text: 'text-slate-300', badge: 'text-slate-300 bg-slate-500/15 border-slate-500/30' }));
+
       const quickPlan = document.getElementById('quick-quota-plan');
       const quickPct = document.getElementById('quick-quota-pct');
       const quickReset = document.getElementById('quick-quota-reset');
-      if (quickPlan) quickPlan.textContent = (user.planBadge || user.planName || 'PRO').toUpperCase();
+      if (quickPlan) {
+        quickPlan.textContent = (user.planBadge || user.planName || 'FREE').toUpperCase();
+        quickPlan.className = `${tierColors.text} font-semibold font-mono text-[10px] tracking-wide`;
+      }
       if (quickPct) {
         const pct = Math.round(gemini.weeklyPercentRemaining !== undefined ? gemini.weeklyPercentRemaining : 100);
         quickPct.textContent = `${pct}% Remaining`;
@@ -7310,8 +7342,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       // 2. Insights Header: Dynamic User Profile & Plan Badge
       const userBadge = document.getElementById('quota-plan-badge');
       if (userBadge) {
-        const badgeTitle = user.planBadge || (user.planName ? `${user.planName} PLAN` : 'ACCOUNT');
+        const badgeTitle = user.planBadge || (user.planName ? `${user.planName} PLAN` : 'FREE');
         userBadge.textContent = badgeTitle.toUpperCase();
+        userBadge.className = `px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold ${tierColors.badge} border uppercase tracking-wide whitespace-nowrap`;
       }
       const userNameEl = document.getElementById('quota-user-name');
       if (userNameEl) userNameEl.textContent = user.name || user.email || 'User';
@@ -7381,7 +7414,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const tierInfoEl = document.getElementById('quota-tier-info');
       if (promptCreditsEl) promptCreditsEl.textContent = (user.availablePromptCredits !== undefined ? user.availablePromptCredits : 0).toLocaleString();
       if (flowCreditsEl) flowCreditsEl.textContent = (user.availableFlowCredits !== undefined ? user.availableFlowCredits : 0).toLocaleString();
-      if (tierInfoEl) tierInfoEl.textContent = `${(user.planName || 'PRO').toUpperCase()} ACTIVE`;
+      if (tierInfoEl) {
+        tierInfoEl.textContent = `${(user.planName || 'FREE').toUpperCase()} ACTIVE`;
+        tierInfoEl.className = `text-[10px] font-mono ${tierColors.badge} border px-1.5 py-0.5 rounded`;
+      }
     }
 
     // Email Masking & Streamer Privacy Toggle
@@ -8751,6 +8787,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const apprEl = wrap.querySelector('.dash-b-approval');
       const bodyEl = wrap.querySelector('.dash-b-body');
       let latestRaw = '';
+      let streamTimer = null;
 
       wrap.querySelector('.btn-d-copy')?.addEventListener('click', (ev) => {
         if (!latestRaw) return;
@@ -8833,13 +8870,73 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           apprEl.querySelector('.btn-da-deny')?.addEventListener('click', () => { apprEl.innerHTML = ''; onDecision('deny', null); });
           dashScrollToBottom();
         },
-        renderResponse: (rawText, citations = []) => {
+        renderResponse: (rawText, citations = [], expectedGen = null) => {
+          if (streamTimer) {
+            clearInterval(streamTimer);
+            streamTimer = null;
+          }
           latestRaw = rawText || '';
-          if (badgeEl) badgeEl.innerHTML = `<span class="text-slate-400">AI_RESPONSE</span>`;
-          dashRenderMarkdownBody(bodyEl, latestRaw, citations);
-          dashScrollToBottom();
+          if (!latestRaw) {
+            if (badgeEl) badgeEl.innerHTML = `<span class="text-slate-400">AI_RESPONSE</span>`;
+            dashRenderMarkdownBody(bodyEl, '', citations);
+            dashScrollToBottom();
+            return Promise.resolve();
+          }
+          return new Promise((resolve) => {
+            const tokens = latestRaw.match(/\S+\s*/g) || [latestRaw];
+            let tokenIndex = 0;
+            let displayed = '';
+            if (badgeEl) {
+              badgeEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span><span>STREAMING</span>`;
+            }
+            bodyEl.innerHTML = `<span class="dash-streamed-tokens font-sans whitespace-pre-wrap break-words"></span><span class="inline-block w-1.5 h-3.5 bg-amber-400 animate-pulse ml-0.5 rounded-sm align-middle"></span>`;
+            const tokensEl = bodyEl.querySelector('.dash-streamed-tokens');
+            const isNearBottom = () => {
+              if (!feed || !Number.isFinite(feed.clientHeight)) return true;
+              return (feed.scrollHeight - feed.scrollTop - feed.clientHeight) <= 100;
+            };
+            const finishStream = () => {
+              if (streamTimer) {
+                clearInterval(streamTimer);
+                streamTimer = null;
+              }
+              if (expectedGen !== null && expectedGen !== dashChatGen) {
+                resolve();
+                return;
+              }
+              const follow = isNearBottom();
+              if (badgeEl) badgeEl.innerHTML = `<span class="text-slate-400">AI_RESPONSE</span>`;
+              dashRenderMarkdownBody(bodyEl, latestRaw, citations);
+              if (follow) dashScrollToBottom();
+              else syncDashScrollLatestBtn();
+              resolve();
+            };
+            const batchSize = tokens.length > 700 ? Math.min(5, Math.ceil(tokens.length / 350)) : 2;
+            streamTimer = setInterval(() => {
+              if (expectedGen !== null && expectedGen !== dashChatGen) {
+                clearInterval(streamTimer);
+                streamTimer = null;
+                resolve();
+                return;
+              }
+              if (tokenIndex < tokens.length) {
+                const batch = tokens.slice(tokenIndex, tokenIndex + batchSize).join('');
+                displayed += batch;
+                if (tokensEl) tokensEl.textContent = displayed;
+                tokenIndex += batchSize;
+                if (isNearBottom()) dashScrollToBottom();
+                else syncDashScrollLatestBtn();
+              } else {
+                finishStream();
+              }
+            }, 14);
+          });
         },
         error: (errMsg) => {
+          if (streamTimer) {
+            clearInterval(streamTimer);
+            streamTimer = null;
+          }
           if (badgeEl) badgeEl.innerHTML = `<span class="text-rose-400">ERROR</span>`;
           bodyEl.innerHTML = `<div class="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs">${escapeHtml(errMsg || 'Request failed.')}</div>`;
           dashScrollToBottom();
@@ -9080,7 +9177,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         if (t && (!t.textContent || t.textContent === 'New AI Chat')) {
           t.textContent = userRaw.slice(0, 42) + (userRaw.length > 42 ? '...' : '');
         }
-        bubbleApi.renderResponse(res.response, res.citations || []);
+        await bubbleApi.renderResponse(res.response, res.citations || [], myGen);
         dashRefreshConversations();
       } else {
         bubbleApi.error(res.error || 'No response returned.');

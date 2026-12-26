@@ -1723,19 +1723,22 @@ def _history_to_proto_messages(history: list, current_prompt: str = "") -> list:
         role_raw = str(turn.get("role") or "user").lower()
         text = str(turn.get("content") if turn.get("content") is not None else (turn.get("text") or ""))
         if role_raw in ("assistant", "model"):
-            msg = {
-                "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL",
-                "text": text,
-            }
-            if turn.get("thinking"):
-                msg["thinking"] = str(turn["thinking"])
-            if turn.get("thinking_signature") or turn.get("thinkingSignature"):
-                msg["thinkingSignature"] = turn.get("thinking_signature") or turn.get("thinkingSignature")
-            if isinstance(turn.get("tool_calls"), list) and turn["tool_calls"]:
-                msg["toolCalls"] = turn["tool_calls"]
-            elif isinstance(turn.get("toolCalls"), list) and turn["toolCalls"]:
-                msg["toolCalls"] = turn["toolCalls"]
-            proto_msgs.append(msg)
+            has_tcalls = isinstance(turn.get("tool_calls"), list) and bool(turn["tool_calls"])
+            has_tcalls_alt = isinstance(turn.get("toolCalls"), list) and bool(turn["toolCalls"])
+            if text.strip() or turn.get("thinking") or has_tcalls or has_tcalls_alt:
+                msg = {
+                    "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_MODEL",
+                    "text": text,
+                }
+                if turn.get("thinking"):
+                    msg["thinking"] = str(turn["thinking"])
+                if turn.get("thinking_signature") or turn.get("thinkingSignature"):
+                    msg["thinkingSignature"] = turn.get("thinking_signature") or turn.get("thinkingSignature")
+                if has_tcalls:
+                    msg["toolCalls"] = turn["tool_calls"]
+                elif has_tcalls_alt:
+                    msg["toolCalls"] = turn["toolCalls"]
+                proto_msgs.append(msg)
         elif role_raw == "tool":
             msg = {
                 "role": "GET_MODEL_RESPONSE_MESSAGE_ROLE_TOOL",
@@ -2019,11 +2022,12 @@ def call_model_with_cascade(
             port=port,
             csrf_token=csrf_token,
             model_id=cand_model,
-            prompt="" if msg_payload else prompt_text,
+            prompt=prompt_text,
             system_prompt=system_prompt or "",
             messages=msg_payload,
             tools=tools,
             thinking_level=tl_enum,
+            media=media_items,
             timeout=timeout_seconds,
         )
         # If reasoning budget consumed output leaving empty response, retry cleanly once with no thinking budget
@@ -2032,11 +2036,12 @@ def call_model_with_cascade(
                 port=port,
                 csrf_token=csrf_token,
                 model_id=cand_model,
-                prompt="" if msg_payload else prompt_text,
+                prompt=prompt_text,
                 system_prompt=system_prompt or "",
                 messages=msg_payload,
                 tools=tools,
                 thinking_level="",
+                media=media_items,
                 timeout=timeout_seconds,
             )
             if res_no_tl.get("ok") and (res_no_tl.get("response") or res_no_tl.get("toolCalls")):
@@ -2064,11 +2069,12 @@ def call_model_with_cascade(
                 port=port,
                 csrf_token=csrf_token,
                 model_id=cand_model,
-                prompt="" if msg_payload else prompt_text,
+                prompt=prompt_text,
                 system_prompt=system_prompt or "",
                 messages=msg_payload,
                 tools=tools,
                 thinking_level=tl_enum,
+                media=media_items,
                 timeout=timeout_seconds,
             )
             if res_retry.get("ok") and (res_retry.get("response") or res_retry.get("toolCalls")):

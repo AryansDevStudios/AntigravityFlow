@@ -2,6 +2,15 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [2.3.5] - 2026-12-26
+
+### Fixed
+- **Legacy `GetModelResponse` `prompt` + `media` Recovery (`llm_refiner.py`, `assistant_service.py`)**: Fixed `transport error (InvalidArgument, HTTP 400): * GenerateContentRequest.contents: contents is not specified` on Antigravity Language Server builds that do not map `GetModelResponseRequest.messages` (`field 5`) into Gemini `contents`. Added `_sanitize_messages()`, `_messages_to_prompt_and_media()`, automatic fallback to `prompt` + `media` inside `call_model_response()`, prompt pass-through in `_invoke_get_model_response()` and `call_model_with_cascade()`, duplicate-media guard, and empty model-turn filtering in `_history_to_proto_messages()`.
+- **Accurate Free / Pro / Ultra Account Plan Detection (`quota_service.py`, `ui/index.html`)**: Fixed Free/non-Pro and Google AI Ultra accounts displaying `GOOGLE AI PRO` due to reading deprecated `planStatus.planInfo.planName` (`"Pro"` / `TEAMS_TIER_PRO`) ahead of authoritative `userStatus.userTier` (`free-tier`, `standard-tier`, `consumer-free`, `g1-pro-tier`, `g1-ultra-tier`, `gcp-ge-ultra-tier`, `TEAMS_TIER_PRO_ULTIMATE`). Added `_resolve_user_plan()`, `_infer_tier_key_from_plan()`, neutral `'ACCOUNT'`/`'FREE'` fallbacks instead of `'PRO'`, and tier-specific pill styling in the Dashboard.
+- **Insights & Analytics Account Card Vertical Clipping (`ui/index.html`, `ui/tailwind.css`)**: Fixed `#view-insights` slicing the bottom off the Live AI Quota & Account Card by adding `shrink-0` across direct containers, `<header>`, and top banners, removing vertical `overflow-hidden` clipping on the Insights quota card, and enforcing `flex-shrink: 0` across scrollable dashboard views.
+- **Word-by-Word AI Chat Response Streaming (`ui/assistant.html`, `ui/index.html`)**: Restored readable token-by-token AI response reveal (`streamTimer` `2` tokens per `14ms`, scaling smoothly above 700 tokens) in both the Floating AI Panel (`streamText()`) and Dashboard AI Chat (`dashCreateAssistantBubble().renderResponse()`), with near-bottom smart scroll-follow so reading from the start isn't interrupted and `t=0` immediate voice synthesis (`speakFullText()`) stays fast.
+- **Regression Coverage (`tests/run_all_checks.py`)**: Added tests for `GenerateContentRequest.contents` legacy prompt/media recovery, Free/Pro Trial/Ultra/Plus/Enterprise tier resolution, `#view-insights` `shrink-0` layout invariants, and word-by-word AI streaming + `t=0` TTS.
+
 ## [2.3.4] - 2026-12-25
 
 ### Fixed

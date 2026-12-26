@@ -1728,7 +1728,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
 
       feedToken(token) {
-        // Real-time assistant rendering is immediate; full speech starts via speakFullText() at t=0.
+        // Text reveals smoothly word-by-word via streamText(); full speech starts immediately at t=0 via speakFullText().
       }
 
       flush() {
@@ -2653,14 +2653,80 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             streamTimer = null;
           }
           const finalRaw = rawText || '';
-          // Kick off TTS synthesis immediately alongside native Markdown/code DOM rendering (no fake typewriter delay)
-          if (autoSpeak) {
+          const myGen = (typeof chatGeneration === 'number') ? chatGeneration : 0;
+          // Kick off TTS synthesis immediately at t=0 so voice playback stays fast while text streams word-by-word
+          if (autoSpeak && finalRaw) {
             ttsQueue.speakFullText(finalRaw);
           }
-          bubbleApi.renderInstant(finalRaw, citations);
-          scrollToBottom();
-          autoGrowWindow();
-          return Promise.resolve();
+          return new Promise((resolve) => {
+            currentRawText = finalRaw;
+            if (!finalRaw) {
+              bubbleApi.renderInstant('', citations);
+              scrollToBottom();
+              autoGrowWindow();
+              resolve();
+              return;
+            }
+
+            const tokens = finalRaw.match(/\S+\s*/g) || [finalRaw];
+            let tokenIndex = 0;
+            let displayedText = '';
+
+            badgeEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span><span>STREAMING</span>`;
+            textContainerEl.innerHTML = `
+              <span class="streamed-tokens font-sans whitespace-pre-wrap break-words [overflow-wrap:anywhere] inline-block max-w-full"></span><span class="streaming-cursor inline-block w-1.5 h-3.5 bg-amber-400 animate-pulse ml-0.5 rounded-sm align-middle"></span>
+            `;
+            const tokensEl = textContainerEl.querySelector('.streamed-tokens');
+
+            const isNearBottom = () => (
+              !chatStream
+              || !Number.isFinite(chatStream.clientHeight)
+              || (chatStream.scrollHeight - chatStream.scrollTop - chatStream.clientHeight) <= 96
+            );
+
+            function finalizeDisplay() {
+              if (streamTimer) {
+                clearInterval(streamTimer);
+                streamTimer = null;
+              }
+              if (typeof chatGeneration === 'number' && myGen !== chatGeneration) {
+                resolve();
+                return;
+              }
+              const keepBottom = isNearBottom();
+              bubbleApi.renderInstant(finalRaw, citations);
+              if (keepBottom) {
+                scrollToBottom();
+              } else if (typeof syncScrollLatestBtn === 'function') {
+                syncScrollLatestBtn();
+              }
+              autoGrowWindow();
+              resolve();
+            }
+
+            const batchSize = tokens.length > 700 ? Math.min(5, Math.ceil(tokens.length / 350)) : 2;
+            streamTimer = setInterval(() => {
+              if (typeof chatGeneration === 'number' && myGen !== chatGeneration) {
+                clearInterval(streamTimer);
+                streamTimer = null;
+                resolve();
+                return;
+              }
+              if (tokenIndex < tokens.length) {
+                const batch = tokens.slice(tokenIndex, tokenIndex + batchSize).join('');
+                displayedText += batch;
+                if (tokensEl) tokensEl.textContent = displayedText;
+                tokenIndex += batchSize;
+                if (isNearBottom()) {
+                  scrollToBottom();
+                } else if (typeof syncScrollLatestBtn === 'function') {
+                  syncScrollLatestBtn();
+                }
+              } else {
+                finalizeDisplay();
+              }
+            }, 14);
+          });
         },
         error: (errMsg) => {
           if (streamTimer) clearInterval(streamTimer);
