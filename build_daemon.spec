@@ -88,6 +88,7 @@ a = Analysis(
         'desktop_control',
         'livetalk_service',
         'mcp_desktop',
+        'websocket',
         'uiautomation',
         'retranscribe',
         'offline_fallback',
