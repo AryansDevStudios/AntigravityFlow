@@ -461,6 +461,14 @@ try {
             }
             Call-Flow "POST" "/desktop/inspect" $p
         }
+        { $_ -in @("camera", "webcam") } {
+            $prefIdx = Get-Opt @("index", "preferindex") $(if ($pos.Count -eq 1 -and $pos[0] -match '^\d+$') { [int]$pos[0] } else { -1 })
+            $p = @{
+                prefer_index = [int]$prefIdx
+                save_path = [string](Get-Opt @("savepath", "out") "")
+            }
+            Call-Flow "POST" "/desktop/camera" $p
+        }
         "launch" {
             $tgt = [string](Get-Opt @("target", "url", "app") ($pos | Select-Object -First 1))
             $p = @{
@@ -677,6 +685,7 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         f"`{ps_prefix} <command>`\n\n"
         "Available commands (all coordinates default to normalized `0..1000` primary-screen space):\n"
         "- `inspect [-Title \"YouTube\"]` -> Captures screen (`WDA_EXCLUDEFROMCAPTURE` hides Flow overlays), draws a `0..1000` cyan grid + numbered Set-of-Mark UI boxes `[1]`, `[2]`, ..., writes JSON with `image_path` + `marks`.\n"
+        "- `camera [-Index 0]` -> Instantly captures a webcam snapshot (`image_path`: `live_camera.jpg`), auto-scanning physical webcams and skipping black/shuttered ones without needing to open the Camera app.\n"
         "- `launch -Target \"<url_or_app>\" [-TitleHint \"YouTube\"] [-WaitSec 4.5]` -> ALWAYS use this to open Chrome/apps/URLs cleanly detached outside `run_command` (so the app NEVER closes when your command exits), waits for window, un-minimizes, and focuses it.\n"
         "- `click -Id 3` OR `click -X 310 -Y 420 [-Double] [-Right]` -> Dead-center click using Set-of-Mark ID or `0..1000` grid coordinates.\n"
         "- `drag -StartX 180 -StartY 260 -EndX 580 -EndY 420 [-Drop]` (or `-StartId 3 -EndId 7`) -> Drag-and-drop or drag motion.\n"
@@ -687,11 +696,11 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         "## Mandatory Operating Rules\n"
         "1. **Execute first, speak after (past tense only):** Never narrate plans (do NOT say 'To do X, I will capture a screenshot...'). Run all commands first, then reply briefly.\n"
         "2. **Never spawn GUI apps directly with PowerShell `Start-Process` or `& chrome`:** Apps launched directly from `run_command` inherit its shell job object and close immediately when `run_command` finishes. Always use `flow.ps1 launch -Target ...`.\n"
-        "3. **Inspect + `read_file` pattern:** Right after calling `flow.ps1 inspect`, ALWAYS call `read_file` on the returned `image_path` (`live_annotated.jpg`) before clicking visual targets like videos or web controls.\n"
-        "3. **Accurate targeting (`[id]` or `0..1000` grid):** Prefer `click -Id <N>` for labeled UI boxes, or read exact center coordinates `(x, y)` from the cyan `100..900` grid lines overlay and pass `click -X <x> -Y <y>` (works identically on 720p, 1080p, 4K, and any DPI scale).\n"
-        "4. **YouTube / Multi-Step Autonomous Loops:** When asked to play a song/video on YouTube, call `flow.ps1 seq -Json '[{\"action\":\"launch\",\"target\":\"https://www.youtube.com/results?search_query=<urlencoded>\",\"title_hint\":\"YouTube\",\"wait_sec\":4.5},{\"action\":\"wait\",\"seconds\":1.2},{\"action\":\"inspect\",\"title\":\"YouTube\"}]'`, inspect the image via `read_file`, click the dead center of the best non-ad result using `flow.ps1 click`, and confirm.\n"
-        "5. **Long Execution Tasks:** For long multi-step flows (copying data between apps, dragging, scrolling, waiting for loads/renders), chain actions in `flow.ps1 seq` or sequential `flow.ps1` calls (`waitwin`, `wait`, `inspect`) until verified complete.\n"
-        "6. **Match user's natural tone:** If spoken to in Hindi/Hinglish, reply in simple everyday spoken Hinglish (never stiff textbook Hindi). Keep spoken replies short and crisp.\n"
+        "3. **Inspect + `read_file` pattern:** Right after calling `flow.ps1 inspect` or `flow.ps1 camera`, ALWAYS call `read_file` on the returned `image_path` before answering or clicking visual targets. If `flow.ps1 camera` reports `all_black: true`, tell the user clearly that the camera privacy shutter may be closed or switch cameras with `-Index`.\n"
+        "4. **Accurate targeting (`[id]` or `0..1000` grid):** Prefer `click -Id <N>` for labeled UI boxes, or read exact center coordinates `(x, y)` from the cyan `100..900` grid lines overlay and pass `click -X <x> -Y <y>` (works identically on 720p, 1080p, 4K, and any DPI scale).\n"
+        "5. **YouTube / Multi-Step Autonomous Loops:** When asked to play a song/video on YouTube, call `flow.ps1 seq -Json '[{\"action\":\"launch\",\"target\":\"https://www.youtube.com/results?search_query=<urlencoded>\",\"title_hint\":\"YouTube\",\"wait_sec\":4.5},{\"action\":\"wait\",\"seconds\":1.2},{\"action\":\"inspect\",\"title\":\"YouTube\"}]'`, inspect the image via `read_file`, click the dead center of the best non-ad result using `flow.ps1 click`, and confirm.\n"
+        "6. **Long Execution Tasks:** For long multi-step flows (copying data between apps, dragging, scrolling, waiting for loads/renders), chain actions in `flow.ps1 seq` or sequential `flow.ps1` calls (`waitwin`, `wait`, `inspect`) until verified complete.\n"
+        "7. **Match user's natural tone:** If spoken to in Hindi/Hinglish, reply in simple everyday spoken Hinglish (never stiff textbook Hindi). Keep spoken replies short and crisp.\n"
         + vocab_block
     )
 

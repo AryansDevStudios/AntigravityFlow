@@ -1586,6 +1586,13 @@ def run_desktop_sequence(
             res = list_open_windows(max_windows=int(raw_step.get("max_windows") or 25))
         elif act == "read_clipboard":
             res = {"success": True, "action": "read_clipboard", "dry_run": True} if dry_run else read_clipboard()
+        elif act in ("camera", "webcam"):
+            res = {"success": True, "action": "camera", "dry_run": True} if dry_run else capture_camera_snapshot(
+                save_path=str(raw_step.get("save_path") or ""),
+                prefer_index=int(raw_step.get("prefer_index") if raw_step.get("prefer_index") is not None else -1),
+            )
+            if res.get("image_path"):
+                last_image_path = res["image_path"]
         else:
             res = {"success": False, "error": f"Unsupported sequence action '{act}'"}
 
@@ -1611,3 +1618,50 @@ def run_desktop_sequence(
         "last_image_path": last_image_path,
         "results": results,
     }
+
+
+def capture_camera_snapshot(save_path: str = "", prefer_index: int = -1, dry_run: bool = False) -> dict:
+    """Captures a live webcam frame via AntigravityFlow UI WebRTC probe, auto-skipping black/shuttered webcams."""
+    if dry_run:
+        return {"success": True, "action": "camera", "dry_run": True, "prefer_index": int(prefer_index)}
+
+    import urllib.error
+    import urllib.request
+
+    data_dir = _get_data_dir()
+    out_path = str(save_path or "").strip() or os.path.join(data_dir, "live_camera.jpg")
+    tok = (os.environ.get("ANTIGRAVITYFLOW_BRIDGE_TOKEN") or "").strip()
+    if not tok:
+        tok_file = os.path.join(data_dir, "bridge.token")
+        if os.path.isfile(tok_file):
+            try:
+                with open(tok_file, "r", encoding="utf-8") as f:
+                    tok = f.read().strip()
+            except OSError:
+                tok = ""
+
+    payload = json.dumps({
+        "action": "capture-camera",
+        "prefer_index": int(prefer_index if prefer_index is not None else -1),
+        "save_path": out_path,
+    }).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    if tok:
+        headers["X-AntigravityFlow-Token"] = tok
+
+    req = urllib.request.Request("http://127.0.0.1:48199", data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=18.0) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+        parsed = json.loads(raw or "{}")
+        if isinstance(parsed, dict):
+            return parsed
+        return {"success": False, "error": "Invalid response from camera capture bridge."}
+    except urllib.error.HTTPError as he:
+        try:
+            err_body = json.loads(he.read().decode("utf-8", errors="replace") or "{}")
+            return err_body if isinstance(err_body, dict) else {"success": False, "error": f"Camera HTTP {he.code}"}
+        except Exception:
+            return {"success": False, "error": f"Camera HTTP {he.code}"}
+    except Exception as e:
+        return {"success": False, "error": f"Webcam bridge unavailable: {e}"}

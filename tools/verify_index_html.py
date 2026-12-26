@@ -83,7 +83,8 @@ with open(LT_PATH, "r", encoding="utf-8") as f:
 assert 'http-equiv="Content-Security-Policy"' in lt_html, "Missing Content-Security-Policy meta tag in livetalk.html"
 for lt_id in [
     "lt-captions-list", "lt-policy-select", "lt-model-select", "lt-voice-select",
-    "lt-approval-box", "lt-details-wrap", "lt-details-body", "btn-lt-mute",
+    "lt-approval-box", "lt-details-wrap", "lt-details-body", "lt-bg-box",
+    "btn-lt-new-header", "btn-lt-mute",
     "btn-lt-speaker", "btn-lt-voice-speed", "btn-lt-collapse", "btn-lt-end",
     "btn-lt-approve", "btn-lt-deny", "lt-text-input", "btn-lt-attach-screen"
 ]:

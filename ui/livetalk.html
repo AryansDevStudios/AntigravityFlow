@@ -193,6 +193,11 @@
           <span data-icon="pin" data-icon-class="w-3.5 h-3.5"></span>
         </button>
 
+        <!-- New Conversation (+) -->
+        <button id="btn-lt-new-header" type="button" class="w-7 h-7 rounded-full text-slate-400 hover:text-slate-200 hover:bg-white/[0.07] flex items-center justify-center cursor-pointer transition" title="Start New Conversation">
+          <span data-icon="plus" data-icon-class="w-3.5 h-3.5"></span>
+        </button>
+
         <!-- Collapse / Expand Transcript Chevron -->
         <button id="btn-lt-collapse" type="button" class="w-7 h-7 rounded-full text-slate-400 hover:text-slate-200 hover:bg-white/[0.07] flex items-center justify-center cursor-pointer transition" title="Collapse / Expand Transcript">
           <span data-icon="chevron-down" data-icon-class="w-3.5 h-3.5"></span>
@@ -349,6 +354,7 @@
       const btnSpeaker = document.getElementById('btn-lt-speaker');
       const btnVoiceSpeed = document.getElementById('btn-lt-voice-speed');
       const btnTop = document.getElementById('btn-lt-top');
+      const btnNewHeader = document.getElementById('btn-lt-new-header');
       const btnCollapse = document.getElementById('btn-lt-collapse');
       const btnEnd = document.getElementById('btn-lt-end');
       const popover = document.getElementById('lt-settings-popover');
@@ -393,6 +399,7 @@
         booting: false,
         vocabEntries: [],
         bgCollapsed: false,
+        sessionEpoch: 1,
       };
 
       if (btnBgToggle && bgBody) {
@@ -956,12 +963,12 @@
           state.openSeq = null;
         }
         state.lastRenderedRole = 'voice';
-        let seqKey = seq ? String(seq) : null;
+        let seqKey = seq ? `${state.sessionEpoch}_${String(seq)}` : null;
         if (!seqKey) {
           if (state.openSeq) seqKey = state.openSeq;
           else {
             state.fallbackSeq -= 1;
-            seqKey = 'f_' + String(state.fallbackSeq);
+            seqKey = `${state.sessionEpoch}_f_${String(state.fallbackSeq)}`;
             state.openSeq = seqKey;
           }
         } else {
@@ -1031,7 +1038,7 @@
         } else {
           refreshHeaderLabel();
         }
-        const attrKey = 'u_' + String(seq || 0);
+        const attrKey = `u_${state.sessionEpoch}_${String(seq || 0)}`;
         let row = captionsList.querySelector('[data-user-seq="' + attrKey + '"]');
         if (!row) {
           row = document.createElement('div');
@@ -1047,7 +1054,7 @@
       function handleAudioTiming(evt) {
         if (!evt) return;
         if (evt.playback_speed > 0) state.playbackSpeed = evt.playback_speed;
-        const seqKey = evt.seq ? String(evt.seq) : state.activeSeq;
+        const seqKey = evt.seq ? `${state.sessionEpoch}_${String(evt.seq)}` : state.activeSeq;
         if (!seqKey) return;
         const entry = state.voiceLines.get(seqKey);
         if (!entry) return;
@@ -1187,7 +1194,16 @@
           switch (evt.type) {
             case 'auto_start':
               if (!state.active && !state.booting) {
-                resetTranscript();
+                const isForcedNew = Boolean(evt.opts && evt.opts.force_new);
+                if (isForcedNew) {
+                  resetTranscript();
+                } else {
+                  state.sessionEpoch += 1;
+                  state.activeSeq = null;
+                  state.openSeq = null;
+                  state.lastRenderedRole = '';
+                  state.turnAudioResetPending = false;
+                }
                 bootSession(evt.opts || {});
               }
               break;
@@ -1386,14 +1402,18 @@
         if (api.controlLiveTalk) api.controlLiveTalk('policy', { permission_preset: policySelect.value }).then(updateStatusUI);
       });
 
-      btnNewChat.addEventListener('click', () => {
+      function startNewConversation() {
         popover.classList.add('hidden');
         clearAudioWithRamp();
         resetTranscript();
+        state.sessionEpoch += 1;
         state.wsListening = false;
         refreshHeaderLabel();
         if (api.controlLiveTalk) api.controlLiveTalk('new-chat', { client_audio: true }).then(updateStatusUI);
-      });
+      }
+
+      btnNewChat.addEventListener('click', startNewConversation);
+      if (btnNewHeader) btnNewHeader.addEventListener('click', startNewConversation);
 
       btnCollapse.addEventListener('click', async () => {
         state.collapsed = !state.collapsed;

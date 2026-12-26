@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';">
+  <title>AntigravityFlow Camera Probe</title>
+</head>
+<body>
+  <script>
+    window.__captureBestWebcam = async function (preferIndex = -1, outW = 1280, outH = 720) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return { success: false, error: 'WebRTC camera API unavailable in current runtime.' };
+      }
+      // Request initial permission stream first so Windows enumerates full device labels accurately
+      try {
+        const warm = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        warm.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+      } catch (_) {}
+
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const rawCams = all.filter((d) => d && d.kind === 'videoinput');
+      if (!rawCams.length) {
+        return { success: false, error: 'No camera device found on this system.' };
+      }
+
+      const isVirtual = (lbl) => /\b(obs|virtual|snap|manycam|phone link|ndi|droidcam|iriun)\b/i.test(String(lbl || ''));
+      let ordered = rawCams.map((d, idx) => ({
+        deviceId: d.deviceId,
+        label: d.label || `Camera ${idx + 1}`,
+        origIndex: idx,
+        virtual: isVirtual(d.label),
+      }));
+      ordered.sort((a, b) => Number(a.virtual) - Number(b.virtual));
+
+      if (Number.isInteger(preferIndex) && preferIndex >= 0 && preferIndex < rawCams.length) {
+        const picked = ordered.find((c) => c.origIndex === preferIndex);
+        if (picked) {
+          ordered = [picked, ...ordered.filter((c) => c !== picked)];
+        }
+      }
+
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      const sampleCanvas = document.createElement('canvas');
+      sampleCanvas.width = 32;
+      sampleCanvas.height = 18;
+      const sctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+
+      const captureCanvas = document.createElement('canvas');
+      const checked = [];
+      let brightest = null;
+
+      for (const cam of ordered.slice(0, 5)) {
+        let stream = null;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              deviceId: cam.deviceId ? { exact: cam.deviceId } : undefined,
+              width: { ideal: outW },
+              height: { ideal: outH },
+            },
+            audio: false,
+          });
+          video.srcObject = stream;
+          await video.play();
+          await sleep(360);
+
+          const vw = Math.max(160, video.videoWidth || 640);
+          const vh = Math.max(120, video.videoHeight || 480);
+          sctx.drawImage(video, 0, 0, 32, 18);
+          const px = sctx.getImageData(0, 0, 32, 18).data;
+          let sum = 0;
+          const totalPx = 32 * 18;
+          for (let i = 0; i < px.length; i += 4) {
+            sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+          }
+          const luma = sum / totalPx;
+
+          captureCanvas.width = vw;
+          captureCanvas.height = vh;
+          const cctx = captureCanvas.getContext('2d');
+          cctx.drawImage(video, 0, 0, vw, vh);
+          const dataUrl = captureCanvas.toDataURL('image/jpeg', 0.88);
+          const cand = {
+            label: cam.label,
+            index: cam.origIndex,
+            width: vw,
+            height: vh,
+            luma: Number(luma.toFixed(1)),
+            dataUrl,
+          };
+          checked.push({ index: cam.origIndex, label: cam.label, luma: cand.luma });
+          if (!brightest || cand.luma > brightest.luma) brightest = cand;
+          if (cand.luma >= 8.0) {
+            return {
+              success: true,
+              camera: cand.label,
+              camera_index: cand.index,
+              width: cand.width,
+              height: cand.height,
+              luma: cand.luma,
+              all_black: false,
+              cameras_checked: checked,
+              dataUrl: cand.dataUrl,
+            };
+          }
+        } catch (err) {
+          checked.push({ index: cam.origIndex, label: cam.label, error: err && err.message ? err.message : 'busy' });
+        } finally {
+          if (stream) {
+            stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+          }
+          video.srcObject = null;
+        }
+      }
+
+      if (brightest) {
+        return {
+          success: true,
+          camera: brightest.label,
+          camera_index: brightest.index,
+          width: brightest.width,
+          height: brightest.height,
+          luma: brightest.luma,
+          all_black: brightest.luma < 8.0,
+          cameras_checked: checked,
+          dataUrl: brightest.dataUrl,
+          note: brightest.luma < 8.0 ? 'All detected webcams returned a near-black frame (privacy shutter may be closed or camera blocked).' : '',
+        };
+      }
+      return {
+        success: false,
+        error: 'Unable to read frames from any connected camera.',
+        cameras_checked: checked,
+      };
+    };
+  </script>
+</body>
+</html>

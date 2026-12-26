@@ -1072,8 +1072,20 @@ if (!gotTheLock) {
           return false;
         }
       };
+      const isCameraProbeSender = (wc) => {
+        try {
+          if (!wc || !activeCameraProbeWc || wc !== activeCameraProbeWc) return false;
+          const url = String(wc.getURL() || '');
+          return url.startsWith('file://') && /\/camera_probe\.html(?:[?#]|$)/i.test(url);
+        } catch (_) {
+          return false;
+        }
+      };
       session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
         if ((permission === 'media' || permission === 'audioCapture') && isLiveTalkSender(webContents)) {
+          return callback(true);
+        }
+        if (permission === 'media' && isCameraProbeSender(webContents)) {
           return callback(true);
         }
         callback(false);
@@ -1958,6 +1970,64 @@ async function captureCleanScreenshot() {
   }
 }
 
+let activeCameraProbeWc = null;
+let camProbeChain = Promise.resolve();
+
+function captureCameraSnapshot(preferIndex = -1, savePath = '') {
+  const runOnce = async () => {
+    let camWin = null;
+    try {
+      camWin = new BrowserWindow({
+        width: 480,
+        height: 320,
+        show: false,
+        frame: false,
+        skipTaskbar: true,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+        },
+      });
+      activeCameraProbeWc = camWin.webContents;
+      await camWin.loadFile(path.join(__dirname, 'camera_probe.html'));
+      const res = await camWin.webContents.executeJavaScript(
+        `window.__captureBestWebcam(${Number.isInteger(Number(preferIndex)) ? Number(preferIndex) : -1}, 1280, 720)`
+      );
+      if (!res || !res.success || !res.dataUrl || !String(res.dataUrl).includes(',')) {
+        return { success: false, error: (res && res.error) || 'Webcam capture failed', cameras_checked: (res && res.cameras_checked) || [] };
+      }
+      const b64 = String(res.dataUrl).split(',', 2)[1];
+      const targetPath = String(savePath || '').trim() || path.join(DATA_DIR, 'live_camera.jpg');
+      fs.mkdirSync(path.dirname(path.resolve(targetPath)), { recursive: true });
+      const tmpPath = `${targetPath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpPath, Buffer.from(b64, 'base64'));
+      fs.renameSync(tmpPath, targetPath);
+      return {
+        success: true,
+        image_path: targetPath,
+        camera: res.camera || '',
+        camera_index: res.camera_index,
+        width: res.width || 1280,
+        height: res.height || 720,
+        luma: res.luma,
+        all_black: Boolean(res.all_black),
+        cameras_checked: res.cameras_checked || [],
+        note: res.note || '',
+      };
+    } catch (err) {
+      return { success: false, error: (err && err.message) || 'Camera snapshot failed' };
+    } finally {
+      activeCameraProbeWc = null;
+      if (camWin && !camWin.isDestroyed()) {
+        try { camWin.destroy(); } catch (_) {}
+      }
+    }
+  };
+  const next = camProbeChain.then(runOnce, runOnce);
+  camProbeChain = next.catch(() => {});
+  return next;
+}
+
 function startAssistantBridgeServer() {
   const ASSISTANT_PORT = 48199;
   const server = http.createServer((req, res) => {
@@ -2041,6 +2111,13 @@ function startAssistantBridgeServer() {
             const snap = await captureCleanScreenshot();
             res.writeHead(snap.success ? 200 : 500, { 'Content-Type': 'application/json' });
             return res.end(JSON.stringify(snap));
+          } else if (data.action === 'capture-camera') {
+            const camRes = await captureCameraSnapshot(
+              data.prefer_index !== undefined ? Number(data.prefer_index) : -1,
+              String(data.save_path || '')
+            );
+            res.writeHead(camRes.success ? 200 : 500, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify(camRes));
           } else if (data.action === 'query') {
             // Spoken voice query received from daemon: show window without stealing keyboard focus!
             showAssistantWindow(false);

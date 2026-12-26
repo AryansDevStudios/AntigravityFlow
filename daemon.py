@@ -1327,6 +1327,12 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None)
             return str(vals[0]).strip().lower() not in ("0", "false", "no", "off")
         return default
 
+    if req_path == "/desktop/camera":
+        pref_idx = int(data.get("prefer_index") if data.get("prefer_index") is not None else (query.get("prefer_index") or [-1])[0])
+        return 200, desktop_control.capture_camera_snapshot(
+            save_path=_q_str("save_path", ""),
+            prefer_index=pref_idx,
+        )
     if req_path == "/desktop/inspect":
         return 200, desktop_control.capture_annotated_screen(
             window_title_filter=_q_str("title", ""),
@@ -2079,6 +2085,10 @@ def start_daemon_control_server(daemon_instance, port=48198):
                 action = data.get('action', 'toggle')
                 session_type = data.get('session_type', 'ai')
                 req_mode = str(data.get('mode') or '').lower()
+                if session_type != "ai" and daemon_instance.is_livetalk_active() and action in ("start", "toggle"):
+                    daemon_instance.hotkey_mgr.sync_session_state(False)
+                    self._send_json(200, {"success": False, "recording": False, "blocked": "livetalk_active"})
+                    return
                 if action == 'start':
                     if not daemon_instance.is_recording:
                         hk_mode = "ai_ptt" if (session_type == "ai" and req_mode == "hold") else (
@@ -3010,6 +3020,11 @@ class DictationDaemon:
                 self._livetalk_mgr = livetalk_service.LiveTalkManager(daemon_ref=self)
             return self._livetalk_mgr
 
+    def is_livetalk_active(self) -> bool:
+        """Returns True while a LiveTalk voice call is active (suppresses dictation overlay/mic contention)."""
+        mgr = self._livetalk_mgr
+        return bool(mgr and getattr(mgr, "active", False))
+
     def trigger_livetalk_toggle(self):
         notify_assistant_bridge("livetalk-toggle", "")
 
@@ -3032,6 +3047,12 @@ class DictationDaemon:
                 print(f"[Daemon] Session lifecycle '{action}' error: {lc_err}")
 
     def enqueue_session_action(self, action: str, mode: str = None, session_type: str = None):
+        if action in ("start", "mode_change") and (session_type or "dictate") != "ai" and self.is_livetalk_active():
+            try:
+                self.hotkey_mgr.sync_session_state(False)
+            except Exception:
+                pass
+            return
         self._lifecycle_queue.put((action, mode, session_type))
 
     def register_voice_listener(self) -> queue.Queue:
@@ -3657,6 +3678,12 @@ class DictationDaemon:
             time.sleep(4.0)
 
     def start_session(self, mode="toggle", session_type="dictate"):
+        if (session_type or "dictate") != "ai" and self.is_livetalk_active():
+            try:
+                self.hotkey_mgr.sync_session_state(False)
+            except Exception:
+                pass
+            return
         self.stop_mic_test()
         ensure_heavy_modules()
         with self.session_lock:
