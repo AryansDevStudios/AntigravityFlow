@@ -400,6 +400,7 @@
         vocabEntries: [],
         bgCollapsed: false,
         sessionEpoch: 1,
+        bootGen: 0,
       };
 
       if (btnBgToggle && bgBody) {
@@ -860,8 +861,10 @@
       }
 
       setInterval(() => {
-        if (state.active && state.startedAtMs) {
+        if (state.active && state.startedAtMs > 0) {
           timerEl.textContent = formatDuration(state.startedAtMs);
+        } else if (!state.active) {
+          timerEl.textContent = '0:00';
         }
       }, 500);
 
@@ -925,7 +928,12 @@
             gainNode.gain.setValueAtTime(state.speakerMuted ? 0 : 1, audioCtx.currentTime);
           }
         }
-        if (typeof st.started_at_ms === 'number' && st.started_at_ms > 0) state.startedAtMs = st.started_at_ms;
+        if (typeof st.started_at_ms === 'number' && st.started_at_ms > 0 && state.active) {
+          state.startedAtMs = st.started_at_ms;
+        } else if (!state.active) {
+          state.startedAtMs = 0;
+          if (timerEl) timerEl.textContent = '0:00';
+        }
         if (st.voice && voiceSelect) voiceSelect.value = st.voice;
         if (st.permission_preset && policySelect) policySelect.value = st.permission_preset;
         if (st.model) {
@@ -1129,18 +1137,31 @@
 
       async function bootSession(opts = {}) {
         if (state.booting) return;
+        state.bootGen = (state.bootGen || 0) + 1;
+        const myBootGen = state.bootGen;
         state.booting = true;
+        state.active = false;
         state.wsListening = false;
+        state.mode = 'connecting';
+        state.startedAtMs = 0;
+        if (timerEl) timerEl.textContent = '0:00';
         state.workingStepLabel = '';
+        refreshHeaderLabel();
         try {
           if (api.startLiveTalk) {
             const st = await api.startLiveTalk({ client_audio: true, ...(opts || {}) });
+            if (myBootGen !== state.bootGen) return;
             updateStatusUI(st);
             if (st && st.success && st.client_audio) {
               const okMic = await startBrowserMic();
+              if (myBootGen !== state.bootGen) {
+                stopBrowserMic();
+                return;
+              }
               if (!okMic) {
                 if (transportBadge) transportBadge.textContent = 'Daemon Mic';
                 const fb = await api.startLiveTalk({ ...(opts || {}), client_audio: false, force_new: false });
+                if (myBootGen !== state.bootGen) return;
                 updateStatusUI(fb);
               }
             } else if (st && st.error && placeholder) {
@@ -1150,13 +1171,26 @@
             }
           }
         } catch (err) {
-          if (placeholder) {
+          if (myBootGen === state.bootGen && placeholder) {
             placeholder.classList.remove('hidden');
             placeholder.textContent = err?.message || 'Unable to start Antigravity Live.';
           }
         } finally {
-          state.booting = false;
+          if (myBootGen === state.bootGen) state.booting = false;
         }
+      }
+
+      function freezeOpenTurnText() {
+        for (const entry of state.voiceLines.values()) {
+          if (entry && entry.frozenChars === null) {
+            entry.frozenChars = entry.fullText.length;
+            applyEntryHighlight(entry);
+          }
+        }
+        state.activeSeq = null;
+        state.openSeq = null;
+        state.lastRenderedRole = '';
+        state.turnAudioResetPending = false;
       }
 
       function resetTranscript() {
@@ -1169,6 +1203,8 @@
         state.audioSpans = [];
         state.workingStepLabel = '';
         state.lastPlannerText = '';
+        state.startedAtMs = 0;
+        if (timerEl) timerEl.textContent = '0:00';
         captionsList.innerHTML = '';
         if (placeholder) {
           placeholder.textContent = 'Listening for speech via Antigravity Live...';
@@ -1194,23 +1230,28 @@
           switch (evt.type) {
             case 'auto_start':
               if (!state.active && !state.booting) {
+                freezeOpenTurnText();
                 const isForcedNew = Boolean(evt.opts && evt.opts.force_new);
                 if (isForcedNew) {
                   resetTranscript();
-                } else {
-                  state.sessionEpoch += 1;
-                  state.activeSeq = null;
-                  state.openSeq = null;
-                  state.lastRenderedRole = '';
-                  state.turnAudioResetPending = false;
                 }
+                state.sessionEpoch += 1;
                 bootSession(evt.opts || {});
               }
               break;
             case 'window_hidden':
+              state.bootGen = (state.bootGen || 0) + 1;
               stopBrowserMic();
               clearAudioWithRamp();
+              freezeOpenTurnText();
               state.active = false;
+              state.booting = false;
+              state.wsListening = false;
+              state.mode = 'idle';
+              state.startedAtMs = 0;
+              state.workingStepLabel = '';
+              if (timerEl) timerEl.textContent = '0:00';
+              refreshHeaderLabel();
               break;
             case 'status':
               updateStatusUI(evt);
@@ -1219,19 +1260,19 @@
               if (!micStream) state.micLevel = Number(evt.level || 0);
               break;
             case 'voice_audio':
-              enqueuePcm24kB64(evt.pcm_b64 || '');
+              if (state.active || state.booting) enqueuePcm24kB64(evt.pcm_b64 || '');
               break;
             case 'clear_audio':
               clearAudioWithRamp();
               break;
             case 'voice_transcript':
-              renderAssistantTranscript(evt.seq, evt.text || '', Number(evt.audio_ms || 0));
+              if (state.active || state.booting) renderAssistantTranscript(evt.seq, evt.text || '', Number(evt.audio_ms || 0));
               break;
             case 'user_speech':
-              renderUserSpeech(evt.seq, evt.text || '', Boolean(evt.interim));
+              if (state.active || state.booting) renderUserSpeech(evt.seq, evt.text || '', Boolean(evt.interim));
               break;
             case 'audio_timing':
-              handleAudioTiming(evt);
+              if (state.active || state.booting) handleAudioTiming(evt);
               break;
             case 'planner_response':
               handlePlannerResponse(evt);
@@ -1474,10 +1515,20 @@
       });
 
       async function endCallAndClose() {
+        state.bootGen = (state.bootGen || 0) + 1;
         stopBrowserMic();
         clearAudioWithRamp();
-        if (api.stopLiveTalk) await api.stopLiveTalk().catch(() => {});
-        if (api.closeLiveTalk) await api.closeLiveTalk().catch(() => {});
+        freezeOpenTurnText();
+        state.active = false;
+        state.booting = false;
+        state.wsListening = false;
+        state.startedAtMs = 0;
+        if (timerEl) timerEl.textContent = '0:00';
+        if (api.closeLiveTalk) {
+          await api.closeLiveTalk().catch(() => {});
+        } else if (api.stopLiveTalk) {
+          await api.stopLiveTalk().catch(() => {});
+        }
       }
 
       btnEnd.addEventListener('click', endCallAndClose);

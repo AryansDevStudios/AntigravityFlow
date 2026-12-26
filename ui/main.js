@@ -897,6 +897,7 @@ if (!gotTheLock) {
     isAppQuitting = true;
     saveAssistantBoundsSync();
     saveLiveTalkBoundsSync();
+    stopDirectLiveTalkWs();
     stopDaemonLiveTalkStream();
     if (daemonSupervisorInterval) {
       clearInterval(daemonSupervisorInterval);
@@ -1747,29 +1748,26 @@ function createLiveTalkWindow() {
     startDaemonLiveTalkStream();
   });
   livetalkWindow.on('hide', () => {
+    stopDirectLiveTalkWs();
+    stopDaemonLiveTalkStream();
     try {
       if (livetalkWindow && !livetalkWindow.isDestroyed()) {
         livetalkWindow.webContents.send('livetalk-event', { type: 'window_hidden' });
       }
     } catch (_) {}
-    stopDirectLiveTalkWs();
-    stopDaemonLiveTalkStream();
     callDaemonControl('/livetalk/stop', {}, 1500).catch(() => {});
   });
   livetalkWindow.on('close', (e) => {
     if (saveTimer) clearTimeout(saveTimer);
     saveLiveTalkBoundsSync();
-    try {
-      if (livetalkWindow && !livetalkWindow.isDestroyed()) {
-        livetalkWindow.webContents.send('livetalk-event', { type: 'window_hidden' });
-      }
-    } catch (_) {}
-    stopDirectLiveTalkWs();
-    stopDaemonLiveTalkStream();
-    callDaemonControl('/livetalk/stop', {}, 1500).catch(() => {});
-    if (isAppQuitting) return;
+    if (isAppQuitting) {
+      stopDirectLiveTalkWs();
+      stopDaemonLiveTalkStream();
+      callDaemonControl('/livetalk/stop', {}, 800).catch(() => {});
+      return;
+    }
     e.preventDefault();
-    livetalkWindow.hide();
+    hideLiveTalkWindow();
   });
   livetalkWindow.on('closed', () => {
     if (saveTimer) clearTimeout(saveTimer);
@@ -1801,17 +1799,18 @@ function showLiveTalkWindow(autoStart = false, opts = {}) {
 }
 
 function hideLiveTalkWindow() {
-  try {
-    if (livetalkWindow && !livetalkWindow.isDestroyed()) {
-      livetalkWindow.webContents.send('livetalk-event', { type: 'window_hidden' });
-    }
-  } catch (_) {}
   stopDirectLiveTalkWs();
   stopDaemonLiveTalkStream();
-  callDaemonControl('/livetalk/stop', {}, 1500).catch(() => {});
   if (livetalkWindow && !livetalkWindow.isDestroyed()) {
-    livetalkWindow.hide();
+    try {
+      livetalkWindow.webContents.send('livetalk-event', { type: 'window_hidden' });
+    } catch (_) {}
+    if (livetalkWindow.isVisible()) {
+      livetalkWindow.hide();
+      return;
+    }
   }
+  callDaemonControl('/livetalk/stop', {}, 1500).catch(() => {});
 }
 
 function toggleLiveTalkWindow() {

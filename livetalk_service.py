@@ -1115,6 +1115,7 @@ class LiveTalkManager:
             self._conn_gen += 1
             self.active = False
             self.state = "idle"
+            self.started_at_ms = 0
             self.mic_level = 0.0
             self.pending_approval = None
             self._close_ws()
