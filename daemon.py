@@ -1422,6 +1422,17 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None,
             level=data.get("level"),
             delta=data.get("delta"),
             device=_q_str("device", ""),
+            flow=_q_str("flow", "output"),
+            app=_q_str("app", ""),
+            dry_run=bool(data.get("dry_run", False)),
+        )
+    if req_path == "/desktop/system":
+        return 200, desktop_control.system_control(
+            action=_q_str("action", _q_str("command", "status")),
+            level=data.get("level"),
+            delta=data.get("delta"),
+            panel=_q_str("panel", ""),
+            window_title=_q_str("window_title", _q_str("title", "")),
             dry_run=bool(data.get("dry_run", False)),
         )
     if req_path == "/desktop/livetalk":

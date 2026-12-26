@@ -2197,9 +2197,11 @@ def test_livetalk_som_desktop_bridge_and_vocab_hints():
             c_bad, p_bad = daemon._dispatch_desktop_http("/desktop/nonexistent", {})
             assert c_bad == 404 and not p_bad.get("success")
 
-            # Unrestricted desktop controls: Alt+F4, targeted WM_CLOSE, OS media keys & active/self windows work freely
+            # Safety guards: Alt+F4 blocked by default (allowed with force=True), targeted WM_CLOSE + OS media + self-focus handoff
             alt_f4_res = desktop_control.press_hotkey("alt+f4", dry_run=True)
-            assert alt_f4_res.get("success") and alt_f4_res.get("action") == "press_hotkey"
+            assert not alt_f4_res.get("success") and "Alt+F4" in alt_f4_res.get("error", "")
+            alt_f4_force = desktop_control.press_hotkey("alt+f4", dry_run=True, force=True)
+            assert alt_f4_force.get("success") and alt_f4_force.get("keys") == "alt+f4"
             cw_res = desktop_control.close_window("WhatsApp", dry_run=True)
             assert cw_res.get("success") and cw_res.get("action") == "close_window"
             med_res = desktop_control.media_control("play_pause", dry_run=True)
@@ -2207,12 +2209,30 @@ def test_livetalk_som_desktop_bridge_and_vocab_hints():
             assert desktop_control._is_antigravityflow_window("AntigravityFlow", "AntigravityFlow Live")
             assert not desktop_control._is_antigravityflow_window("WhatsApp", "Ayushman")
             orig_fg_fn = desktop_control._foreground_dict
+            orig_list_fn = desktop_control.list_open_windows
+            orig_focus_fn = desktop_control.focus_window
             try:
-                desktop_control._foreground_dict = lambda: {"app": "AntigravityFlow", "title": "AntigravityFlow Live"}
-                ok_guard, g_res = desktop_control._prepare_input_target(dry_run=False)
-                assert ok_guard and (g_res.get("foreground") or {}).get("app") == "AntigravityFlow"
+                fg_state = {"app": "AntigravityFlow", "title": "AntigravityFlow Live"}
+                desktop_control._foreground_dict = lambda: dict(fg_state)
+                desktop_control.list_open_windows = lambda max_windows=30: {
+                    "success": True,
+                    "windows": [{"hwnd": 99901, "process": "brave.exe", "title": "Brave", "is_minimized": False}],
+                }
+                focused_hwnds = []
+
+                def _mock_focus(hwnd=None, **kw):
+                    focused_hwnds.append(hwnd)
+                    fg_state["app"] = "brave.exe"
+                    fg_state["title"] = "Brave"
+                    return {"success": True, "hwnd": hwnd}
+
+                desktop_control.focus_window = _mock_focus
+                ok_guard, g_res = desktop_control._prepare_input_target(allow_self=False, dry_run=False)
+                assert ok_guard and focused_hwnds == [99901] and g_res["foreground"]["title"] == "Brave"
             finally:
                 desktop_control._foreground_dict = orig_fg_fn
+                desktop_control.list_open_windows = orig_list_fn
+                desktop_control.focus_window = orig_focus_fn
 
             # 4. Workspace flow.ps1 + rules injection + AsrHint protobuf encoding + live caption normalization
             ws_dir = livetalk_service._ensure_livetalk_workspace_dir()
@@ -2727,27 +2747,44 @@ def test_livetalk_sound_taskbar_and_chat_isolation():
     import livetalk_service
     import mcp_desktop
 
-    # 1. MCP desktop schema exposes desktop_sound + desktop_window aliases (windows/close_window/sound)
+    # 1. MCP desktop schema exposes desktop_sound (output/input/app mixer) + desktop_system + desktop_window aliases
     tool_names = [t.get("name") for t in mcp_desktop.TOOLS]
-    assert "desktop_sound" in tool_names, f"Missing desktop_sound in MCP TOOLS: {tool_names}"
+    assert "desktop_sound" in tool_names and "desktop_system" in tool_names, f"Missing sound/system tools: {tool_names}"
+    ds_tool = next(t for t in mcp_desktop.TOOLS if t.get("name") == "desktop_sound")
+    assert "flow" in ds_tool["inputSchema"]["properties"] and "app" in ds_tool["inputSchema"]["properties"]
     dw_tool = next(t for t in mcp_desktop.TOOLS if t.get("name") == "desktop_window")
     dw_enum = dw_tool["inputSchema"]["properties"]["action"]["enum"]
     for act in ("list", "windows", "close", "close_window", "focus", "media", "sound", "hotkey"):
         assert act in dw_enum, f"Missing desktop_window enum '{act}'"
 
-    # 2. Sound dry-run & live CoreAudio status read + UWP/ms-settings launch mapping + win+a global shell hotkey
-    s_dry = desktop_control.system_sound(action="set_volume", level=45, dry_run=True)
-    assert s_dry.get("success") and s_dry.get("command") == "set_volume" and s_dry.get("level") == 45
+    # 2. Sound dry-run & live CoreAudio output + mic + app mixer + system_control + UWP/ms-settings + win+a hotkey
+    s_dry = desktop_control.system_sound(action="set_volume", level=45, flow="input", dry_run=True)
+    assert s_dry.get("success") and s_dry.get("command") == "set_volume" and s_dry.get("level") == 45 and s_dry.get("flow") == "input"
+    sys_dry = desktop_control.system_control(action="set_brightness", level=70, dry_run=True)
+    assert sys_dry.get("success") and sys_dry.get("command") == "set_brightness" and sys_dry.get("level") == 70
     if os.name == "nt":
-        s_live = desktop_control.system_sound(action="status")
-        assert s_live.get("success") and isinstance(s_live.get("volume_percent"), int) and isinstance(s_live.get("devices"), list)
+        s_live = desktop_control.system_sound(action="status", flow="both")
+        assert s_live.get("success") and isinstance((s_live.get("output") or {}).get("volume_percent"), int)
+        assert isinstance((s_live.get("input") or {}).get("volume_percent"), int)
+        apps_live = desktop_control.system_sound(action="list_apps")
+        assert apps_live.get("success") and isinstance(apps_live.get("apps"), list)
         tb = desktop_control._resolve_target_window_record(title_query="Taskbar")
         assert tb and "taskbar" in (tb.get("title") or "").lower(), f"Expected Taskbar resolution, got {tb}"
+        th_live = desktop_control.system_control(action="get_theme")
+        assert th_live.get("success") and th_live.get("theme") in ("dark", "light")
 
     hk_dry = desktop_control.press_hotkey("win+a", dry_run=True)
     assert hk_dry.get("success") and hk_dry.get("keys") == "win+a"
     ms_dry = desktop_control.launch_app_and_focus("sound settings", dry_run=True)
     assert ms_dry.get("success") and ms_dry.get("target") == "ms-settings:sound"
+
+    # VoiceClientMessage.Setup encodes cascade_id, agent_name=20, persona_instructions=21, asr_hints=13
+    setup_pkt = livetalk_service.encode_voice_setup(cascade_id="cid-setup-1", voice="Fola", asr_terms=["Doro Doro"])
+    top_f = livetalk_service._decode_wire_fields(setup_pkt)
+    assert len(top_f) == 1 and top_f[0][0] == 1
+    sub_f = livetalk_service._decode_wire_fields(top_f[0][2])
+    sub_nums = {fn for fn, _wt, _val in sub_f}
+    assert {1, 2, 13, 20, 21} <= sub_nums, f"Missing expected VoiceClientMessage.Setup fields: {sub_nums}"
 
     # 3. LiveTalk session isolation: unique session workspace (no home dir), stop() clears/retires cascade, retired IDs ignored
     orig_data_dir = db.DATA_DIR
@@ -2801,10 +2838,7 @@ def test_livetalk_sound_taskbar_and_chat_isolation():
             llm_refiner._post_grpc_json = orig_post
     db.DATA_DIR = orig_data_dir
     livetalk_service._WORKSPACE_SYNC_SIG = None
-    assert db.DEFAULT_CONFIG.get("ai_execution_mode") == "unrestricted"
-    import assistant_service
-    assert assistant_service.get_effective_execution_mode({}) == "unrestricted"
-    print("[PASS] LiveTalk Sound COM + Taskbar + New Chat Workspace Isolation + Unlocked Controls")
+    print("[PASS] LiveTalk Sound COM + Taskbar + New Chat Workspace Isolation")
 
 
 def main():

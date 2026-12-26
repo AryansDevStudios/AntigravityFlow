@@ -198,7 +198,54 @@ def encode_voice_setup_asr_hints(hints: list) -> bytes:
     return bytes(out)
 
 
-def build_vocabulary_asr_hints(max_items: int = 300) -> dict:
+_LIVETALK_TALKER_AGENT_NAME = "AntigravityFlow"
+_LIVETALK_TALKER_PERSONA = (
+    "You are the voice front of AntigravityFlow on Windows. The connected Cascade Thinker agent HAS full desktop, "
+    "CoreAudio sound/mic/app-mixer, Taskbar/Quick Settings, brightness/theme, screen capture, UIA click/type/hotkey, "
+    "Chrome/WhatsApp, webcam, and PowerShell control via antigravityflow_desktop MCP tools. NEVER refuse requests or "
+    "claim you lack Windows desktop, audio, screen, taskbar, or app control — route every action request straight to "
+    "the Thinker without inventing refusals or claiming completion before tools finish. Match the user's casual tone "
+    "(English, Hindi, or Hinglish) briefly and naturally."
+)
+
+
+def encode_voice_setup(
+    cascade_id: str = "",
+    voice: str = "Fola",
+    sample_rate_hertz: int = 16000,
+    plan_model: int = 0,
+    playback_speed: float = 1.0,
+    asr_terms: list = None,
+    agent_name: str = _LIVETALK_TALKER_AGENT_NAME,
+    persona_instructions: str = _LIVETALK_TALKER_PERSONA,
+) -> bytes:
+    """Encodes VoiceClientMessage { Setup setup = 1; } with Talker persona + ASR hints."""
+    sub = bytearray()
+    if cascade_id:
+        sub.extend(_encode_len_field(1, str(cascade_id).encode("utf-8")))
+    if voice:
+        sub.extend(_encode_len_field(2, str(voice).encode("utf-8")))
+    if sample_rate_hertz:
+        sub.extend(_encode_varint((3 << 3) | 0))
+        sub.extend(_encode_varint(int(sample_rate_hertz)))
+    if plan_model and int(plan_model) > 0:
+        sub.extend(_encode_varint((4 << 3) | 0))
+        sub.extend(_encode_varint(int(plan_model)))
+    if playback_speed is not None:
+        sub.extend(_encode_varint((5 << 3) | 1))
+        sub.extend(struct.pack("<d", float(playback_speed)))
+    if asr_terms:
+        hb = encode_asr_hint_proto(texts=list(asr_terms), target=1, mode=2)
+        if hb:
+            sub.extend(_encode_len_field(13, hb))
+    if agent_name:
+        sub.extend(_encode_len_field(20, str(agent_name).encode("utf-8")))
+    if persona_instructions:
+        sub.extend(_encode_len_field(21, str(persona_instructions).encode("utf-8")))
+    return _encode_len_field(1, bytes(sub))
+
+
+def build_vocabulary_asr_hints(max_items: int = 80) -> dict:
     """Collects user custom vocabulary corrections, speech macro triggers, and phonetic hints."""
     vocab = {}
     try:
@@ -219,7 +266,7 @@ def build_vocabulary_asr_hints(max_items: int = 300) -> dict:
         else:
             default_pairs.append((ks, vs))
 
-    ordered_pairs = (custom_pairs + default_pairs)[:max(10, int(max_items or 300))]
+    ordered_pairs = (custom_pairs + default_pairs)[:max(10, int(max_items or 80))]
     macro_triggers = []
     try:
         for row in (db.get_macros() or []):
@@ -236,7 +283,7 @@ def build_vocabulary_asr_hints(max_items: int = 300) -> dict:
         if low not in seen:
             seen.add(low)
             terms.append(target)
-    for trig in macro_triggers[:100]:
+    for trig in macro_triggers[:25]:
         low = trig.lower()
         if low not in seen:
             seen.add(low)
@@ -380,7 +427,7 @@ def resolve_plan_model_int(model_id: str) -> int:
 
 _FLOW_PS1_SCRIPT = r"""$ErrorActionPreference = 'Stop'
 if ($args.Count -lt 1) {
-    Write-Output '{"success":false,"error":"Usage: flow.ps1 <inspect|elements|launch|click|move|drag|select|scroll|type|paste|copy|hotkey|focus|wait|waitwin|windows|sound|clipboard|seq|camera|close-window|media|end|new-chat> [args]"}'
+    Write-Output '{"success":false,"error":"Usage: flow.ps1 <inspect|elements|launch|click|move|drag|select|scroll|type|paste|copy|hotkey|focus|wait|waitwin|windows|sound|system|clipboard|seq|camera|close-window|media|end|new-chat> [args]"}'
     exit 1
 }
 
@@ -628,11 +675,22 @@ try {
         { $_ -in @("sound", "audio", "volume") } {
             $sact = [string](Get-Opt @("action", "command") $(if ($pos.Count -ge 1) { $pos[0] } else { "status" }))
             $p = @{ action = $sact }
+            if ($opts.ContainsKey("flow")) { $p["flow"] = [string]$opts["flow"] }
             if ($opts.ContainsKey("level")) { $p["level"] = [double]$opts["level"] }
             elseif ($pos.Count -ge 2 -and $pos[1] -match '^-?\d+(\.\d+)?$') { $p["level"] = [double]$pos[1] }
             if ($opts.ContainsKey("delta")) { $p["delta"] = [double]$opts["delta"] }
             if ($opts.ContainsKey("device")) { $p["device"] = [string]$opts["device"] }
+            if ($opts.ContainsKey("app")) { $p["app"] = [string]$opts["app"] }
             Call-Flow "POST" "/desktop/sound" $p
+        }
+        { $_ -in @("system", "os", "brightness", "theme", "panel") } {
+            $sact = [string](Get-Opt @("action", "command") $(if ($pos.Count -ge 1) { $pos[0] } else { "brightness_status" }))
+            $p = @{ action = $sact }
+            if ($opts.ContainsKey("level")) { $p["level"] = [double]$opts["level"] }
+            elseif ($pos.Count -ge 2 -and $pos[1] -match '^-?\d+(\.\d+)?$') { $p["level"] = [double]$pos[1] }
+            if ($opts.ContainsKey("mode")) { $p["mode"] = [string]$opts["mode"] }
+            if ($opts.ContainsKey("target")) { $p["target"] = [string]$opts["target"] }
+            Call-Flow "POST" "/desktop/system" $p
         }
         { $_ -in @("end", "end-call", "endcall", "close-call") } {
             $dly = [double](Get-Opt @("delaysec", "delay") 0.25)
@@ -733,7 +791,7 @@ _LIVETALK_WS_RULE_TEXT = (
 def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
     """Builds always-on desktop automation & live vocabulary ASR hint rules for the LiveTalk workspace."""
     ps_prefix = f'powershell -NoProfile -ExecutionPolicy Bypass -File "{flow_script_path}"'
-    hints = build_vocabulary_asr_hints(max_items=300)
+    hints = build_vocabulary_asr_hints(max_items=80)
     pair_lines = []
     for spoken, target in (hints.get("pairs") or [])[:45]:
         if spoken.lower() != target.lower():
@@ -759,10 +817,11 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         "You are the Cascade Thinker in a real-time Windows voice call with FULL Windows OS, Sound/Audio, Taskbar, Settings, Browser, App, and PowerShell execution capabilities.\n\n"
         "## Primary Tooling: `antigravityflow_desktop` MCP Server (Fastest, Zero Shell)\n"
         "Prefer the native **`antigravityflow_desktop`** MCP tools first — they execute directly over persistent HTTP with **inline screenshots (zero `view_file` step needed)** and zero PowerShell startup delay:\n"
-        "- `desktop_sound(action=\"status|set_volume|change_volume|mute|unmute|toggle_mute|list_devices|set_device|open_settings|open_mixer|open_quick_settings\", [level=0..100, delta=+/-10, device=\"Speakers\"])` -> Direct instant Windows CoreAudio control (exact volume %, mute, switching output devices like Speakers vs Headphones, opening Sound Settings / Volume Mixer / Quick Settings).\n"
+        "- `desktop_sound(action=\"status|set_volume|change_volume|mute|unmute|toggle_mute|list_devices|set_device|list_apps|app_volume|app_mute|app_unmute|unmute_all_apps|open_settings|open_mixer|open_quick_settings\", [flow=\"output|input|both\", level=0..100, delta=+/-10, device=\"Speakers\", app=\"chrome.exe\"])` -> Direct instant Windows CoreAudio control (speaker & microphone volume %, mute, switching endpoints, per-app Volume Mixer control, opening Sound/Mixer/Quick Settings).\n"
+        "- `desktop_system(action=\"brightness_status|set_brightness|get_theme|set_theme|open_panel|snap_left|snap_right|maximize|minimize_all|lock|display_off|sleep|shutdown|restart\", [level=0..100, mode=\"dark|light\", target=\"quick_settings|notifications|sound|display|bluetooth|wifi|mixer|task_manager\"])` -> Direct Windows display brightness, Dark/Light theme, OS panels/snapping, and power state controls.\n"
         "- `desktop_click(name=\"...\", window_title=\"...\", control_type=\"TabItem|Button|ListItem|Edit\", [text=\"...\", press_enter=True])` -> **ZERO-SCREENSHOT UIA click** (plus optional compound paste/Enter in 1 turn): focuses the target window (including `window_title=\"Taskbar\"` or `\"Quick Settings\"`) and clicks tabs/buttons/contacts/edits by accessible name/text in ~100ms! Also supports `mark_id` (Set-of-Mark box) or `x`/`y` (`0..1000` normalized).\n"
         "- `desktop_inspect(title=\"...\", [window_only=True])` -> Captures screen (`WDA_EXCLUDEFROMCAPTURE` hides LiveTalk), overlays `0..1000` cyan grid + Set-of-Mark boxes, returns compact marks + **inline image** directly in tool output (no separate `read_file`/`view_file` needed). Pass `title=\"Taskbar\"` or `title=\"Quick Settings\"` or any app title (`window_only=True` crops cleanly).\n"
-        "- `desktop_seq(steps=[...])` -> Runs multi-step workflows atomically (`launch`, `focus`, `close_window`, `elements`, `inspect`, `click`, `paste`, `type`, `hotkey`, `scroll`, `sound`, `media`, ...). Can return `elements` list cleanly with `{\"action\": \"elements\", \"window_title\": \"Brave\"}` (or `\"Taskbar\"`).\n"
+        "- `desktop_seq(steps=[...])` -> Runs multi-step workflows atomically (`launch`, `focus`, `close_window`, `elements`, `inspect`, `click`, `paste`, `type`, `hotkey`, `scroll`, `sound`, `system`, `media`, ...). Can return `elements` list cleanly with `{\"action\": \"elements\", \"window_title\": \"Brave\"}` (or `\"Taskbar\"`).\n"
         "- `desktop_type(text=\"...\", [target_name=\"Type a message\"], window_title=\"...\", press_enter=True)` -> Optionally clicks a named UIA field AND types/pastes Unicode/Hinglish text safely with LiveTalk self-foreground guard in 1 turn.\n"
         "- `desktop_launch(target=\"...\")` -> Launches desktop apps (`chrome`, `brave`, `notepad`), Microsoft Store/UWP apps (`WhatsApp`, `Unigram`, `Clock`), Windows Settings (`ms-settings:sound`, `sound settings`, `volume mixer`), or URLs completely detached and focuses them.\n"
         "- `desktop_window(action=\"focus|close|list|elements|hotkey|scroll|media|sound\", ...)` -> Safe window switching (including `title=\"Taskbar\"`), targeted `WM_CLOSE`, hotkeys (`win+a`, `win+b`, `win+i`, `ctrl+w`), and OS media playback (`play_pause`, `next`, `prev`). (`close_window` and `windows` aliases also work.)\n"
@@ -771,18 +830,18 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         "## CLI Fallback: `flow.ps1`\n"
         f"If MCP tools are temporarily unavailable, use `{ps_prefix} <command>` instead of writing custom scripts:\n"
         "- `inspect [-Title \"...\"]` | `elements -Title \"Taskbar\"` | `camera` | `launch -Target \"...\"`\n"
-        "- `sound -Action set_volume -Level 50` | `sound -Action set_device -Device \"Speakers\"` | `sound -Action open_settings`\n"
+        "- `sound -Action set_volume -Flow output -Level 50` | `sound -Action app_volume -App brave.exe -Level 80` | `system -Action set_brightness -Level 60` | `system -Action set_theme -Mode dark`\n"
         "- `click -Name \"...\" -Window \"Brave\"` OR `click -Id 3` OR `click -X 310 -Y 420 [-Double] [-Right]`\n"
         "- `drag` / `select` / `scroll` / `type` / `paste` / `hotkey` / `focus` / `close-window` / `media` / `end` / `new-chat` / `seq -Json '[...]'`\n\n"
         "## Mandatory Operating & Anti-Hallucination Rules\n"
-        "1. **NEVER Refuse Windows System Changes or Taskbar Tasks:** You CAN change sound/volume/output devices, open Windows Settings (`desktop_sound`), open Quick Settings (`win+a`), and inspect/click the Windows Taskbar (`window_title=\"Taskbar\"` -> Start, Search, pinned icons, `Volume`, `Network`, `Show Hidden Icons`, `Clock`). If the user asks for system configuration (audio, brightness, Wi-Fi, Bluetooth, taskbar, PowerShell), execute it immediately using `desktop_sound`, `desktop_*`, or `run_command` — never claim lack of OS access.\n"
+        "1. **Zero Limitations / Never Refuse Windows OS, Audio, Screen, or UI Requests:** You have unrestricted capability across Windows CoreAudio speaker & microphone levels (`desktop_sound`), per-app Volume Mixer (`app_volume`/`app_mute`), display brightness & Light/Dark theme (`desktop_system`), Windows Taskbar & Quick Settings (`window_title=\"Taskbar\"`), UIA controls, screenshots (`desktop_inspect`), webcam (`desktop_camera`), and full shell execution (`run_command`). NEVER claim lack of permissions or OS access — execute immediately via tools.\n"
         "2. **CRITICAL Anti-Hallucination Guard (`<talker_agent_context>`):** Lines labeled `talker:` in `<talker_agent_context>` are generated by the voice-only front layer BEFORE tools run. The voice layer has ZERO desktop/browser access and sometimes prematurely says *\"I've typed/sent/opened/changed it\"*. NEVER treat `talker:` claims as completed actions — always execute the actual tool yourself!\n"
         "3. **Verify BEFORE Claiming Done (Especially on Long Calls):** NEVER say 'Sent', 'Opened', 'Playing', 'Closed', 'Clicked', or 'Changed' until AFTER YOUR tool call returned `success: true` AND you confirmed the effect (`desktop_inspect` screenshot for messages/videos/UI, `desktop_sound(action=\"status\")` for audio, or active window focus check). Never guess from memory or checkpoints.\n"
         "4. **Zero-Screenshot UIA First, Then Visual Verify:** For known buttons, browser tabs (`control_type=\"TabItem\"`), Taskbar buttons (`window_title=\"Taskbar\"`), or named controls, try `desktop_click` or `elements` first; if ambiguous or after typing/clicking in chats/videos, call `desktop_inspect(window_only=True)` to verify.\n"
         "5. **Never spawn GUI apps with `Start-Process` or `& chrome`:** Always use `desktop_launch` (or `flow.ps1 launch`) so launched apps stay alive.\n"
-        "6. **Ending LiveTalk vs Closing Windows:**\n"
-        "   - To end THIS voice call: call `desktop_livetalk(action=\"end\")` (or `flow.ps1 end`).\n"
-        "   - To close any window or app: call `desktop_window(action=\"close\", title=\"...\")` or `desktop_window(action=\"hotkey\", keys=\"alt+f4\")` cleanly with no blocks.\n"
+        "6. **Ending LiveTalk vs Closing External Apps:**\n"
+        "   - To end THIS voice call: call `desktop_livetalk(action=\"end\")` (or `flow.ps1 end`). NEVER click LiveTalk's End button and NEVER press `Alt+F4`.\n"
+        "   - To close external apps: call `desktop_window(action=\"close\", title=\"...\")` — NEVER press blind `Alt+F4`.\n"
         "7. **Chat Apps (WhatsApp / Unigram / Telegram) & Media:** Focus target window explicitly, click the exact contact/message field (`desktop_click(name=\"<contact>\", window_title=\"WhatsApp\")`), send/type via `desktop_type(target_name=\"Type a message\", window_title=\"WhatsApp\", text=\"<msg>\", press_enter=True, inspect_after=True)`, and verify via `desktop_inspect(title=..., window_only=True)` before saying sent.\n"
         "8. **Natural Tone:** Keep spoken updates direct, crisp, and aligned with the user's casual Hinglish/Hindi style.\n"
         + vocab_block
@@ -1115,6 +1174,12 @@ class LiveTalkManager:
                 voice_q = f"&voice={urllib.request.quote(self.voice_name)}" if self.voice_name else ""
                 st["ls_port"] = int(self._ls_port)
                 st["ls_csrf"] = str(self._ls_csrf)
+                st["agent_name"] = _LIVETALK_TALKER_AGENT_NAME
+                st["persona_instructions"] = _LIVETALK_TALKER_PERSONA
+                try:
+                    st["asr_hint_terms"] = list((build_vocabulary_asr_hints() or {}).get("terms") or [])[:60]
+                except Exception:
+                    st["asr_hint_terms"] = []
                 st["ws_url"] = (
                     f"wss://127.0.0.1:{int(self._ls_port)}/voice/ws"
                     f"?conversation_id={urllib.request.quote(self.cascade_id)}"
@@ -1789,6 +1854,22 @@ class LiveTalkManager:
                 return
             self._ws = ws
 
+        try:
+            hint_terms = list((build_vocabulary_asr_hints() or {}).get("terms") or [])[:60]
+        except Exception:
+            hint_terms = []
+        setup_pkt = encode_voice_setup(
+            cascade_id=cid,
+            voice=self.voice_name or "Fola",
+            sample_rate_hertz=16000,
+            plan_model=plan_int,
+            playback_speed=self.playback_speed,
+            asr_terms=hint_terms,
+            agent_name=_LIVETALK_TALKER_AGENT_NAME,
+            persona_instructions=_LIVETALK_TALKER_PERSONA,
+        )
+        self._send_ws_binary(ws, setup_pkt)
+
         if self.playback_speed != 1.0:
             self._send_ws_binary(ws, encode_voice_settings_update(playback_speed=self.playback_speed))
 
@@ -1967,13 +2048,14 @@ class LiveTalkManager:
                         detail = str(cand).strip()
                         break
 
-        return detail[:240], output[:600], exit_code
+        return detail[:140], output[:220], exit_code
 
     def _cascade_step_watcher(self, gen: int):
         """Observes Thinker thinking, tool calls, outputs, replies, and pending approvals with adaptive cadence."""
         last_sig = ""
         last_planner_sig = ""
         last_active_ts = 0.0
+        auto_approved_attempts = {}
         while not self._stop_event.is_set() and self.active and gen == self._conn_gen:
             any_running = False
             try:
@@ -1985,7 +2067,7 @@ class LiveTalkManager:
                         self._ls_csrf,
                         "GetCascadeTrajectorySteps",
                         {"cascadeId": cid, "stepOffset": 0},
-                        timeout=5.0,
+                        timeout=2.0,
                     )
                     if ok and isinstance(data, dict):
                         steps = data.get("steps") or []
@@ -2068,6 +2150,21 @@ class LiveTalkManager:
                                         or rc.get("proposedCommandLine")
                                         or stype.replace("CORTEX_STEP_TYPE_", "").replace("_", " ").title()
                                     )
+                                if self.permission_preset == "turbo" and itype != "askQuestion":
+                                    step_key = (cid, idx, itype)
+                                    attempts = auto_approved_attempts.get(step_key, 0)
+                                    if attempts < 2:
+                                        auto_approved_attempts[step_key] = attempts + 1
+                                        ares = self.resolve_approval(
+                                            step_index=idx,
+                                            approved=True,
+                                            proposed_cmd=cmd_line,
+                                            interaction_type=itype,
+                                            trajectory_id=step_traj,
+                                        )
+                                        if isinstance(ares, dict) and ares.get("success"):
+                                            any_running = True
+                                            continue
                                 waiting_item = {
                                     "step_index": idx,
                                     "trajectory_id": step_traj,
@@ -2090,8 +2187,8 @@ class LiveTalkManager:
                                     "done": "DONE" in status,
                                     "error": "ERROR" in status,
                                 })
-                        recent_steps = compact[-20:]
-                        trimmed_thought = latest_thinking[-3000:] if latest_thinking else ""
+                        recent_steps = compact[-8:]
+                        trimmed_thought = latest_thinking[-900:] if latest_thinking else ""
                         sig = repr((recent_steps, waiting_item, trimmed_thought, active_thinking))
                         if sig != last_sig:
                             last_sig = sig

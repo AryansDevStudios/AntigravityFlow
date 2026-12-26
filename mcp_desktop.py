@@ -93,7 +93,7 @@ TOOLS = [
             "Execute a multi-step Windows desktop workflow in one warm call. Step actions: "
             "launch, focus, close_window, elements, inspect, click (id/name/x,y), double_click, "
             "right_click, drag, drag_drop, select_and_copy, scroll, type, paste, copy, hotkey, "
-            "media, wait, wait_for_window, windows, end_call. Any `inspect` step returns an inline screenshot."
+            "media, sound, system, wait, wait_for_window, windows, end_call. Any `inspect` step returns an inline screenshot."
         ),
         "inputSchema": {
             "type": "object",
@@ -155,22 +155,46 @@ TOOLS = [
     {
         "name": "desktop_sound",
         "description": (
-            "Read or change Windows system sound directly: get current volume/mute & playback devices (status), "
-            "set exact volume percentage (set_volume, level=0..100), adjust volume (change_volume, delta=+/-10), "
-            "mute/unmute/toggle_mute, switch output device (set_device, device='Speakers'), or open "
-            "Windows Sound Settings (open_settings), Volume Mixer (open_mixer), or Quick Settings (open_quick_settings)."
+            "Unrestricted Windows CoreAudio control: read/set output or microphone volume (0..100%), mute/unmute, "
+            "switch speakers/headphones or default microphone, control per-app volume mixer (list_apps, app_volume, "
+            "app_mute, app_unmute, unmute_all_apps), or open Sound Settings / Volume Mixer / Quick Settings."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["status", "set_volume", "change_volume", "mute", "unmute", "toggle_mute", "list_devices", "set_device", "open_settings", "open_mixer", "open_quick_settings"],
+                    "enum": ["status", "set_volume", "change_volume", "mute", "unmute", "toggle_mute", "list_devices", "set_device", "list_apps", "app_volume", "app_mute", "app_unmute", "unmute_all_apps", "open_settings", "open_mixer", "open_quick_settings"],
                 },
-                "level": {"type": "number", "description": "Target volume percentage 0..100 for set_volume."},
+                "flow": {"type": "string", "enum": ["output", "input", "both"], "default": "output"},
+                "app": {"type": "string", "description": "App process substring for per-app mixer (e.g. 'brave', 'chrome', 'telegram')."},
+                "level": {"type": "number", "description": "Target volume percentage 0..100."},
                 "delta": {"type": "number", "description": "Relative volume change e.g. +15 or -15."},
-                "device": {"type": "string", "description": "Playback device name substring (e.g. 'Speakers', 'Headphones')."},
+                "device": {"type": "string", "description": "Output or mic device name substring (e.g. 'Speakers', 'Headphones')."},
                 "inspect_after": {"type": "boolean", "default": False},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "desktop_system",
+        "description": (
+            "Unrestricted Windows OS system control: screen brightness (get/set/change 0..100), Dark/Light theme toggle, "
+            "open any Windows panel (quick_settings, notifications, start, search, bluetooth, wifi, display, "
+            "taskbar_settings, power_settings, privacy_mic, task_manager, device_manager, control_panel), "
+            "window snap/maximize/minimize/show_desktop, lock_screen, display_off, or sleep."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "get_brightness", "set_brightness", "change_brightness", "get_theme", "dark_mode", "light_mode", "open_panel", "show_desktop", "snap_left", "snap_right", "maximize_window", "minimize_window", "lock_screen", "display_off", "sleep"],
+                },
+                "level": {"type": "number", "description": "Brightness 0..100 for set_brightness."},
+                "delta": {"type": "number", "description": "Relative brightness delta +/-10."},
+                "panel": {"type": "string", "description": "Panel name for open_panel (e.g. 'wifi', 'bluetooth', 'display', 'taskbar_settings', 'quick_settings', 'task_manager')."},
+                "window_title": {"type": "string"},
             },
             "required": ["action"],
         },
@@ -296,13 +320,13 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             "draw_marks": bool(a.get("draw_marks", True)),
             "quality": int(a.get("quality") if a.get("quality") is not None else 78),
             "include_b64": True,
-        }, timeout=30.0)
+        }, timeout=10.0)
         return _image_to_content(res), not bool(res.get("success"))
 
     if name == "desktop_camera":
         res = _call_daemon("POST", "/desktop/camera", {
             "prefer_index": int(a.get("prefer_index") if a.get("prefer_index") is not None else -1),
-        }, timeout=45.0)
+        }, timeout=20.0)
         return _image_to_content(res), not bool(res.get("success"))
 
     if name == "desktop_launch":
@@ -312,13 +336,13 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             "title_hint": str(a.get("title_hint") or ""),
             "process_hint": str(a.get("process_hint") or ""),
             "wait_sec": float(a.get("wait_sec") if a.get("wait_sec") is not None else 4.0),
-        }, timeout=60.0)
+        }, timeout=15.0)
         return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
 
     if name == "desktop_livetalk":
         res = _call_daemon("POST", "/desktop/livetalk", {
             "action": str(a.get("action") or "end_call"),
-        }, timeout=15.0)
+        }, timeout=5.0)
         return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
 
     if name == "desktop_click":
@@ -412,7 +436,7 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             "steps": steps,
             "stop_on_error": bool(a.get("stop_on_error", True)),
             "default_delay_ms": int(a.get("default_delay_ms") if a.get("default_delay_ms") is not None else 45),
-        }, timeout=600.0)
+        }, timeout=180.0)
         for item in reversed(res.get("results") or []):
             if item.get("image_b64"):
                 res["image_b64"] = item.pop("image_b64")
@@ -423,6 +447,8 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
     if name == "desktop_sound":
         payload = {
             "action": str(a.get("action") or "status"),
+            "flow": str(a.get("flow") or "output"),
+            "app": str(a.get("app") or ""),
         }
         if a.get("level") is not None:
             payload["level"] = a["level"]
@@ -430,57 +456,70 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
             payload["delta"] = a["delta"]
         if a.get("device") is not None:
             payload["device"] = str(a["device"])
-        res = _call_daemon("POST", "/desktop/sound", payload, timeout=30.0)
+        res = _call_daemon("POST", "/desktop/sound", payload, timeout=10.0)
         if a.get("inspect_after"):
-            shot = _call_daemon("POST", "/desktop/inspect", {"include_b64": True}, timeout=30.0)
+            shot = _call_daemon("POST", "/desktop/inspect", {"include_b64": True}, timeout=12.0)
             if shot.get("image_b64"):
                 res["image_b64"] = shot["image_b64"]
                 res["mime_type"] = shot.get("mime_type", "image/jpeg")
             return _image_to_content(res), not bool(res.get("success"))
         return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
 
+    if name == "desktop_system":
+        payload = {
+            "action": str(a.get("action") or "status"),
+            "panel": str(a.get("panel") or ""),
+            "window_title": str(a.get("window_title") or ""),
+        }
+        if a.get("level") is not None:
+            payload["level"] = a["level"]
+        if a.get("delta") is not None:
+            payload["delta"] = a["delta"]
+        res = _call_daemon("POST", "/desktop/system", payload, timeout=10.0)
+        return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))
+
     if name == "desktop_window":
         act = str(a.get("action") or "").strip().lower()
         if act in ("list", "windows"):
-            res = _call_daemon("GET", "/desktop/windows", timeout=20.0)
+            res = _call_daemon("GET", "/desktop/windows", timeout=5.0)
         elif act == "clipboard_read":
-            res = _call_daemon("GET", "/desktop/clipboard", timeout=20.0)
+            res = _call_daemon("GET", "/desktop/clipboard", timeout=5.0)
         elif act == "focus":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "focus",
                 "title": str(a.get("title") or ""),
                 "process": str(a.get("process") or ""),
-            }, timeout=20.0)
+            }, timeout=5.0)
         elif act in ("close", "close_window"):
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "close_window",
                 "title": str(a.get("title") or ""),
                 "process": str(a.get("process") or ""),
-            }, timeout=25.0)
+            }, timeout=8.0)
         elif act == "elements":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "elements",
                 "window_title": str(a.get("title") or ""),
                 "include_text": bool(a.get("include_text", False)),
-            }, timeout=25.0)
+            }, timeout=5.0)
         elif act == "hotkey":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "hotkey",
                 "keys": str(a.get("keys") or ""),
                 "window_title": str(a.get("title") or ""),
                 "process": str(a.get("process") or ""),
-            }, timeout=25.0)
+            }, timeout=6.0)
         elif act == "scroll":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "scroll",
                 "delta_y": int(a.get("delta_y") if a.get("delta_y") is not None else -4),
                 **({"x": a["x"], "y": a["y"]} if a.get("x") is not None and a.get("y") is not None else {}),
-            }, timeout=25.0)
+            }, timeout=6.0)
         elif act == "media":
             res = _call_daemon("POST", "/desktop/act", {
                 "action": "media",
                 "command": str(a.get("command") or "play_pause"),
-            }, timeout=20.0)
+            }, timeout=5.0)
         elif act == "sound":
             sp = {"action": str(a.get("command") or "status")}
             if a.get("level") is not None:
@@ -489,7 +528,7 @@ def _exec_tool(name: str, args: dict) -> tuple[list, bool]:
                 sp["delta"] = a["delta"]
             if a.get("device") is not None:
                 sp["device"] = str(a["device"])
-            res = _call_daemon("POST", "/desktop/sound", sp, timeout=30.0)
+            res = _call_daemon("POST", "/desktop/sound", sp, timeout=10.0)
         else:
             res = {"success": False, "error": f"Unknown action '{act}'"}
         return [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], not bool(res.get("success"))

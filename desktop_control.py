@@ -309,21 +309,59 @@ def _is_antigravityflow_window(app_name: str = "", win_title: str = "") -> bool:
 def _prepare_input_target(
     window_title: str = "",
     process_name: str = "",
-    allow_self: bool = True,
+    allow_self: bool = False,
     dry_run: bool = False,
 ) -> tuple[bool, dict]:
-    """Optionally focuses target window before input without artificially blocking active/self windows."""
+    """Ensures keyboard/paste actions go to the intended external app and NEVER blindly into AntigravityFlow itself."""
     tq = str(window_title or "").strip()
     pq = str(process_name or "").strip()
     if tq or pq:
         if dry_run:
             return True, {"focused_target": {"title": tq, "process": pq}}
-        focus_window(title_query=tq, process_name=pq)
-        return True, {"foreground": _foreground_dict()}
+        fres = focus_window(title_query=tq, process_name=pq)
+        if not fres.get("success"):
+            return False, {
+                "success": False,
+                "error": fres.get("error") or f"Could not focus target window '{tq or pq}' before input.",
+                "foreground": _foreground_dict(),
+            }
+        fg = _foreground_dict()
+        if not allow_self and _is_antigravityflow_window(fg["app"], fg["title"]):
+            time.sleep(0.06)
+            focus_window(title_query=tq, process_name=pq)
+            fg = _foreground_dict()
+            if _is_antigravityflow_window(fg["app"], fg["title"]):
+                return False, {
+                    "success": False,
+                    "error": "Target focus remained on AntigravityFlow instead of the external app.",
+                    "foreground": fg,
+                }
+        return True, {"foreground": fg}
 
     if dry_run:
         return True, {}
-    return True, {"foreground": _foreground_dict()}
+
+    fg = _foreground_dict()
+    if not allow_self and _is_antigravityflow_window(fg["app"], fg["title"]):
+        # Automatically focus the topmost visible non-self external window in OS Z-order
+        try:
+            ext_wins = [
+                w for w in ((list_open_windows(max_windows=30) or {}).get("windows") or [])
+                if not w.get("is_minimized") and not _is_antigravityflow_window(w.get("process"), w.get("title"))
+            ]
+            if ext_wins:
+                focus_window(hwnd=int(ext_wins[0]["hwnd"]))
+                time.sleep(0.03)
+                fg = _foreground_dict()
+        except Exception:
+            pass
+        if _is_antigravityflow_window(fg["app"], fg["title"]):
+            return False, {
+                "success": False,
+                "error": f"Active foreground window remained on AntigravityFlow ('{fg['title'] or fg['app']}') with no focusable external window.",
+                "foreground": fg,
+            }
+    return True, {"foreground": fg}
 
 
 def click_screen(
@@ -529,6 +567,7 @@ def _is_window_cloaked(hwnd: int) -> bool:
 
 _SHELL_WINDOW_DEFS = (
     ("Shell_TrayWnd", "Taskbar", "explorer.exe", ("taskbar", "system tray", "tray", "notification area", "start bar", "shell_traywnd")),
+    ("Shell_SecondaryTrayWnd", "Secondary Taskbar", "explorer.exe", ("secondary taskbar",)),
     ("ControlCenterWindow", "Quick Settings", "ShellHost.exe", ("quick settings", "control center", "action center", "controlcenterwindow")),
     ("TopLevelWindowForOverflowXamlIsland", "System tray overflow", "explorer.exe", ("tray overflow", "hidden icons", "overflow")),
 )
@@ -615,13 +654,13 @@ def _resolve_target_window_record(title_query: str = "", process_name: str = "",
     return best
 
 
-def list_open_windows(max_windows: int = 80) -> dict:
+def list_open_windows(max_windows: int = 60) -> dict:
     """Enumerates visible top-level non-cloaked Windows applications cleanly (plus Taskbar/Quick Settings)."""
     if os.name != "nt" or user32 is None:
         return {"success": False, "error": "Windows desktop required", "windows": []}
     results = []
     fg_hwnd = user32.GetForegroundWindow()
-    limit = max(5, min(500, int(max_windows or 80)))
+    limit = max(5, min(120, int(max_windows or 60)))
 
     with _per_monitor_dpi_context():
         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
@@ -783,25 +822,28 @@ def focus_window(title_query: str = "", process_name: str = "", hwnd: int = 0) -
 
 
 def get_ui_elements(
-    max_elements: int = 150,
+    max_elements: int = 120,
     window_title_filter: str = "",
-    timeout_sec: float = 2.0,
+    timeout_sec: float = 1.8,
     include_text: bool = False,
     collect_fallback_text: bool = False,
 ) -> dict:
-    """Inspects UIA controls via ControlFromHandle fast-path with single-pass fallback text collection."""
+    """Inspects UIA controls via ControlFromHandle fast-path with deadline-safe partial yield (never drops collected items)."""
     if os.name != "nt":
         return {"success": False, "error": "Windows desktop required", "elements": []}
 
-    limit = max(5, min(500, int(max_elements or 150)))
+    limit = max(5, min(250, int(max_elements or 120)))
+    budget = max(0.35, float(timeout_sec or 1.8))
     w_filter = (window_title_filter or "").strip().lower()
-    result_box = {}
+    live_items = []
+    live_fallback = []
+    result_box = {"window": ""}
     metrics = get_screen_metrics()
     sw, sh = metrics["width"], metrics["height"]
     type_map = _SEARCH_TEXT_CONTROL_TYPES if include_text else _INTERACTIVE_CONTROL_TYPES
     need_fb = bool(collect_fallback_text and not include_text)
-    max_depth = 20
-    max_visited = 4000
+    max_depth = 15 if (include_text or need_fb) else 12
+    max_visited = 2200 if (include_text or need_fb) else 1600
 
     # Resolve target HWND in <2ms via Win32 (supporting both app windows and Taskbar/Quick Settings shell surfaces)
     matched_hwnd = 0
@@ -812,9 +854,12 @@ def get_ui_elements(
 
     def _worker():
         import uiautomation as auto
-        items = []
-        fallback_items = []
+        t_start = time.monotonic()
+        soft_deadline = t_start + max(0.25, budget * 0.88)
+        items = live_items
+        fallback_items = live_fallback
         target_name = ""
+        partial = False
         try:
             with _per_monitor_dpi_context():
                 with auto.UIAutomationInitializerInThread():
@@ -837,11 +882,15 @@ def get_ui_elements(
                         result_box["error"] = "No accessible UIA foreground window"
                         return
                     target_name = (getattr(root, "Name", "") or "")[:140]
+                    result_box["window"] = target_name
 
-                    # Bounded O(1)-deque BFS across descendants so Electron/Chrome trees stay fast
+                    # Bounded O(1)-deque BFS across descendants returning cleanly before hard timeout
                     queue = deque([(root, 0)])
                     visited = 0
                     while queue and len(items) < limit and visited < max_visited:
+                        if visited > 25 and time.monotonic() >= soft_deadline:
+                            partial = True
+                            break
                         ctrl, depth = queue.popleft()
                         visited += 1
                         if depth > max_depth:
@@ -882,26 +931,39 @@ def get_ui_elements(
                                     fallback_items.append(entry)
                         try:
                             children = ctrl.GetChildren() or []
-                            for ch in children:
+                            for ch in children[:60]:
                                 queue.append((ch, depth + 1))
                         except Exception:
                             pass
             result_box["success"] = True
-            result_box["window"] = target_name
-            result_box["elements"] = items
+            result_box["partial"] = partial
+            result_box["elements"] = list(items)
             if need_fb:
-                result_box["fallback_elements"] = fallback_items
+                result_box["fallback_elements"] = list(fallback_items)
         except Exception as e:
             result_box["error"] = str(e)
 
     th = threading.Thread(target=_worker, daemon=True)
     th.start()
-    th.join(timeout=max(0.25, float(timeout_sec or 0.9)))
-    if not result_box:
+    th.join(timeout=budget)
+    if not result_box.get("success") and (live_items or live_fallback):
+        out = {
+            "success": True,
+            "partial": True,
+            "window": result_box.get("window", ""),
+            "screen": [sw, sh],
+            "count": len(live_items),
+            "elements": list(live_items),
+        }
+        if need_fb:
+            out["fallback_elements"] = list(live_fallback)
+        return out
+    if not result_box.get("success") and "error" not in result_box:
         return {"success": False, "error": "UI Automation inspection timed out", "elements": []}
     if result_box.get("success"):
         out = {
             "success": True,
+            "partial": bool(result_box.get("partial", False)),
             "window": result_box.get("window", ""),
             "screen": [sw, sh],
             "count": len(result_box.get("elements") or []),
@@ -933,14 +995,14 @@ def click_ui_element(
     # Single-pass UIA scan collecting interactive controls + text/group fallback together
     try:
         inspected = get_ui_elements(
-            max_elements=115,
+            max_elements=180,
             window_title_filter=window_title,
-            timeout_sec=1.0,
+            timeout_sec=1.6,
             include_text=False,
             collect_fallback_text=True,
         )
     except TypeError:
-        inspected = get_ui_elements(max_elements=115, window_title_filter=window_title, timeout_sec=1.0, include_text=False)
+        inspected = get_ui_elements(max_elements=180, window_title_filter=window_title, timeout_sec=1.6, include_text=False)
     elements = list(inspected.get("elements") or [])
 
     def _pick_best(cands):
@@ -1031,15 +1093,33 @@ def press_hotkey(
     keys: str,
     window_title: str = "",
     process_name: str = "",
-    allow_self: bool = True,
+    allow_self: bool = False,
     dry_run: bool = False,
+    force: bool = False,
 ) -> dict:
-    """Dispatches any keyboard shortcut or navigation key cleanly via Win32 SendInput without blocking."""
+    """Dispatches a keyboard shortcut or navigation key cleanly via Win32 SendInput with full OS shell support."""
     try:
         vks = parse_hotkey_string(keys)
         if not vks:
             return {"success": False, "error": "No keys specified"}
-        if window_title or process_name:
+        # Prevent accidental blind Alt+F4 closing wrong windows unless window_title/process_name or force=True is set
+        vk_set = set(vks)
+        is_alt_f4 = (0x12 in vk_set or 0xA4 in vk_set or 0xA5 in vk_set) and (0x73 in vk_set)
+        explicit_target = bool(str(window_title or "").strip() or str(process_name or "").strip())
+        if is_alt_f4 and not explicit_target and not bool(force):
+            return {
+                "success": False,
+                "error": (
+                    "Blocked blind Alt+F4 (risks closing wrong app like Brave or IDE). "
+                    "Pass window_title/process or force=true, or use close_window / desktop_livetalk end_call."
+                ),
+            }
+        # Media keys and OS-global Windows shell hotkeys (win, win+a, win+i, win+b, alt+tab, prtsc) are system-level
+        has_win = (0x5B in vk_set) or (0x5C in vk_set)
+        is_alt_tab = (0x12 in vk_set or 0xA4 in vk_set or 0xA5 in vk_set) and (0x09 in vk_set)
+        is_media_only = bool(vk_set) and vk_set.issubset({0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB2, 0xB3, 0x2C})
+        is_global_shell = is_media_only or (not explicit_target and (has_win or is_alt_tab))
+        if not is_global_shell:
             ok_t, t_err = _prepare_input_target(
                 window_title=window_title,
                 process_name=process_name,
@@ -1077,10 +1157,10 @@ def type_text(
     clear_first: bool = False,
     window_title: str = "",
     process_name: str = "",
-    allow_self: bool = True,
+    allow_self: bool = False,
     dry_run: bool = False,
 ) -> dict:
-    """Types text cleanly into the focused or targeted window."""
+    """Types text cleanly into the focused external app, refusing to accidentally type into AntigravityFlow Live."""
     try:
         s = str(text or "")
         if not s and not press_enter and not clear_first:
@@ -1129,7 +1209,7 @@ def close_window(
     hwnd: int = 0,
     dry_run: bool = False,
 ) -> dict:
-    """Closes any matching window cleanly via targeted WM_CLOSE."""
+    """Closes a specific external window cleanly via targeted WM_CLOSE (never blind Alt+F4 or self-close)."""
     tq = (title_query or "").strip()
     pq = (process_name or "").strip()
     if not tq and not pq and not hwnd:
@@ -1140,19 +1220,23 @@ def close_window(
     if os.name != "nt" or user32 is None:
         return {"success": False, "error": "Windows desktop required"}
 
-    listed = list_open_windows(max_windows=120)
+    listed = list_open_windows(max_windows=60)
     windows = listed.get("windows") or []
     target_win = None
     tql = tq.lower()
     pql = pq.lower()
 
     for w in windows:
+        if _is_antigravityflow_window(w.get("process"), w.get("title")):
+            continue
         if hwnd and int(w.get("hwnd", 0)) == int(hwnd):
             target_win = w
             break
     if not target_win and (tql or pql):
         best_score = -1
         for w in windows:
+            if _is_antigravityflow_window(w.get("process"), w.get("title")):
+                continue
             wt = (w.get("title") or "").lower()
             wp = (w.get("process") or "").lower()
             score = 0
@@ -1165,7 +1249,7 @@ def close_window(
                 target_win = w
 
     if not target_win:
-        return {"success": False, "error": f"No matching open window found for title='{tq}' process='{pq}'"}
+        return {"success": False, "error": f"No matching external window found for title='{tq}' process='{pq}'"}
 
     tgt_hwnd = int(target_win["hwnd"])
     posted = bool(user32.PostMessageW(tgt_hwnd, WM_CLOSE, 0, 0))
@@ -1221,8 +1305,8 @@ def media_control(command: str = "play_pause", dry_run: bool = False) -> dict:
     return res
 
 
-def _enumerate_coreaudio_playback(target_device: str = "") -> dict:
-    """Queries or updates Windows CoreAudio master volume, mute, and active playback devices cleanly via COM."""
+def _enumerate_coreaudio_endpoint(data_flow: int = 0, target_device: str = "") -> dict:
+    """Queries or switches Windows CoreAudio playback (data_flow=0) or microphone capture (data_flow=1) devices via COM."""
     import comtypes
     from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
     from ctypes import POINTER, byref, c_float, c_int, c_uint
@@ -1324,9 +1408,8 @@ def _enumerate_coreaudio_playback(target_device: str = "") -> dict:
         en = comtypes.CoCreateInstance(GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}"), _IMMDeviceEnumerator)
         if target_device:
             q = target_device.strip().lower()
-            col = en.EnumAudioEndpoints(0, 1)
+            col = en.EnumAudioEndpoints(int(data_flow), 1)
             chosen_id = ""
-            chosen_name = ""
             all_names = []
             for idx in range(int(col.GetCount())):
                 d = col.Item(idx)
@@ -1335,24 +1418,24 @@ def _enumerate_coreaudio_playback(target_device: str = "") -> dict:
                 all_names.append(dname)
                 if did.lower() == q or q in dname.lower():
                     chosen_id = did
-                    chosen_name = dname
                     if did.lower() == q or dname.lower().startswith(q):
                         break
             if not chosen_id:
-                return {"success": False, "error": f"Audio output device matching '{target_device}' not found.", "available_devices": all_names}
+                kind = "input" if int(data_flow) == 1 else "output"
+                return {"success": False, "error": f"Audio {kind} device matching '{target_device}' not found.", "available_devices": all_names}
             pc = comtypes.CoCreateInstance(GUID("{870af99c-171d-4f9e-af0d-e63df40c2bc9}"), _IPolicyConfig)
             for role in (0, 1, 2):
                 pc.SetDefaultEndpoint(chosen_id, role)
             time.sleep(0.05)
 
-        def_dev = en.GetDefaultAudioEndpoint(0, 1)
+        def_dev = en.GetDefaultAudioEndpoint(int(data_flow), 1)
         def_id = str(def_dev.GetId() or "")
         def_name = _dev_name(def_dev)
         unk = def_dev.Activate(byref(_IAudioEndpointVolume._iid_), 23, None)
         ep_vol = unk.QueryInterface(_IAudioEndpointVolume)
 
         devices = []
-        col = en.EnumAudioEndpoints(0, 1)
+        col = en.EnumAudioEndpoints(int(data_flow), 1)
         for idx in range(int(col.GetCount())):
             d = col.Item(idx)
             did = str(d.GetId() or "")
@@ -1364,6 +1447,7 @@ def _enumerate_coreaudio_playback(target_device: str = "") -> dict:
 
         return {
             "success": True,
+            "flow": "input" if int(data_flow) == 1 else "output",
             "default_device": {"id": def_id, "name": def_name},
             "volume_percent": int(round(float(ep_vol.GetMasterVolumeLevelScalar()) * 100.0)),
             "muted": bool(ep_vol.GetMute()),
@@ -1374,15 +1458,130 @@ def _enumerate_coreaudio_playback(target_device: str = "") -> dict:
         comtypes.CoUninitialize()
 
 
+def _coreaudio_app_mixer(action: str, app_query: str = "", level: float = None) -> dict:
+    """Enumerates and controls per-application Windows Audio Mixer volume/mute via CoreAudio IAudioSessionManager2."""
+    import comtypes
+    from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
+    from ctypes import POINTER, byref, c_float, c_int
+    from ctypes.wintypes import BOOL, DWORD, LPWSTR
+
+    class _IMMDevice(IUnknown):
+        _iid_ = GUID("{D666063F-1587-4E43-81F1-B948E807363F}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "Activate", (["in"], POINTER(GUID), "iid"), (["in"], DWORD, "dwClsCtx"), (["in"], POINTER(DWORD), "pActivationParams"), (["out"], POINTER(POINTER(IUnknown)), "ppInterface")),
+            COMMETHOD([], HRESULT, "OpenPropertyStore"),
+            COMMETHOD([], HRESULT, "GetId"),
+            COMMETHOD([], HRESULT, "GetState"),
+        ]
+
+    class _IMMDeviceEnumerator(IUnknown):
+        _iid_ = GUID("{A95664D2-9614-4F35-A746-DE8DB63617E6}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "EnumAudioEndpoints"),
+            COMMETHOD([], HRESULT, "GetDefaultAudioEndpoint", (["in"], c_int, "dataFlow"), (["in"], c_int, "role"), (["out"], POINTER(POINTER(_IMMDevice)), "ppEndpoint")),
+        ]
+
+    class _IAudioSessionControl2(IUnknown):
+        _iid_ = GUID("{bfb7ff88-7239-4fc9-8fa2-07c950be9c6d}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "GetState", (["out"], POINTER(c_int), "pRetVal")),
+            COMMETHOD([], HRESULT, "GetDisplayName", (["out"], POINTER(LPWSTR), "pRetVal")),
+            COMMETHOD([], HRESULT, "SetDisplayName"),
+            COMMETHOD([], HRESULT, "GetIconPath"),
+            COMMETHOD([], HRESULT, "SetIconPath"),
+            COMMETHOD([], HRESULT, "GetGroupingParam"),
+            COMMETHOD([], HRESULT, "SetGroupingParam"),
+            COMMETHOD([], HRESULT, "RegisterAudioSessionNotification"),
+            COMMETHOD([], HRESULT, "UnregisterAudioSessionNotification"),
+            COMMETHOD([], HRESULT, "GetSessionIdentifier", (["out"], POINTER(LPWSTR), "pRetVal")),
+            COMMETHOD([], HRESULT, "GetSessionInstanceIdentifier", (["out"], POINTER(LPWSTR), "pRetVal")),
+            COMMETHOD([], HRESULT, "GetProcessId", (["out"], POINTER(DWORD), "pRetVal")),
+            COMMETHOD([], HRESULT, "IsSystemSoundsSession"),
+            COMMETHOD([], HRESULT, "SetDuckingPreference"),
+        ]
+
+    class _IAudioSessionEnumerator(IUnknown):
+        _iid_ = GUID("{E2F5BB11-0570-40CA-ACDD-3AA01277DEE8}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "GetCount", (["out"], POINTER(c_int), "SessionCount")),
+            COMMETHOD([], HRESULT, "GetSession", (["in"], c_int, "SessionCount"), (["out"], POINTER(POINTER(_IAudioSessionControl2)), "Session")),
+        ]
+
+    class _IAudioSessionManager2(IUnknown):
+        _iid_ = GUID("{77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "GetAudioSessionControl"),
+            COMMETHOD([], HRESULT, "GetSimpleAudioVolume"),
+            COMMETHOD([], HRESULT, "GetSessionEnumerator", (["out"], POINTER(POINTER(_IAudioSessionEnumerator)), "SessionEnum")),
+        ]
+
+    class _ISimpleAudioVolume(IUnknown):
+        _iid_ = GUID("{87CE5498-68D6-44E5-9215-6DA47EF883D8}")
+        _methods_ = [
+            COMMETHOD([], HRESULT, "SetMasterVolume", (["in"], c_float, "fLevel"), (["in"], POINTER(GUID), "EventContext")),
+            COMMETHOD([], HRESULT, "GetMasterVolume", (["out"], POINTER(c_float), "pfLevel")),
+            COMMETHOD([], HRESULT, "SetMute", (["in"], BOOL, "bMute"), (["in"], POINTER(GUID), "EventContext")),
+            COMMETHOD([], HRESULT, "GetMute", (["out"], POINTER(BOOL), "pbMute")),
+        ]
+
+    comtypes.CoInitialize()
+    try:
+        en = comtypes.CoCreateInstance(GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}"), _IMMDeviceEnumerator)
+        def_out = en.GetDefaultAudioEndpoint(0, 1)
+        mgr = def_out.Activate(byref(_IAudioSessionManager2._iid_), 23, None).QueryInterface(_IAudioSessionManager2)
+        s_enum = mgr.GetSessionEnumerator()
+        count = int(s_enum.GetCount())
+        q = str(app_query or "").strip().lower()
+        apps = []
+        matched = 0
+        for idx in range(count):
+            sc = s_enum.GetSession(idx)
+            try:
+                sc2 = sc.QueryInterface(_IAudioSessionControl2)
+                pid = int(sc2.GetProcessId())
+                sv = sc.QueryInterface(_ISimpleAudioVolume)
+                pname = _get_process_name_for_pid(pid) if pid else "SystemSounds"
+                is_match = (action == "unmute_all_apps") or (q and q in pname.lower())
+                if is_match:
+                    if action == "app_volume" and level is not None:
+                        pct = max(0, min(100, int(round(float(level)))))
+                        sv.SetMasterVolume(pct / 100.0, None)
+                        if pct > 0 and bool(sv.GetMute()):
+                            sv.SetMute(False, None)
+                        matched += 1
+                    elif action == "app_mute":
+                        sv.SetMute(True, None)
+                        matched += 1
+                    elif action in ("app_unmute", "unmute_all_apps"):
+                        sv.SetMute(False, None)
+                        matched += 1
+                apps.append({
+                    "pid": pid,
+                    "app": pname,
+                    "volume_percent": int(round(float(sv.GetMasterVolume()) * 100.0)),
+                    "muted": bool(sv.GetMute()),
+                })
+            except Exception:
+                continue
+        if action in ("app_volume", "app_mute", "app_unmute") and matched == 0:
+            return {"success": False, "error": f"No active audio session matching '{app_query}'", "apps": apps}
+        return {"success": True, "action": "system_sound", "command": action, "matched": matched, "apps": apps}
+    finally:
+        comtypes.CoUninitialize()
+
+
 def system_sound(
     action: str = "status",
     level: float = None,
     delta: float = None,
     device: str = "",
+    flow: str = "output",
+    app: str = "",
     dry_run: bool = False,
 ) -> dict:
-    """Gets/sets Windows system volume (0..100%), mute state, default output device, or opens Sound Settings/Quick Settings."""
+    """Controls Windows output/mic volume (0..100%), mute, devices, per-app mixer, and Sound Settings."""
     act = str(action or "status").strip().lower().replace("-", "_").replace(" ", "_")
+    flow_norm = str(flow or "output").strip().lower()
     alias_map = {
         "get": "status",
         "info": "status",
@@ -1396,6 +1595,9 @@ def system_sound(
         "devices": "list_devices",
         "switch_device": "set_device",
         "device": "set_device",
+        "apps": "list_apps",
+        "app_mixer": "list_apps",
+        "unmute_all": "unmute_all_apps",
         "settings": "open_settings",
         "mixer": "open_mixer",
         "quick_settings": "open_quick_settings",
@@ -1408,9 +1610,11 @@ def system_sound(
             "success": True,
             "action": "system_sound",
             "command": act,
+            "flow": flow_norm,
             "level": level,
             "delta": delta,
             "device": device,
+            "app": app,
             "dry_run": True,
         }
 
@@ -1425,10 +1629,14 @@ def system_sound(
         return {"success": False, "error": "Windows desktop required"}
 
     try:
+        if act in ("list_apps", "app_volume", "app_mute", "app_unmute", "unmute_all_apps"):
+            return _coreaudio_app_mixer(act, app_query=app or device, level=level)
+
+        data_flow = 1 if flow_norm in ("input", "mic", "microphone", "capture") else 0
         if act == "set_device":
             if not str(device or "").strip():
                 return {"success": False, "error": "Provide device name (e.g. 'Speakers' or 'Headphones')."}
-            state = _enumerate_coreaudio_playback(target_device=str(device))
+            state = _enumerate_coreaudio_endpoint(data_flow=data_flow, target_device=str(device))
             state.pop("_ep_vol", None)
             state["action"] = "system_sound"
             state["command"] = act
@@ -1437,7 +1645,14 @@ def system_sound(
         import comtypes
         comtypes.CoInitialize()
         try:
-            state = _enumerate_coreaudio_playback()
+            if act == "status" and flow_norm == "both":
+                out_st = _enumerate_coreaudio_endpoint(data_flow=0)
+                out_st.pop("_ep_vol", None)
+                in_st = _enumerate_coreaudio_endpoint(data_flow=1)
+                in_st.pop("_ep_vol", None)
+                return {"success": True, "action": "system_sound", "command": "status", "output": out_st, "input": in_st}
+
+            state = _enumerate_coreaudio_endpoint(data_flow=data_flow)
             ep_vol = state.pop("_ep_vol", None)
             if not state.get("success") or ep_vol is None:
                 return state
@@ -1478,6 +1693,155 @@ def system_sound(
             return state
         finally:
             comtypes.CoUninitialize()
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+_SYSTEM_PANEL_TARGETS = {
+    "sound_settings": "ms-settings:sound",
+    "volume_mixer": "ms-settings:apps-volume",
+    "sound_devices": "ms-settings:sound-devices",
+    "bluetooth": "ms-settings:bluetooth",
+    "wifi": "ms-settings:network-wifi",
+    "network": "ms-settings:network-wifi",
+    "display": "ms-settings:display",
+    "taskbar_settings": "ms-settings:taskbar",
+    "power_settings": "ms-settings:powersleep",
+    "privacy_mic": "ms-settings:privacy-microphone",
+    "settings": "ms-settings:home",
+    "task_manager": "taskmgr.exe",
+    "device_manager": "devmgmt.msc",
+    "control_panel": "control.exe",
+}
+_SYSTEM_HOTKEY_PANELS = {
+    "quick_settings": "win+a",
+    "notifications": "win+n",
+    "start": "win",
+    "search": "win+s",
+    "clipboard_history": "win+v",
+    "task_view": "win+tab",
+}
+
+
+def system_control(
+    action: str = "status",
+    level: float = None,
+    delta: float = None,
+    panel: str = "",
+    window_title: str = "",
+    dry_run: bool = False,
+) -> dict:
+    """Full Windows OS control: brightness, Dark/Light theme, panels, snapping, lock/sleep/display off."""
+    act = str(action or "status").strip().lower().replace("-", "_").replace(" ", "_")
+    alias = {
+        "brightness": "set_brightness",
+        "dark": "dark_mode",
+        "light": "light_mode",
+        "theme": "get_theme",
+        "panel": "open_panel",
+        "maximize": "maximize_window",
+        "minimize": "minimize_window",
+        "lock": "lock_screen",
+    }
+    act = alias.get(act, act)
+
+    if dry_run:
+        return {
+            "success": True,
+            "action": "system_control",
+            "command": act,
+            "level": level,
+            "delta": delta,
+            "panel": panel,
+            "dry_run": True,
+        }
+    if os.name != "nt":
+        return {"success": False, "error": "Windows desktop required"}
+
+    try:
+        if act in ("get_brightness", "set_brightness", "change_brightness"):
+            if act == "get_brightness":
+                ps = "Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1 CurrentBrightness | ConvertTo-Json -Compress"
+                p = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=5.0, creationflags=_NO_WINDOW)
+                d = json.loads(p.stdout or "{}") if p.stdout.strip() else {}
+                if "CurrentBrightness" in d:
+                    return {"success": True, "action": "system_control", "command": act, "brightness": int(d["CurrentBrightness"])}
+                return {"success": False, "error": p.stderr.strip() or "WMI brightness unsupported on external display (try open_panel='display')."}
+            cur_r = system_control("get_brightness")
+            cur_b = int(cur_r.get("brightness") if cur_r.get("success") else 50)
+            if act == "set_brightness":
+                if level is None:
+                    return {"success": False, "error": "Provide brightness level 0..100."}
+                target = max(0, min(100, int(round(float(level)))))
+            else:
+                d_val = int(round(float(delta if delta is not None else (level if level is not None else 10))))
+                target = max(0, min(100, cur_b + d_val))
+            ps = f"$m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | Select-Object -First 1; Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{{Timeout=1; Brightness={target}}} | Out-Null"
+            p = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=5.0, creationflags=_NO_WINDOW)
+            if p.returncode != 0:
+                return {"success": False, "error": p.stderr.strip() or "Failed to set brightness."}
+            return {"success": True, "action": "system_control", "command": act, "brightness": target}
+
+        if act in ("get_theme", "dark_mode", "light_mode"):
+            import winreg
+            key_path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+            if act in ("dark_mode", "light_mode"):
+                val = 0 if act == "dark_mode" else 1
+                with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path) as k:
+                    winreg.SetValueEx(k, "AppsUseLightTheme", 0, winreg.REG_DWORD, val)
+                    winreg.SetValueEx(k, "SystemUsesLightTheme", 0, winreg.REG_DWORD, val)
+                try:
+                    user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, ctypes.c_wchar_p("ImmersiveColorSet"), 2, 1000, None)
+                except Exception:
+                    pass
+                return {"success": True, "action": "system_control", "command": act, "theme": "dark" if val == 0 else "light"}
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as k:
+                apps_light, _ = winreg.QueryValueEx(k, "AppsUseLightTheme")
+            return {"success": True, "action": "system_control", "command": act, "theme": "light" if int(apps_light) else "dark"}
+
+        if act == "open_panel":
+            pname = str(panel or "").strip().lower().replace("-", "_").replace(" ", "_")
+            if pname in _SYSTEM_HOTKEY_PANELS:
+                return press_hotkey(_SYSTEM_HOTKEY_PANELS[pname], allow_self=True)
+            if pname in _SYSTEM_PANEL_TARGETS:
+                return launch_app_and_focus(_SYSTEM_PANEL_TARGETS[pname], wait_sec=3.5)
+            return launch_app_and_focus(panel or "ms-settings:home", wait_sec=3.5)
+
+        if act == "show_desktop":
+            return press_hotkey("win+d", allow_self=True)
+        if act == "snap_left":
+            return press_hotkey("win+left", window_title=window_title)
+        if act == "snap_right":
+            return press_hotkey("win+right", window_title=window_title)
+        if act in ("maximize_window", "minimize_window"):
+            rec = _resolve_target_window_record(title_query=window_title) if window_title else None
+            hwnd = int(rec["hwnd"]) if rec else int(user32.GetForegroundWindow() or 0)
+            if not hwnd:
+                return {"success": False, "error": "No target window to resize"}
+            user32.ShowWindow(hwnd, 3 if act == "maximize_window" else 6)
+            return {"success": True, "action": "system_control", "command": act, "hwnd": hwnd}
+        if act == "lock_screen":
+            ok = bool(user32.LockWorkStation())
+            return {"success": ok, "action": "system_control", "command": act}
+        if act == "display_off":
+            user32.PostMessageW(0xFFFF, 0x0112, 0xF170, 2)
+            return {"success": True, "action": "system_control", "command": act}
+        if act == "sleep":
+            subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"], creationflags=_NO_WINDOW)
+            return {"success": True, "action": "system_control", "command": act}
+        if act == "status":
+            b = system_control("get_brightness")
+            t = system_control("get_theme")
+            s = system_sound("status", flow="both")
+            return {
+                "success": True,
+                "action": "system_control",
+                "command": "status",
+                "brightness": b.get("brightness") if b.get("success") else None,
+                "theme": t.get("theme") if t.get("success") else None,
+                "audio": s,
+            }
+        return {"success": False, "error": f"Unsupported system action '{act}'"}
     except Exception as e:
         return {"success": False, "error": str(e)}
 
@@ -1552,7 +1916,7 @@ def annotate_screenshot_image(
     elements: list = None,
     draw_grid: bool = True,
     draw_marks: bool = True,
-    max_marks: int = 150,
+    max_marks: int = 50,
     view_norm: tuple = (0.0, 0.0, 1000.0, 1000.0),
 ):
     """Overlays a subtle 0-1000 global coordinate grid and numbered Set-of-Mark UI boxes onto a PIL image."""
@@ -1685,7 +2049,7 @@ def capture_annotated_screen(
 
         def _do_uia():
             if include_uia:
-                uia_box["res"] = get_ui_elements(max_elements=150, window_title_filter=window_title_filter, timeout_sec=1.8)
+                uia_box["res"] = get_ui_elements(max_elements=140, window_title_filter=window_title_filter, timeout_sec=1.5)
             else:
                 uia_box["res"] = {"success": True, "elements": []}
 
@@ -1693,8 +2057,8 @@ def capture_annotated_screen(
         t_uia = threading.Thread(target=_do_uia, daemon=True)
         t_cap.start()
         t_uia.start()
-        t_cap.join(timeout=6.0)
-        t_uia.join(timeout=2.5)
+        t_cap.join(timeout=3.5)
+        t_uia.join(timeout=1.8)
 
         cap = cap_box.get("res") or {"success": False, "error": "Screen capture timed out"}
         if not cap.get("success"):
@@ -1709,7 +2073,7 @@ def capture_annotated_screen(
                 raw_im = disk_im.copy()
 
         metrics = get_screen_metrics()
-        wins = list_open_windows(max_windows=60)
+        wins = list_open_windows(max_windows=45)
         uia = uia_box.get("res") or {"success": False, "elements": []}
         elements = uia.get("elements") or []
         uia_err = "" if uia.get("success") else str(uia.get("error") or "")
@@ -1743,6 +2107,7 @@ def capture_annotated_screen(
             elements=elements,
             draw_grid=bool(draw_grid),
             draw_marks=bool(draw_marks),
+            max_marks=90,
             view_norm=view_norm,
         )
 
@@ -1877,7 +2242,7 @@ def write_clipboard(
     press_enter: bool = False,
     window_title: str = "",
     process_name: str = "",
-    allow_self: bool = True,
+    allow_self: bool = False,
 ) -> dict:
     """Writes text privately to clipboard (excluded from Win+V history) and optionally pastes cleanly."""
     try:
@@ -1973,11 +2338,11 @@ def wait_for_window(
     tq = (title_hint or "").strip().lower()
     pq = (process_hint or "").strip().lower()
     ignored = set(ignore_hwnds or ())
-    deadline = time.monotonic() + max(0.3, min(300.0, float(timeout_sec or 5.0)))
+    deadline = time.monotonic() + max(0.3, min(30.0, float(timeout_sec or 5.0)))
     t0 = time.monotonic()
 
     while time.monotonic() <= deadline:
-        windows = (list_open_windows(max_windows=120) or {}).get("windows") or []
+        windows = (list_open_windows(max_windows=50) or {}).get("windows") or []
         best = None
         best_score = -1
         for w in windows:
@@ -2445,7 +2810,7 @@ def run_desktop_sequence(
                 clear_first=bool(raw_step.get("clear_first", False)),
                 window_title=str(raw_step.get("window_title") or raw_step.get("window") or ""),
                 process_name=str(raw_step.get("process") or ""),
-                allow_self=bool(raw_step.get("allow_self", True)),
+                allow_self=bool(raw_step.get("allow_self", False)),
                 dry_run=dry_run,
             )
         elif act == "paste":
@@ -2470,8 +2835,9 @@ def run_desktop_sequence(
                 str(raw_step.get("keys") or ""),
                 window_title=str(raw_step.get("window_title") or raw_step.get("window") or ""),
                 process_name=str(raw_step.get("process") or ""),
-                allow_self=bool(raw_step.get("allow_self", True)),
+                allow_self=bool(raw_step.get("allow_self", False)),
                 dry_run=dry_run,
+                force=bool(raw_step.get("force", False)),
             )
         elif act in ("close_window", "close_app"):
             res = close_window(
@@ -2491,6 +2857,18 @@ def run_desktop_sequence(
                 level=raw_step.get("level"),
                 delta=raw_step.get("delta"),
                 device=str(raw_step.get("device") or ""),
+                flow=str(raw_step.get("flow") or "output"),
+                app=str(raw_step.get("app") or ""),
+                dry_run=dry_run,
+            )
+        elif act in ("system", "os", "brightness", "theme", "panel"):
+            subact = str(raw_step.get("subaction") or raw_step.get("command") or ("set_brightness" if act == "brightness" else act))
+            res = system_control(
+                action=subact,
+                level=raw_step.get("level"),
+                delta=raw_step.get("delta"),
+                panel=str(raw_step.get("panel") or ""),
+                window_title=str(raw_step.get("window_title") or raw_step.get("title") or ""),
                 dry_run=dry_run,
             )
         elif act in ("end_call", "end_livetalk", "livetalk_end", "new_chat"):
@@ -2502,7 +2880,7 @@ def run_desktop_sequence(
             else:
                 res = {"success": False, "error": "LiveTalk handler unavailable outside daemon."}
         elif act == "windows":
-            res = list_open_windows(max_windows=int(raw_step.get("max_windows") or 80))
+            res = list_open_windows(max_windows=int(raw_step.get("max_windows") or 25))
         elif act == "read_clipboard":
             res = {"success": True, "action": "read_clipboard", "dry_run": True} if dry_run else read_clipboard()
         elif act in ("camera", "webcam"):

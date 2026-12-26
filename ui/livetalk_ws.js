@@ -100,6 +100,70 @@ function encodeVoiceSettingsUpdate({ planModel = null, playbackSpeed = null } = 
   return encodeLenField(3, Buffer.concat(parts));
 }
 
+function encodeAsrHint({ texts = [], target = 1, mode = 2, customTarget = 'antigravityflow', role = 'user' } = {}) {
+  const parts = [];
+  if (target) {
+    parts.push(encodeVarint((1 << 3) | 0));
+    parts.push(encodeVarint(Math.trunc(Number(target))));
+  }
+  if (mode) {
+    parts.push(encodeVarint((2 << 3) | 0));
+    parts.push(encodeVarint(Math.trunc(Number(mode))));
+  }
+  if (customTarget) {
+    parts.push(encodeLenField(3, Buffer.from(String(customTarget), 'utf8')));
+  }
+  if (role) {
+    parts.push(encodeLenField(4, Buffer.from(String(role), 'utf8')));
+  }
+  const seen = new Set();
+  for (const raw of (texts || [])) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    const low = clean.toLowerCase();
+    if (seen.has(low)) continue;
+    seen.add(low);
+    parts.push(encodeLenField(5, Buffer.from(clean, 'utf8')));
+  }
+  return Buffer.concat(parts);
+}
+
+function encodeVoiceSetup({
+  cascadeId = '',
+  voice = 'Fola',
+  sampleRate = 16000,
+  planModel = 0,
+  playbackSpeed = 1.0,
+  asrTerms = [],
+  agentName = '',
+  personaInstructions = '',
+} = {}) {
+  const sub = [];
+  if (cascadeId) sub.push(encodeLenField(1, Buffer.from(String(cascadeId), 'utf8')));
+  if (voice) sub.push(encodeLenField(2, Buffer.from(String(voice), 'utf8')));
+  if (sampleRate) {
+    sub.push(encodeVarint((3 << 3) | 0));
+    sub.push(encodeVarint(Math.trunc(Number(sampleRate))));
+  }
+  if (planModel && Number(planModel) > 0) {
+    sub.push(encodeVarint((4 << 3) | 0));
+    sub.push(encodeVarint(Math.trunc(Number(planModel))));
+  }
+  if (playbackSpeed !== null && playbackSpeed !== undefined && Number.isFinite(Number(playbackSpeed))) {
+    sub.push(encodeVarint((5 << 3) | 1));
+    const dbl = Buffer.allocUnsafe(8);
+    dbl.writeDoubleLE(Number(playbackSpeed), 0);
+    sub.push(dbl);
+  }
+  if (Array.isArray(asrTerms) && asrTerms.length > 0) {
+    const hb = encodeAsrHint({ texts: asrTerms, target: 1, mode: 2 });
+    if (hb.length > 0) sub.push(encodeLenField(13, hb));
+  }
+  if (agentName) sub.push(encodeLenField(20, Buffer.from(String(agentName), 'utf8')));
+  if (personaInstructions) sub.push(encodeLenField(21, Buffer.from(String(personaInstructions), 'utf8')));
+  return encodeLenField(1, Buffer.concat(sub));
+}
+
 function decodeVoiceServerMessage(rawBuf) {
   if (!rawBuf || rawBuf.length === 0) return { kind: 'empty' };
   const fields = decodeWireFields(rawBuf);
@@ -212,7 +276,17 @@ class DirectVoiceWsClient {
     this._fragChunks = [];
   }
 
-  connect({ wsUrl, csrfToken, playbackSpeed = 1.0, planModelInt = 0 }) {
+  connect({
+    wsUrl,
+    csrfToken,
+    playbackSpeed = 1.0,
+    planModelInt = 0,
+    cascadeId = '',
+    voice = '',
+    agentName = '',
+    personaInstructions = '',
+    asrTerms = [],
+  }) {
     this.close(false);
     let parsed;
     try {
@@ -296,11 +370,26 @@ class DirectVoiceWsClient {
         this.upgraded = true;
         this.connected = true;
         sock.setTimeout(0);
+        const effCid = cascadeId || parsed.searchParams.get('conversation_id') || '';
+        const effVoice = voice || parsed.searchParams.get('voice') || 'Fola';
+        const effModel = Number(planModelInt) || Number(parsed.searchParams.get('plan_model') || 0);
+        if (personaInstructions || agentName || (Array.isArray(asrTerms) && asrTerms.length > 0) || effCid) {
+          this._sendRawFrame(0x2, encodeVoiceSetup({
+            cascadeId: effCid,
+            voice: effVoice,
+            sampleRate: 16000,
+            planModel: effModel,
+            playbackSpeed: Number(playbackSpeed) || 1.0,
+            asrTerms,
+            agentName,
+            personaInstructions,
+          }));
+        }
         if (Number(playbackSpeed) && Number(playbackSpeed) !== 1.0) {
           this.sendSettingsUpdate({ playbackSpeed: Number(playbackSpeed) });
         }
-        if (Number(planModelInt) > 0) {
-          this.sendSettingsUpdate({ planModel: Number(planModelInt) });
+        if (effModel > 0) {
+          this.sendSettingsUpdate({ planModel: effModel });
         }
       }
       this._drainFrames(gen);
@@ -505,5 +594,6 @@ module.exports = {
   DirectVoiceWsClient,
   encodeVoiceMicAudio,
   encodeVoiceSettingsUpdate,
+  encodeVoiceSetup,
   decodeVoiceServerMessage,
 };

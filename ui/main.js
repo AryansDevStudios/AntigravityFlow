@@ -826,7 +826,7 @@ const DEFAULT_APP_CONFIG = {
   screen_capture_resolution: '720p',
   screen_native_resolution: false,
   enable_system_commands: true,
-  ai_execution_mode: 'unrestricted',
+  ai_execution_mode: 'review_dangerous',
   command_timeout_seconds: 0,
   enable_screen_vision: true,
   start_on_login: true,
@@ -1876,6 +1876,9 @@ function sanitizeLiveTalkRelayPayload(res) {
   delete copy.ls_csrf;
   delete copy.ws_url;
   delete copy.ls_port;
+  delete copy.persona_instructions;
+  delete copy.agent_name;
+  delete copy.asr_hint_terms;
   return copy;
 }
 
@@ -1927,6 +1930,11 @@ function connectDirectLiveTalkWs(relayInfo, forceReconnect = false) {
     csrfToken: relayInfo.ls_csrf,
     playbackSpeed: relayInfo.playback_speed || 1.0,
     planModelInt: relayInfo.plan_model_int || 0,
+    cascadeId: relayInfo.cascade_id || '',
+    voice: relayInfo.voice || '',
+    agentName: relayInfo.agent_name || '',
+    personaInstructions: relayInfo.persona_instructions || '',
+    asrTerms: Array.isArray(relayInfo.asr_hint_terms) ? relayInfo.asr_hint_terms : [],
   });
 }
 
