@@ -2666,9 +2666,20 @@ def test_installer_daemon_lifecycle_and_runtime_guards():
     finally:
         conn.close()
 
-    # 2. NSIS installer & silent updater always terminate AntigravityFlow (UI) BEFORE AntigravityFlowDaemon
+    # 2. NSIS installer & silent updater always target current-user only (no per-machine/all-users UI)
+    #    and always terminate AntigravityFlow (UI) BEFORE AntigravityFlowDaemon
+    pkg_cfg = json.loads(open(os.path.join(ROOT_DIR, "ui", "package.json"), "r", encoding="utf-8").read())
+    nsis_cfg = (pkg_cfg.get("build") or {}).get("nsis") or {}
+    assert nsis_cfg.get("oneClick") is True, "NSIS installer must use oneClick=true (no install-mode wizard)"
+    assert nsis_cfg.get("perMachine") is False, "NSIS installer must disable perMachine system install"
+    assert nsis_cfg.get("allowElevation") is False, "NSIS installer must disable UAC elevation to all-users"
+    assert nsis_cfg.get("packElevateHelper") is False, "NSIS installer must not bundle elevate.exe"
+    assert not nsis_cfg.get("allowToChangeInstallationDirectory"), "oneClick NSIS cannot enable allowToChangeInstallationDirectory"
+
     nsh_src = open(os.path.join(ROOT_DIR, "ui", "installer.nsh"), "r", encoding="utf-8").read()
     assert "!macro customCheckAppRunning" in nsh_src
+    assert "INSTALL_MODE_PER_ALL_USERS" not in nsh_src, "installer.nsh must not include system-wide install branches"
+    assert "$perUserInstallationFolder" in nsh_src and "${PRODUCT_FILENAME}" in nsh_src
     chk_block = nsh_src[nsh_src.find("!macro customCheckAppRunning"):]
     idx_chk = chk_block.find('"${APP_EXECUTABLE_FILENAME}"')
     idx_kill = chk_block.find('taskkill /IM "AntigravityFlowDaemon.exe"')

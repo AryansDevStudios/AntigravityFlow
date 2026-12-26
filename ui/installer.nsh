@@ -2,6 +2,14 @@
 ; Registers instant Windows Registry HKCU Run entry and removes slow Startup-folder shortcuts.
 
 !macro customInit
+  ; Force strict current-user install path under %LOCALAPPDATA%\Programs\AntigravityFlow (no system-wide install)
+  !ifndef BUILD_UNINSTALLER
+    ${StdUtils.GetParameter} $R0 "D" ""
+    ${if} $perUserInstallationFolder == ""
+    ${andIf} $R0 == ""
+      StrCpy $INSTDIR "$LocalAppData\Programs\${PRODUCT_FILENAME}"
+    ${endif}
+  !endif
   ; Ensure background Python daemon releases any lingering locks before upgrade/uninstall runs
   nsExec::Exec 'taskkill /IM "AntigravityFlowDaemon.exe" /T /F'
 !macroend
@@ -18,20 +26,12 @@
       Quit
     ${endIf}
     DetailPrint `Closing running "${PRODUCT_NAME}"...`
-    !ifdef INSTALL_MODE_PER_ALL_USERS
-      nsExec::Exec `taskkill /im "${APP_EXECUTABLE_FILENAME}"`
-    !else
-      nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /im "${APP_EXECUTABLE_FILENAME}" /fi "USERNAME eq %USERNAME%"`
-    !endif
+    nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /im "${APP_EXECUTABLE_FILENAME}" /fi "USERNAME eq %USERNAME%"`
     Sleep 400
     !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
     ${if} $R0 == 0
       Sleep 800
-      !ifdef INSTALL_MODE_PER_ALL_USERS
-        nsExec::Exec `taskkill /f /im "${APP_EXECUTABLE_FILENAME}" /T`
-      !else
-        nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /f /im "${APP_EXECUTABLE_FILENAME}" /T /fi "USERNAME eq %USERNAME%"`
-      !endif
+      nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /f /im "${APP_EXECUTABLE_FILENAME}" /T /fi "USERNAME eq %USERNAME%"`
       Sleep 300
     ${endIf}
   ${endIf}
