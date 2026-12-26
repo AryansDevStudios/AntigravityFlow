@@ -24,15 +24,17 @@ Thank you for helping improve **AntigravityFlow**!
 
 ## Verification Checklist Before Opening a PR
 
-Please run the structural and syntax checks before committing:
+Please run the structural, syntax, and regression checks before committing:
 
 ```powershell
-# Python compilation & dashboard HTML integrity check
-python -m py_compile daemon.py assistant_service.py db.py llm_refiner.py quota_service.py edge_tts_service.py formatter.py retranscribe.py system_context.py batch_transcriber.py accumulator.py dsp_pipeline.py context_peeker.py pill.py prompts.py crypto_audio.py build_app.py
+# CSS compilation, Python syntax, HTML invariants, automated tests & JS/inline script checks
+npm --prefix ui run build:css
+python -W error::SyntaxWarning -m py_compile daemon.py assistant_service.py audio_focus.py db.py llm_refiner.py quota_service.py edge_tts_service.py formatter.py retranscribe.py system_context.py batch_transcriber.py accumulator.py dsp_pipeline.py context_peeker.py desktop_control.py livetalk_service.py mcp_desktop.py pill.py prompts.py crypto_audio.py offline_fallback.py build_app.py tests/run_all_checks.py tools/verify_index_html.py
 python tools/verify_index_html.py
+python tests/run_all_checks.py
 ```
 
-When modifying UI files (`ui/main.js`, `ui/preload.js`, `ui/index.html`, `ui/assistant.html`), ensure zero uncaught JavaScript syntax errors and verify the floating AI window remains free of horizontal page scrollbars at compact widths (`220px–340px`).
+When modifying UI files (`ui/main.js`, `ui/preload.js`, `ui/index.html`, `ui/assistant.html`, `ui/livetalk.html`, `ui/artifact-preview.html`), ensure zero uncaught JavaScript syntax errors, verify selectable/copyable text works with DevTools disabled by default, and check that floating overlays remain free of horizontal page scrollbars at compact widths (`220px–420px`).
 
 ## Pull Request Guidelines
 

@@ -12,8 +12,9 @@ AntigravityFlow runs across **four cooperating runtimes** on the same Windows ho
 |---|---|---|
 | **Python Background Daemon** | [`daemon.py`](../daemon.py) (`AntigravityFlowDaemon.exe` via PyInstaller `--onedir`) | Global keyboard hooks, audio capture & DSP, ASR streaming, LLM refinement, SQLite/DPAPI vault, tray icon (`pystray`), Tkinter status pill ([`pill.py`](../pill.py)), and authenticated HTTP server on `127.0.0.1:48198`. |
 | **Electron Main Process** | [`ui/main.js`](../ui/main.js) | Window lifecycle, system autostart registry manager, clean screen capture (`WDA_EXCLUDEFROMCAPTURE`), Zero-API CDN auto-updater ([`ui/updater.js`](../ui/updater.js)), IPC router, and authenticated UI bridge server on `127.0.0.1:48199`. |
-| **Sandboxed Electron Renderers** | [`ui/index.html`](../ui/index.html), [`ui/assistant.html`](../ui/assistant.html) via [`ui/preload.js`](../ui/preload.js) | Main Dashboard & Settings UI (`index.html`), 8-step First-Launch Setup Wizard, and Floating AI Companion Overlay (`assistant.html`) running with `sandbox: true`, `contextIsolation: true`, and strict Content-Security-Policy headers. |
-| **Google Antigravity Language Server** | External IDE/Desktop `language_server.exe` | Local HTTPS gRPC-Web server discovered or launched by [`llm_refiner.py`](../llm_refiner.py), serving cloud ASR streaming, live AI model catalogs, user quota telemetry, and multimodal Gemini `GetModelResponse` inference. |
+| **Sandboxed Electron Renderers** | [`ui/index.html`](../ui/index.html), [`ui/assistant.html`](../ui/assistant.html), [`ui/livetalk.html`](../ui/livetalk.html), [`ui/artifact-preview.html`](../ui/artifact-preview.html) via [`ui/preload.js`](../ui/preload.js) | Main Dashboard & Settings (`index.html`), 8-step Quick Setup Wizard, Floating AI Companion (`assistant.html`), Antigravity LiveTalk overlay (`livetalk.html`), WebRTC webcam prober (`camera_probe.html`), and framed Artifact Viewer (`artifact-preview.html`) running with `sandbox: true`, `contextIsolation: true`, disabled production DevTools, and strict CSP headers. |
+| **Desktop MCP & Per-Monitor DPI Engine** | [`mcp_desktop.py`](../mcp_desktop.py), [`desktop_control.py`](../desktop_control.py), [`livetalk_service.py`](../livetalk_service.py) | Zero-dependency stdio MCP server (`antigravityflow_desktop` via `daemon.py --mcp-desktop`), single-pass UIA clicking, Set-of-Mark `0..1000` annotations, `flow.ps1` CLI fallback, and direct `/voice/ws` binary protobuf relay. |
+| **Google Antigravity Language Server** | External IDE/Desktop `language_server.exe` | Local HTTPS gRPC-Web & WebSocket server discovered or launched by [`llm_refiner.py`](../llm_refiner.py), serving cloud ASR streaming, Live Voice (`/voice/ws`), live AI model catalogs, MCP loader (`RefreshMcpServers`), Cascade trajectories, user quota telemetry, and multimodal Gemini `GetModelResponse` inference. |
 
 ```text
 +-------------------------------------------------------------------------+
@@ -70,12 +71,12 @@ AntigravityFlow runs across **four cooperating runtimes** on the same Windows ho
    - **Cross-Origin Rejection**: Rejects (`403`) any request containing an `Origin` header or non-`none` `Sec-Fetch-Site` header (blocking browser CSRF/cross-origin probes).
    - **Constant-Time Token Check**: Requires `X-AntigravityFlow-Token` verified with `crypto.timingSafeEqual` (`main.js`) / `hmac.compare_digest` (`daemon.py`), falling back cleanly to disk reload if rotated. Unauthenticated `/health` returns only `{"status": "ok", "app": "AntigravityFlow"}` with zero user metadata.
 
-### 2.4 Renderer Hardening & Preload Surface
-Both `mainWindow` (`ui/index.html`) and `assistantWindow` (`ui/assistant.html`) enforce:
-- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`.
-- Strict `<meta http-equiv="Content-Security-Policy">` (`default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:*`).
-- `will-navigate` origin lock preventing navigation outside local app HTML entrypoints, and a global `session.defaultSession.setPermissionRequestHandler` denying all web permission requests.
-- Renderers interact exclusively through `window.api` exposed by [`ui/preload.js`](../ui/preload.js).
+### 2.4 Renderer Hardening, DevTools Lock & Safe Artifact Viewer
+All Electron windows (`mainWindow`, `assistantWindow`, `livetalkWindow`, `camWin`, and `artifactPreviewWindow`) share centralized hardening in [`ui/main.js`](../ui/main.js) (`hardenAppWindowWebContents()` + `attachStandardContextMenu()`):
+- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, and `devTools: ALLOW_DEVTOOLS` (`false` in production unless `ANTIGRAVITYFLOW_ALLOW_DEVTOOLS=1` is set; `F12`, `Ctrl+Shift+I/J/C`, and default Electron menus are blocked cleanly).
+- Strict `<meta http-equiv="Content-Security-Policy">` across all HTML entrypoints and a global `session.defaultSession.setPermissionRequestHandler` allowing microphone/camera capture strictly for verified `livetalk.html` and `camera_probe.html` pages while denying everything else.
+- Exact-URL `will-navigate` containment prevents clicked `file://` or web links from navigating or trapping frameless floating overlays; clicked local text/markdown/code/image files route to the native-framed, closeable [`ui/artifact-preview.html`](../ui/artifact-preview.html) viewer (`openArtifactPreviewWindow()`), blocking script/executable launches cleanly.
+- Native right-click **Copy / Cut / Paste / Select All** context menus and explicit CSS `user-select: text` allow selecting and copying text cleanly across AI replies, Dictation history, LiveTalk captions, and artifacts.
 
 ### 2.5 First-Launch 6-Step Onboarding Wizard
 When `ui/index.html` loads configuration (`get-config`), if `cfg.onboarding_completed === false` (`DEFAULT_CONFIG` in [`db.py`](../db.py#L164) and `DEFAULT_APP_CONFIG` in [`ui/main.js`](../ui/main.js#L767)), [`maybeOpenOnboardingOnFirstLaunch()`](../ui/index.html) automatically opens `#onboarding-modal` (suppressing overlapping Antigravity notices while open) to walk through Name/Login -> Microphone & 3s Live Test -> Trigger Shortcuts & Clipboard Safety -> AI Cleanup Style -> Assistant Command Safety -> Theme & DPAPI Vault, persisting `onboarding_completed: true` upon finish or skip.
@@ -107,6 +108,8 @@ When `ui/index.html` loads configuration (`get-config`), if `cfg.onboarding_comp
 | `POST /assistant/approval/resolve-stream` | Token | Resumes a paused AI tool execution queue after user clicks **Allow Run**, **Edit**, or **Deny**, streaming remaining tool/synthesis events as NDJSON. |
 | `POST /assistant/conversations/*` | Token | Lists, loads, renames, pins, deletes, or clears persistent SQLite chat threads (`list`, `get`, `rename`, `pin`, `delete`, `clear`). |
 | `POST /reload-config`, `/pill/preview`, `/system/suspend`, `/system/resume`, `/shutdown` | Token | Triggers live daemon config reload, FloatingPill visual preview, OS sleep/wake audio recovery, or coordinated shutdown. |
+| `POST /livetalk/*` & `GET /livetalk/stream` | Token | Controls real-time LiveTalk sessions (`start`, `stop`, `mute`, `speaker-mute`, `speed`, `voice`, `model`, `policy`, `text`, `new-chat`, `approval`, `client-state`) and streams live NDJSON captions/status/audio events. |
+| `GET/POST /desktop/*` | Token | Authenticated Per-Monitor DPI automation router (`inspect`, `windows`, `launch`, `act`, `seq`, `camera`, `clipboard`, `livetalk`) consumed by `mcp_desktop.py` and `flow.ps1`. |
 
 ### 3.2 Daemon → Electron Assistant Bridge (`127.0.0.1:48199`)
 [`startAssistantBridgeServer()`](../ui/main.js#L1519) listens on `127.0.0.1:48199` so `daemon.py`'s `notify_assistant_bridge()` can push unsolicited native-hook events back into Electron:
@@ -248,3 +251,29 @@ When enabled (`tts_enabled` / `tts_auto_speak_voice`), assistant paragraphs synt
    - **Beta channel**: polls `releases.atom`, picks the latest tag, and loads that tag's `update-manifest.json`.
    - **Fallback**: conditional ETag-cached `api.github.com` release lookup only if CDN discovery fails.
 2. **Integrity Verification & Staged Install**: Selects the matching architecture executable (`x64`, `arm`, `x32`), verifies its SHA-256 digest against `update-manifest.json` / `SHA256SUMS.txt`, streams download progress to `index.html` & `assistant.html`, and applies the update either immediately via **Restart & Install** or cleanly on app exit (`auto_install_on_quit`).
+
+---
+
+## 9. Native Full-Duplex Antigravity LiveTalk (`livetalk_service.py`, `ui/livetalk_ws.js`)
+
+1. **Hotkey & Window Activation (`Win + Alt + L`)**: Triggers Electron's `showLiveTalkWindow()` / daemon `livetalk_manager`, displaying the translucent non-stealing LiveTalk overlay ([`ui/livetalk.html`](../ui/livetalk.html)) protected with `WDA_EXCLUDEFROMCAPTURE` (`setContentProtection(true)`).
+2. **Workspace, MCP Registration & Concurrent Discovery**:
+   - `_preload_and_connect()` in `daemon.py` and `LiveTalkManager.start()` pre-warm `%APPDATA%\AntigravityFlow\livetalk_workspace` (`flow.ps1`, `AGENTS.md`, `.agent/rules/desktop-live.md`, cache-gated on vocabulary/macro stats) and merge `"antigravityflow_desktop"` cleanly into `~/.gemini/config/mcp_config.json` and `~/.gemini/antigravity/mcp_config.json`, firing `RefreshMcpServers` when needed.
+   - `_discover_voice_server()` probes cached or candidate Antigravity Language Server `/voice/health` endpoints concurrently via `ThreadPoolExecutor` and creates/reuses a Cascade trajectory via `StartCascade` + `UpdateConversationAnnotations` (`AGENT_PERMISSION_PRESET_*`).
+3. **Full-Duplex `/voice/ws` Streaming**:
+   - **Browser-AEC Client Path (`ui/livetalk.html` -> `ui/livetalk_ws.js`)**: Captures `16 kHz` WebAudio microphone PCM with Acoustic Echo Cancellation and relays `VoiceClientMessage` binary protobuf frames directly over `DirectVoiceWsClient` (`wss://127.0.0.1:<port>/voice/ws`, subprotocol `jetski-voice-proto`), receiving `24 kHz` `voice_audio`, `clear_audio` barge-in, `voice_transcript`, `user_speech` (normalized via user vocabulary hints), and `audio_timing`.
+   - **Daemon Mic Fallback**: Opens `sounddevice` input through `AudioDSP` when browser capture is unavailable.
+4. **Adaptive Cascade Thinker Watcher**: `_cascade_step_watcher()` polls `GetCascadeTrajectorySteps` adaptively (`0.22s` when running/waiting, `0.44s` post-activity, `0.88s` idle) to broadcast real-time thinking traces, tool execution rows, written Cascade Markdown replies (`AGMarkdown`), and inline approval requests resolved via `HandleCascadeUserInteraction`.
+
+---
+
+## 10. Stdio MCP Desktop Server & Per-Monitor DPI UIA Engine (`mcp_desktop.py`, `desktop_control.py`)
+
+1. **Zero-Dependency Stdio MCP Server (`daemon.py --mcp-desktop`)**:
+   - Boots in `< 20ms` before heavy runtime imports (`mcp_desktop.serve_stdio()`), maintaining a persistent keep-alive `HTTPConnection("127.0.0.1", 48198)` authenticated via `bridge.token`.
+   - Exposes `desktop_inspect`, `desktop_click`, `desktop_type`, `desktop_seq`, `desktop_launch`, `desktop_window`, `desktop_camera`, and `desktop_livetalk`, returning inline `ImageContent` (`mimeType: "image/jpeg"`) directly in `tools/call` outputs and collapsing multi-step workflows (e.g., `desktop_click(name=..., text=..., press_enter=True, inspect_after=True)`) into a single LLM round-trip.
+2. **Single-Pass UIA & Zero-Copy Visual Grounding (`desktop_control.py`)**:
+   - `focus_window()` uses a `< 1ms` foreground check before scanning windows and uses `AllowSetForegroundWindow`, `GA_ROOTOWNER`, UWP child PID matching, thread input attachment, and `SwitchToThisWindow`.
+   - `get_ui_elements()` resolves target `HWND` via `list_open_windows()` -> `auto.ControlFromHandle()`, collecting both interactive elements and fallback text nodes in one bounded `collections.deque` BFS (`click_ui_element()`).
+   - `capture_annotated_screen()` runs `assistant_service.capture_screen(..., write_disk=False, include_b64=False, return_image=True)` in parallel with UIA extraction, crops cleanly when `window_only=True` while preserving true global `0..1000` cyan grid ticks and Set-of-Mark coordinates, and encodes JPEG bytes directly in RAM (`io.BytesIO`).
+   - Enforces safety invariants across all input calls: self-foreground guard blocking accidental pasting into AntigravityFlow Live, blind `Alt+F4` rejection in favor of `WM_CLOSE` (`close_window`), and `flow.ps1` raw JSON array passthrough avoiding PowerShell 5.1 `{"value": [...]}` wrapping.

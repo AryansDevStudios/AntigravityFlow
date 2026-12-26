@@ -32,6 +32,15 @@ contextBridge.exposeInMainWorld('api', {
   getAntigravityStatus: (opts) => ipcRenderer.invoke('get-antigravity-status', opts),
   openAntigravityApp: () => ipcRenderer.invoke('open-antigravity-app'),
   openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url),
+  openArtifactFile: (target) => ipcRenderer.invoke('open-artifact-file', target),
+  openArtifactExternal: (target) => ipcRenderer.invoke('open-artifact-external', target),
+  showArtifactInFolder: (target) => ipcRenderer.invoke('show-artifact-in-folder', target),
+  closeArtifactWindow: () => ipcRenderer.invoke('close-artifact-window'),
+  onArtifactData: (callback) => {
+    const fn = (_, data) => callback(data);
+    ipcRenderer.on('artifact-data', fn);
+    return () => ipcRenderer.removeListener('artifact-data', fn);
+  },
 
   // Speech Macros & Snippets Engine
   getMacros: () => ipcRenderer.invoke('get-macros'),

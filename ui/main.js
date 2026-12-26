@@ -1,12 +1,15 @@
-const { app, BrowserWindow, ipcMain, dialog, screen, desktopCapturer, clipboard, shell, Notification, nativeTheme, nativeImage, powerMonitor } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, screen, desktopCapturer, clipboard, shell, Notification, nativeTheme, nativeImage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const http = require('http');
 const crypto = require('crypto');
+const { pathToFileURL, fileURLToPath } = require('url');
 const { execFile } = require('child_process');
 const { createUpdater } = require('./updater');
 const { DirectVoiceWsClient } = require('./livetalk_ws');
+
+const ALLOW_DEVTOOLS = process.env.ANTIGRAVITYFLOW_ALLOW_DEVTOOLS === '1';
 
 const BASE_DIR = path.join(__dirname, '..');
 const APPDATA_DIR = process.env.APPDATA;
@@ -972,6 +975,9 @@ if (!gotTheLock) {
   app.whenReady().then(async () => {
     // Tells Windows Shell to use our black and gold emblem for the taskbar icon
     app.setAppUserModelId('com.antigravityflow.app');
+    if (!ALLOW_DEVTOOLS) {
+      try { Menu.setApplicationMenu(null); } catch (_) {}
+    }
 
     // Prepare authenticated local control bridge token before spawning daemon or opening bridge port
     await initBridgeTokenOnStartup();
@@ -1099,6 +1105,217 @@ if (!gotTheLock) {
   });
 }
 
+let artifactPreviewWindow = null;
+
+const PREVIEWABLE_TEXT_EXTS = new Set([
+  'txt', 'md', 'markdown', 'mdx', 'json', 'jsonl', 'csv', 'tsv', 'log',
+  'py', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'ps1', 'psm1', 'bat', 'cmd',
+  'sh', 'bash', 'zsh', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'xml',
+  'html', 'htm', 'css', 'scss', 'sql', 'c', 'cc', 'cpp', 'h', 'hpp', 'rs',
+  'go', 'java', 'kt', 'rb', 'php', 'env', 'gitignore', 'diff', 'patch', 'svg'
+]);
+const PREVIEWABLE_IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']);
+const BLOCKED_EXTERNAL_EXEC_EXTS = new Set(['exe', 'msi', 'com', 'scr', 'bat', 'cmd', 'vbs', 'vbe', 'ps1', 'psm1', 'wsf', 'wsh', 'hta', 'reg', 'lnk']);
+
+function resolveArtifactFilePath(rawTarget) {
+  let s = String(rawTarget || '').trim();
+  if (!s) return '';
+  if (/^file:\/\//i.test(s)) {
+    try {
+      s = fileURLToPath(s.split('#')[0].split('?')[0]);
+    } catch (_) {
+      return '';
+    }
+  }
+  s = s.replace(/^["']|["']$/g, '').trim();
+  if (!s) return '';
+  const resolved = path.resolve(s);
+  try {
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+      return resolved;
+    }
+  } catch (_) {}
+  return '';
+}
+
+function attachStandardContextMenu(win) {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.on('context-menu', (_event, params) => {
+    try {
+      const template = [];
+      if (params.isEditable) {
+        if (params.editFlags && params.editFlags.canCut) template.push({ label: 'Cut', role: 'cut' });
+        if (!params.editFlags || params.editFlags.canCopy) template.push({ label: 'Copy', role: 'copy' });
+        if (params.editFlags && params.editFlags.canPaste) template.push({ label: 'Paste', role: 'paste' });
+        template.push({ type: 'separator' });
+        template.push({ label: 'Select All', role: 'selectAll' });
+      } else if (String(params.selectionText || '').trim()) {
+        template.push({ label: 'Copy', role: 'copy' });
+        template.push({ label: 'Select All', role: 'selectAll' });
+      }
+      if (template.length > 0 && win && !win.isDestroyed()) {
+        Menu.buildFromTemplate(template).popup({ window: win });
+      }
+    } catch (_) {}
+  });
+}
+
+function hardenAppWindowWebContents(win, expectedBasename) {
+  if (!win || win.isDestroyed()) return;
+  const expectedUrl = pathToFileURL(path.join(__dirname, expectedBasename)).href.toLowerCase();
+
+  win.webContents.on('will-navigate', (event, url) => {
+    const cleanUrl = String(url || '').split('#')[0].split('?')[0].toLowerCase();
+    if (cleanUrl && cleanUrl === expectedUrl) return;
+    event.preventDefault();
+    if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
+      shell.openExternal(url).catch(() => {});
+    } else if (url && url.startsWith('file://')) {
+      openArtifactPreviewWindow(url).catch(() => {});
+    }
+  });
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
+      shell.openExternal(url).catch(() => {});
+    } else if (url && url.startsWith('file://')) {
+      openArtifactPreviewWindow(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+
+  win.webContents.on('before-input-event', (event, input) => {
+    const k = String((input && input.key) || '').toLowerCase();
+    const isDevShortcut =
+      k === 'f12' ||
+      (input && input.control && input.shift && (k === 'i' || k === 'j' || k === 'c'));
+    if (isDevShortcut) {
+      if (ALLOW_DEVTOOLS) {
+        win.webContents.toggleDevTools();
+      }
+      event.preventDefault();
+      return;
+    }
+    if (!ALLOW_DEVTOOLS && input && ((input.control && k === 'r') || k === 'f5')) {
+      event.preventDefault();
+    }
+  });
+
+  if (!ALLOW_DEVTOOLS) {
+    win.webContents.on('devtools-opened', () => {
+      try { win.webContents.closeDevTools(); } catch (_) {}
+    });
+  }
+
+  attachStandardContextMenu(win);
+}
+
+async function openArtifactPreviewWindow(rawTarget) {
+  const filePath = resolveArtifactFilePath(rawTarget);
+  if (!filePath) {
+    return { success: false, error: 'File not found on disk' };
+  }
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+  const fileName = path.basename(filePath);
+  const ext = path.extname(filePath).replace(/^\./, '').toLowerCase();
+  const isScript = BLOCKED_EXTERNAL_EXEC_EXTS.has(ext);
+
+  let payload = null;
+  if (PREVIEWABLE_IMAGE_EXTS.has(ext) && stat.size <= 15 * 1024 * 1024) {
+    const img = nativeImage.createFromPath(filePath);
+    if (!img || img.isEmpty()) {
+      return { success: false, error: 'Unable to decode image artifact' };
+    }
+    const sz = img.getSize();
+    payload = {
+      kind: 'image',
+      filePath,
+      fileName,
+      ext,
+      sizeBytes: stat.size,
+      width: sz.width,
+      height: sz.height,
+      dataUrl: img.toDataURL(),
+      isScript: false,
+    };
+  } else if (PREVIEWABLE_TEXT_EXTS.has(ext) && stat.size <= 2 * 1024 * 1024) {
+    const rawText = fs.readFileSync(filePath, 'utf-8');
+    payload = {
+      kind: 'text',
+      filePath,
+      fileName,
+      ext,
+      sizeBytes: stat.size,
+      content: rawText,
+      isScript,
+    };
+  } else if (!ext && stat.size <= 512 * 1024) {
+    const buf = fs.readFileSync(filePath);
+    if (!buf.includes(0)) {
+      payload = {
+        kind: 'text',
+        filePath,
+        fileName,
+        ext: 'txt',
+        sizeBytes: stat.size,
+        content: buf.toString('utf-8'),
+        isScript: false,
+      };
+    }
+  }
+
+  if (!payload) {
+    if (isScript) {
+      shell.showItemInFolder(filePath);
+      return { success: true, revealed: filePath };
+    }
+    const err = await shell.openPath(filePath);
+    return { success: !err, openedExternal: !err, error: err || null };
+  }
+
+  const iconPath = path.join(__dirname, 'icon.ico');
+  if (!artifactPreviewWindow || artifactPreviewWindow.isDestroyed()) {
+    artifactPreviewWindow = new BrowserWindow({
+      title: `${fileName} — AntigravityFlow`,
+      width: 820,
+      height: 600,
+      minWidth: 480,
+      minHeight: 340,
+      show: false,
+      frame: true,
+      autoHideMenuBar: true,
+      backgroundColor: '#0d0e12',
+      icon: iconPath,
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        devTools: ALLOW_DEVTOOLS,
+        spellcheck: false,
+      },
+    });
+    hardenAppWindowWebContents(artifactPreviewWindow, 'artifact-preview.html');
+    artifactPreviewWindow.on('closed', () => {
+      artifactPreviewWindow = null;
+    });
+    await artifactPreviewWindow.loadFile(path.join(__dirname, 'artifact-preview.html'));
+  }
+
+  if (artifactPreviewWindow && !artifactPreviewWindow.isDestroyed()) {
+    artifactPreviewWindow.setTitle(`${fileName} — AntigravityFlow`);
+    artifactPreviewWindow.webContents.send('artifact-data', payload);
+    artifactPreviewWindow.show();
+    artifactPreviewWindow.focus();
+  }
+  return { success: true, filePath };
+}
+
 function createWindow(showOnReady = !process.argv.includes('--hidden')) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (showOnReady) showMainWindow();
@@ -1122,41 +1339,19 @@ function createWindow(showOnReady = !process.argv.includes('--hidden')) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: ALLOW_DEVTOOLS,
       backgroundThrottling: !showOnReady,
       spellcheck: false
     }
   });
 
   mainWindow.loadFile('index.html');
-
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!url || !url.startsWith('file://')) {
-      event.preventDefault();
-      if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
-        shell.openExternal(url).catch(() => {});
-      }
-    }
-  });
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
-      shell.openExternal(url).catch(() => {});
-    }
-    return { action: 'deny' };
-  });
+  hardenAppWindowWebContents(mainWindow, 'index.html');
 
   // Log renderer console warnings and errors
   mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
     if (level >= 2) {
       console.error(`[Main Renderer Error] ${message} (${sourceId}:${line})`);
-    }
-  });
-
-  // Allow F12 or Ctrl+Shift+I to open DevTools console at any time
-  mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) {
-      mainWindow.webContents.toggleDevTools();
-      event.preventDefault();
     }
   });
 
@@ -1471,6 +1666,7 @@ function createAssistantWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: ALLOW_DEVTOOLS,
       backgroundThrottling: false,
       spellcheck: false
     }
@@ -1495,22 +1691,7 @@ function createAssistantWindow() {
   applyAssistantWindowAppearance(savedCfg);
 
   assistantWindow.loadFile('assistant.html');
-
-  assistantWindow.webContents.on('will-navigate', (event, url) => {
-    if (!url || !url.startsWith('file://')) {
-      event.preventDefault();
-      if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
-        shell.openExternal(url).catch(() => {});
-      }
-    }
-  });
-
-  assistantWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
-      shell.openExternal(url).catch(() => {});
-    }
-    return { action: 'deny' };
-  });
+  hardenAppWindowWebContents(assistantWindow, 'assistant.html');
 
   assistantWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
     if (level >= 2) {
@@ -1529,13 +1710,6 @@ function createAssistantWindow() {
 
   assistantWindow.on('resize', debouncedSaveBounds);
   assistantWindow.on('move', debouncedSaveBounds);
-
-  assistantWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) {
-      assistantWindow.webContents.toggleDevTools();
-      event.preventDefault();
-    }
-  });
 
   assistantWindow.on('hide', () => {
     stopActiveDictationOnWindowClose('assistant_hidden');
@@ -1686,6 +1860,7 @@ function createLiveTalkWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: ALLOW_DEVTOOLS,
       backgroundThrottling: false,
       spellcheck: false
     }
@@ -1714,22 +1889,7 @@ function createLiveTalkWindow() {
   } catch (_) {}
 
   livetalkWindow.loadFile('livetalk.html');
-
-  livetalkWindow.webContents.on('will-navigate', (event, url) => {
-    if (!url || !url.startsWith('file://')) {
-      event.preventDefault();
-      if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
-        shell.openExternal(url).catch(() => {});
-      }
-    }
-  });
-
-  livetalkWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
-      shell.openExternal(url).catch(() => {});
-    }
-    return { action: 'deny' };
-  });
+  hardenAppWindowWebContents(livetalkWindow, 'livetalk.html');
 
   livetalkWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
     if (level >= 2) {
@@ -1992,6 +2152,7 @@ function captureCameraSnapshot(preferIndex = -1, savePath = '') {
         webPreferences: {
           sandbox: true,
           contextIsolation: true,
+          devTools: ALLOW_DEVTOOLS,
         },
       });
       activeCameraProbeWc = camWin.webContents;
@@ -3542,6 +3703,36 @@ ipcMain.handle('open-external-url', async (event, rawUrl) => {
   } catch (e) {
     return { success: false, error: e.message };
   }
+});
+
+ipcMain.handle('open-artifact-file', async (event, rawTarget) => {
+  return await openArtifactPreviewWindow(rawTarget);
+});
+
+ipcMain.handle('open-artifact-external', async (event, rawTarget) => {
+  const filePath = resolveArtifactFilePath(rawTarget);
+  if (!filePath) return { success: false, error: 'File not found' };
+  const ext = path.extname(filePath).replace(/^\./, '').toLowerCase();
+  if (BLOCKED_EXTERNAL_EXEC_EXTS.has(ext)) {
+    shell.showItemInFolder(filePath);
+    return { success: true, revealed: filePath };
+  }
+  const err = await shell.openPath(filePath);
+  return { success: !err, error: err || null };
+});
+
+ipcMain.handle('show-artifact-in-folder', async (event, rawTarget) => {
+  const filePath = resolveArtifactFilePath(rawTarget);
+  if (!filePath) return { success: false, error: 'File not found' };
+  shell.showItemInFolder(filePath);
+  return { success: true };
+});
+
+ipcMain.handle('close-artifact-window', () => {
+  if (artifactPreviewWindow && !artifactPreviewWindow.isDestroyed()) {
+    artifactPreviewWindow.close();
+  }
+  return { success: true };
 });
 
 async function launchAntigravityDesktopApp() {

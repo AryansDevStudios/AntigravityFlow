@@ -2,6 +2,23 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [3.0.0] - 2026-12-26
+
+### Added
+- **Native Full-Duplex Antigravity LiveTalk (`Win+Alt+L`, `livetalk_service.py`, `ui/livetalk.html`, `ui/livetalk_ws.js`, `daemon.py`, `ui/main.js`)**:
+  - Added full-duplex real-time voice conversation directly against Google Antigravity's local `/voice/ws` binary protobuf transport (`jetski-voice-proto`, `DirectVoiceWsClient`), streaming 16 kHz AEC microphone PCM upstream and 24 kHz Talker PCM downstream with `clear_audio` barge-in, 10 selectable voice personas (`Fola`..`Zephyr`), adjustable playback speed (`0.75x`–`2x`), Cascade permission presets (`Turbo`/`Auto`/`Default`/`Review`), karaoke-synchronized captions, Live Background Thinking & Tool Step Peek, collapsible written Cascade Markdown responses, inline tool approval controls, and Vocabulary ASR phonetic hints.
+- **Zero-Latency Stdio MCP Desktop Server (`antigravityflow_desktop`, `mcp_desktop.py`, `daemon.py`, `desktop_control.py`, `livetalk_service.py`)**:
+  - Implemented lightweight stdlib stdio MCP server (`daemon.py --mcp-desktop`) automatically merged cleanly into Antigravity `mcp_config.json` and hot-reloaded via `RefreshMcpServers`.
+  - Exposes 8 tools (`desktop_inspect`, `desktop_click`, `desktop_type`, `desktop_seq`, `desktop_launch`, `desktop_window`, `desktop_camera`, `desktop_livetalk`) returning inline JPEG `ImageContent` screenshots so Cascade inspects without `view_file` turns or `powershell.exe` startup overhead.
+  - Added Per-Monitor DPI single-pass UIA tree inspection (`ControlFromHandle`, `collect_fallback_text=True`), zero-screenshot `click_ui_element()`, 1-turn compound `desktop_click(text=..., press_enter=True)` & `desktop_type(target_name=...)`, zero-copy in-memory PIL/BytesIO `capture_annotated_screen()` with global-coordinate `window_only=True` cropping, detached `launch_app_and_focus()`, non-black WebRTC webcam probing (`ui/camera_probe.html`), self-foreground paste guards, blind `Alt+F4` blocking, and `flow.ps1` CLI fallback with PowerShell 5.1 raw JSON array serialization.
+- **Closeable Framed Artifact Viewer (`ui/artifact-preview.html`, `ui/main.js`, `ui/preload.js`)**:
+  - Added a standalone native-framed `BrowserWindow` artifact viewer (`Close [X]`, `Esc`, `Copy All`, Rendered/Source toggle, `Show in Folder`, selectable text, and safe image preview) for clicked local `file://` links, created files, and AI artifacts.
+
+### Changed & Fixed
+- **Selectable & Copyable Text + Native Context Menus (`ui/assistant.html`, `ui/livetalk.html`, `ui/index.html`, `ui/main.js`)**: Enabled `user-select: text` across AI replies, Thinking traces, tool outputs, Dashboard AI Chat, Dictation items, and LiveTalk captions/steps; added native Electron right-click **Copy / Cut / Paste / Select All** context menus across all windows plus quick Copy Transcript & Copy Written Response buttons in LiveTalk.
+- **Production DevTools Lock & Navigation Containment (`ui/main.js`, `ui/assistant.html`, `ui/livetalk.html`, `ui/index.html`)**: Disabled Electron default app menu (`Menu.setApplicationMenu(null)`), set `devTools: false` across all browser windows (including Camera Probe and Artifact Viewer), blocked `F12`, `Ctrl+Shift+I/J/C`, and accidental reloads in production, prevented `will-navigate` from replacing frameless floating windows with opened files, added a top-right `[X]` Close button to `#image-preview-modal`, and fixed LiveTalk's `window.AFMarkdown` typo to `window.AGMarkdown`.
+- **Latency & Responsiveness Tuning (`desktop_control.py`, `assistant_service.py`, `livetalk_service.py`, `mcp_desktop.py`, `daemon.py`)**: Added zero-copy `capture_screen(..., return_image=True)`, foreground short-circuit in `focus_window()`, tightened Win32 click/wait sleeps, concurrent `/voice/health` endpoint discovery, daemon-boot pre-warming of workspace & MCP registration, and adaptive `0.22s` active polling in `_cascade_step_watcher()`.
+
 ## [2.3.5] - 2026-12-26
 
 ### Fixed

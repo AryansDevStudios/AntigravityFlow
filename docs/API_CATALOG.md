@@ -1526,3 +1526,27 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - Source descriptor: `third_party/s2a_proto/s2a/proto/v2/s2a.proto`
 
 - `SetUpSession(stream .s2a.proto.v2.SessionReq) -> (stream .s2a.proto.v2.SessionResp)`
+
+---
+
+## 3. AntigravityFlow Companion MCP & Daemon Local Control API (v3.0.0)
+
+In addition to upstream Antigravity Language Server RPCs (`StartCascade`, `SendUserCascadeMessage`, `GetCascadeTrajectorySteps`, `UpdateConversationAnnotations`, `HandleCascadeUserInteraction`, `RefreshMcpServers`), AntigravityFlow v3.0.0 exposes its own authenticated local bridges (`127.0.0.1:48198` with `X-AntigravityFlow-Token`) and stdio MCP server (`daemon.py --mcp-desktop`):
+
+### 3.1 `antigravityflow_desktop` Stdio MCP Tools (`mcp_desktop.py`)
+
+| Tool | Purpose | Key Capabilities |
+|---|---|---|
+| `desktop_inspect` | Visual screen capture | Zero-copy RAM GDI capture (`WDA_EXCLUDEFROMCAPTURE` hides LiveTalk), `0..1000` cyan grid, numbered Set-of-Mark boxes, optional `window_only` crop preserving global coordinates, inline JPEG `ImageContent`. |
+| `desktop_click` | Zero-screenshot or coordinate click | Single-pass UIA lookup by `name` / `control_type` / `window_title`, or `mark_id` / normalized `(x, y)`; supports compound `text`, `press_enter`, and `inspect_after` in 1 turn. |
+| `desktop_type` | Safe Unicode input | Types or pastes UTF-16/Hinglish text into external apps with LiveTalk self-foreground guard; optional `target_name` clicks input field first in 1 turn. |
+| `desktop_seq` | Multi-step atomic workflows | Chains `launch`, `focus`, `close_window`, `elements`, `inspect`, `click`, `drag_drop`, `select_and_copy`, `scroll`, `paste`, `hotkey`, `media`, `wait`, and `end_call`. |
+| `desktop_launch` | Detached process launcher | Opens apps or URLs detached outside job objects, un-minimizes, and focuses reliably. |
+| `desktop_window` | Window, UIA & media ops | `list`, `focus`, `close` (targeted `WM_CLOSE`; blind `Alt+F4` blocked), `elements`, `hotkey`, `scroll`, `media`, and `clipboard_read`. |
+| `desktop_camera` | Smart webcam snapshot | Probes physical webcams via `camera_probe.html`, skipping black/shuttered sensors and returning inline JPEG. |
+| `desktop_livetalk` | LiveTalk session control | `end_call`, `new_chat`, `mute`, `unmute`. |
+
+### 3.2 Daemon `/livetalk/*` & `/desktop/*` HTTP Control Routes (`daemon.py`)
+
+- `POST /livetalk/start`, `/livetalk/stop`, `/livetalk/toggle`, `/livetalk/mute`, `/livetalk/speaker-mute`, `/livetalk/speed`, `/livetalk/voice`, `/livetalk/model`, `/livetalk/policy`, `/livetalk/text`, `/livetalk/new-chat`, `/livetalk/approval`, `/livetalk/client-state`, `GET /livetalk/status`, `GET /livetalk/stream` (NDJSON).
+- `GET /desktop/windows`, `GET /desktop/clipboard`, `POST /desktop/inspect`, `/desktop/launch`, `/desktop/act`, `/desktop/seq` (with PowerShell 5.1 `{"value":[...]}` unwrap), `/desktop/camera`, `/desktop/clipboard`, `/desktop/livetalk`.

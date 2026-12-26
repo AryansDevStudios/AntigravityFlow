@@ -180,6 +180,7 @@ jobs:
           node --check updater.js
           node --check icons.js
           node --check markdown_helper.js
+          node --check livetalk_ws.js
           npm run build:css
 
       - name: Package Standalone Installer (${{ matrix.target.label }})

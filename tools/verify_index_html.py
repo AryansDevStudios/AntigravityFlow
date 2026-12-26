@@ -84,12 +84,36 @@ assert 'http-equiv="Content-Security-Policy"' in lt_html, "Missing Content-Secur
 for lt_id in [
     "lt-captions-list", "lt-policy-select", "lt-model-select", "lt-voice-select",
     "lt-approval-box", "lt-details-wrap", "lt-details-body", "lt-bg-box",
+    "btn-lt-copy-transcript", "btn-lt-copy-details",
     "btn-lt-new-header", "btn-lt-mute",
     "btn-lt-speaker", "btn-lt-voice-speed", "btn-lt-collapse", "btn-lt-end",
     "btn-lt-approve", "btn-lt-deny", "lt-text-input", "btn-lt-attach-screen"
 ]:
     assert f'id="{lt_id}"' in lt_html, f"Missing livetalk element #{lt_id}"
-print("[OK] Verified livetalk.html controls and CSP")
+assert "AFMarkdown" not in lt_html and "window.AGMarkdown" in lt_html, "LiveTalk must use window.AGMarkdown"
+print("[OK] Verified livetalk.html controls, markdown helper, and CSP")
+
+# Check assistant.html top close button & text selection
+assert 'id="btn-close-image-modal-top"' in asst_html, "Missing #btn-close-image-modal-top in assistant.html"
+assert "user-select: text" in asst_html, "Missing selectable text rule in assistant.html"
+
+# Check standalone artifact preview window & production DevTools hardening
+ART_PATH = os.path.join(BASE_DIR, "ui", "artifact-preview.html")
+assert os.path.exists(ART_PATH), "Missing ui/artifact-preview.html"
+with open(ART_PATH, "r", encoding="utf-8") as f:
+    art_html = f.read()
+assert 'http-equiv="Content-Security-Policy"' in art_html, "Missing CSP in artifact-preview.html"
+for art_id in ["btn-close-artifact-preview", "btn-art-copy", "btn-art-folder", "btn-art-open-ext", "art-rendered", "art-raw"]:
+    assert f'id="{art_id}"' in art_html, f"Missing artifact viewer element #{art_id}"
+print("[OK] Verified artifact-preview.html closeable viewer and CSP")
+
+MAIN_JS_PATH = os.path.join(BASE_DIR, "ui", "main.js")
+with open(MAIN_JS_PATH, "r", encoding="utf-8") as f:
+    main_js = f.read()
+assert "ALLOW_DEVTOOLS = process.env.ANTIGRAVITYFLOW_ALLOW_DEVTOOLS === '1'" in main_js
+assert "hardenAppWindowWebContents" in main_js and "openArtifactPreviewWindow" in main_js
+assert "attachStandardContextMenu" in main_js
+print("[OK] Verified main.js production DevTools guard, context menu & artifact viewer wiring")
 
 # Check tag balance for <section>, <aside>, <main>, <script>, <div>
 for tag in ["section", "aside", "main", "script"]:

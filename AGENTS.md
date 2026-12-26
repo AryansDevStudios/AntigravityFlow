@@ -6,7 +6,7 @@
 
 ## 1. Current Baseline & Quick Orientation
 
-- **Current Version**: `2.3.5` (`v2.3.5`)
+- **Current Version**: `3.0.0` (`v3.0.0`)
 - **Primary OS / Runtime**: Windows 10 / 11 (`x64`, `arm64`, `ia32`)
 - **Architecture**: Hybrid Python background daemon + Electron desktop UI + Google Antigravity local Language Server (`language_server.exe`) over `127.0.0.1`.
 - **Deep Technical Reference**: [`docs/ARCHITECTURE_AND_DATAFLOW.md`](docs/ARCHITECTURE_AND_DATAFLOW.md) (full startup -> IPC -> audio DSP -> gRPC-Web -> tool execution -> DPAPI vault -> auto-updater dataflow).
@@ -20,7 +20,10 @@
 |---|---|
 | [`daemon.py`](daemon.py) | Single-instance Windows mutex (`AntigravityFlow_Daemon_SingleInstance_Mutex`), global low-level hotkeys (`HotkeyManager`), `sounddevice` mic stream + `start_mic_test()`, authenticated HTTP server on `127.0.0.1:48198` (`/health`, `/status`, `/assistant/*`, `/audio/mic-test/*`, `/reload-config`), tray icon (`pystray`), dictation `start_session()`/`stop_session()`, and CLI JSON subcommands. |
 | [`llm_refiner.py`](llm_refiner.py) | Auth detection (`state.vscdb` `ItemTable["antigravityAuthStatus"]` read-only), `hub_*.json` & parallel loopback discovery (`_PROBE_POOL`), standalone `language_server.exe` launcher, pooled TLS keep-alive gRPC-Web JSON client (`/exa.language_server_pb.LanguageServerService/*`), `call_model_response()`, `polish_with_gemini()`. |
-| [`assistant_service.py`](assistant_service.py) | Multimodal agent loop (`_run_assistant_agent_loop`), `GetModelResponse` with encrypted `thinkingSignature` preservation, risk classifier & human approval queue (`unrestricted` / `review_dangerous` / `always_ask`), silent `CREATE_NO_WINDOW` PowerShell/Python execution + `redact_secrets()`, web search, live model catalog discovery. |
+| [`assistant_service.py`](assistant_service.py) | Multimodal agent loop (`_run_assistant_agent_loop`), `GetModelResponse` with encrypted `thinkingSignature` preservation, zero-copy `capture_screen(..., return_image=True)`, risk classifier & human approval queue (`unrestricted` / `review_dangerous` / `always_ask`), silent `CREATE_NO_WINDOW` PowerShell/Python execution + `redact_secrets()`, web search, live model catalog discovery. |
+| [`livetalk_service.py`](livetalk_service.py) | Real-time native Antigravity `/voice/ws` client engine (`LiveTalkManager`, `jetski-voice-proto` protobuf framing, `16kHz` up / `24kHz` down PCM, voice personas `Fola`..`Zephyr`, `clear_audio` barge-in, `StartCascade`, `SendUserCascadeMessage`, `HandleCascadeUserInteraction`, adaptive `_cascade_step_watcher`, vocabulary ASR hints, safe `ensure_livetalk_mcp_registered()`, and `flow.ps1` CLI helper sync). |
+| [`desktop_control.py`](desktop_control.py) | Per-Monitor DPI Windows desktop engine: single-pass `ControlFromHandle` UIA element lookup & zero-screenshot `click_ui_element()`, zero-copy RAM `capture_annotated_screen()` with `0..1000` cyan grid + Set-of-Mark boxes & `window_only` cropping, multi-step `run_desktop_sequence()`, detached `launch_app_and_focus()`, `SendInput` mouse/drag/scroll/hotkeys, WebRTC camera probing hook, self-foreground guard, and blind `Alt+F4` protection. |
+| [`mcp_desktop.py`](mcp_desktop.py) | Zero-dependency stdio JSON-RPC 2.0 MCP server (`antigravityflow_desktop`, launched via `daemon.py --mcp-desktop`), connecting over persistent HTTP (`127.0.0.1:48198` + `bridge.token`), returning inline JPEG `ImageContent` screenshots and supporting compound 1-turn `desktop_click` / `desktop_type` calls. |
 | [`system_context.py`](system_context.py) | Sub-millisecond Win32 foreground window lookup, bounded COM/UIA context extraction (`160ms`), cursor-aware spacing/case (`adjust_text_for_cursor_context`), zero-clipboard Win32 `SendInput` Unicode typing (`KEYEVENTF_UNICODE`), multi-format clipboard snapshot/restore (`_capture_clipboard_snapshot`), and `Alt+Z` undo. |
 | [`crypto_audio.py`](crypto_audio.py) | Windows User-Scoped DPAPI (`vault_key.dpapi`, survives reinstalls) wrapping 32-byte `AESGCM` master key, `AFV2` binary audio encryption (plus v1 CBC backward compatibility), `AFV2T:` text vault encryption (`protect_text`/`unprotect_text`), and `redact_secrets()` regex scrubber. |
 | [`db.py`](db.py) | Thread-local pooled SQLite vault (`%APPDATA%\AntigravityFlow\flow.db`), `DEFAULT_CONFIG`, `DEFAULT_APP_PROFILE_RULES`, atomic `config.json` read/write with stat cache, encrypted dictation & assistant conversation CRUD with transparent decrypted search, macros, vocabulary, `resolve_app_profile()`, and `cleanup_audio_vault()`. |
@@ -35,12 +38,16 @@
 | [`audio_focus.py`](audio_focus.py) | SMTC pause & WASAPI per-app mute focus ducking while dictating without touching Master Volume. |
 | [`pill.py`](pill.py) | Floating native desktop equalizer indicator (`FloatingPill`, flat when idle, voice-reactive bands, customizable visibility/layout/blur/opacity/accent). |
 | [`retranscribe.py`](retranscribe.py) | Re-transcribes stored encrypted recordings on demand. |
-| [`ui/main.js`](ui/main.js) | Electron Main: `DEFAULT_APP_CONFIG`, HKCU Registry Run autostart (`setSystemAutostart`), `bridge.token` handshake (`initBridgeTokenOnStartup`), daemon process supervisor (`ensureDaemonRunning`), NDJSON `/assistant/voice-stream` relay, HTTP callback bridge on `127.0.0.1:48199`, `WDA_EXCLUDEFROMCAPTURE` screenshots, sandbox/origin/permission hardening, IPC handlers, diagnostics `.zip` & CSV/MD exports. |
+| [`ui/main.js`](ui/main.js) | Electron Main: `DEFAULT_APP_CONFIG`, HKCU Registry Run autostart (`setSystemAutostart`), `bridge.token` handshake (`initBridgeTokenOnStartup`), daemon process supervisor (`ensureDaemonRunning`), NDJSON `/assistant/voice-stream` & `/livetalk/stream` relays, `DirectVoiceWsClient`, HTTP callback bridge on `127.0.0.1:48199`, `WDA_EXCLUDEFROMCAPTURE` screenshots, `WebRTC` webcam prober, production `ALLOW_DEVTOOLS` guard + native right-click context menu + closeable `artifact-preview.html` window (`hardenAppWindowWebContents`), sandbox/origin/permission hardening, IPC handlers, diagnostics `.zip` & CSV/MD exports. |
+| [`ui/livetalk_ws.js`](ui/livetalk_ws.js) | Pure Node TLS direct `wss://127.0.0.1:<port>/voice/ws` client (`jetski-voice-proto` protobuf framing) relaying browser-AEC microphone PCM & server 24kHz voice audio cleanly without Python relay overhead. |
+| [`ui/markdown_helper.js`](ui/markdown_helper.js) | Shared `window.AGMarkdown` Markdown/KaTeX/table/syntax-highlighting utility used by Dashboard AI Chat, Floating AI Assistant, LiveTalk details, and Artifact Preview. |
 | [`ui/updater.js`](ui/updater.js) | Zero-API CDN manifest (`update-manifest.json` / `releases.atom`) + ETag (`304`) GitHub API fallback + SHA-256 check (`SHA256SUMS.txt`) + staged install. |
 | [`ui/preload.js`](ui/preload.js) | Sandboxed `window.api` `contextBridge` (uses ONLY `require('electron')`—do NOT add Node built-ins like `fs`/`path` here because `sandbox: true` is enforced). |
 | [`ui/icons.js`](ui/icons.js) | Centralized SVG icon registry (`hydrateIcons`, `uiIcon`); never replace icons with raw emojis. |
-| [`ui/index.html`](ui/index.html) | Main Dashboard (Dictations, AI Chat, Insights, Vocabulary, Speech Macros, AI Policy, Dictation & Voice Studio, General Settings, Privacy & Vault, Software Updates, and 8-step First-Launch Quick Setup Wizard `#onboarding-modal`). Compiled CSS lives in [`ui/tailwind.css`](ui/tailwind.css). |
-| [`ui/assistant.html`](ui/assistant.html) | Floating AI overlay: Continue-Chat SQLite history drawer, Pinned Prompt Snippets + popover, Policy & Appearance/Indicator drawers, KaTeX/Marked code blocks + ▶ Run, Action Audit & inline approval buttons. |
+| [`ui/index.html`](ui/index.html) | Main Dashboard (Dictations, AI Chat, LiveTalk launch, Insights, Vocabulary, Speech Macros, AI Policy, Dictation & Voice Studio, Pill Bar & Windows Settings, Privacy & Vault, Software Updates, and 8-step Quick Setup Wizard `#onboarding-modal`). Compiled CSS lives in [`ui/tailwind.css`](ui/tailwind.css). |
+| [`ui/assistant.html`](ui/assistant.html) | Floating AI overlay: Continue-Chat SQLite history drawer, Pinned Prompt Snippets + popover, Policy & Appearance/Pill Bar/Dictation drawers, KaTeX/Marked code blocks + ▶ Run, Action Audit & inline approval buttons, selectable/copyable replies, and closeable attachment lightbox. |
+| [`ui/livetalk.html`](ui/livetalk.html) | Floating Antigravity Live overlay (`Win+Alt+L`): full-duplex voice/AEC call stage, karaoke word-by-word captions, voice personas (`Fola`..`Zephyr`), speed (`0.75x`–`2x`), Cascade permission presets, Live Background Thinking & Step Peek pane, written Cascade Markdown drawer, transcript/details copy actions, and inline confirmation controls. |
+| [`ui/artifact-preview.html`](ui/artifact-preview.html) | Native-framed closeable viewer window (`frame: true`, `Copy All`, Rendered/Source toggle, `Show in Folder`, `Esc`/Close `[X]`, selectable text) for clicked files & AI artifacts without hijacking frameless overlays. |
 | [`tools/verify_index_html.py`](tools/verify_index_html.py) | Structural verifier checking required DOM IDs, CSP `<meta>` tags, zero fake wave animations, and balanced tags in HTML files. |
 | [`tests/run_all_checks.py`](tests/run_all_checks.py) | Automated regression suite covering DPAPI vault/reinstall persistence, DB lookup/cleanup, bridge auth & log rotation, `SendInput`/Unicode batching, linear equalizer/VK hotkeys, fast discovery/UIA timeout, DSP/overlap/cursor/profiles/offline fallback/live pill, vault text encryption, secret redaction, voice directives, noise floor, and config completeness. |
 | [`build_app.py`](build_app.py) & [`build_daemon.spec`](build_daemon.spec) | PyInstaller (`--onedir`) + `electron-builder` packaging configs. |
@@ -68,7 +75,7 @@
 
 ```powershell
 npm --prefix ui run build:css
-python -W error::SyntaxWarning -m py_compile daemon.py assistant_service.py audio_focus.py db.py llm_refiner.py quota_service.py edge_tts_service.py formatter.py retranscribe.py system_context.py batch_transcriber.py accumulator.py dsp_pipeline.py context_peeker.py desktop_control.py livetalk_service.py pill.py prompts.py crypto_audio.py offline_fallback.py build_app.py tests/run_all_checks.py tools/verify_index_html.py
+python -W error::SyntaxWarning -m py_compile daemon.py assistant_service.py audio_focus.py db.py llm_refiner.py quota_service.py edge_tts_service.py formatter.py retranscribe.py system_context.py batch_transcriber.py accumulator.py dsp_pipeline.py context_peeker.py desktop_control.py livetalk_service.py mcp_desktop.py pill.py prompts.py crypto_audio.py offline_fallback.py build_app.py tests/run_all_checks.py tools/verify_index_html.py
 python tools/verify_index_html.py
 python tests/run_all_checks.py
 node --check ui/main.js
@@ -77,7 +84,7 @@ node --check ui/icons.js
 node --check ui/updater.js
 node --check ui/markdown_helper.js
 node --check ui/livetalk_ws.js
-node -e "const fs=require('fs'), vm=require('vm'); for (const f of ['ui/index.html','ui/assistant.html','ui/livetalk.html']) { const html=fs.readFileSync(f,'utf8'); let idx=0; const re=/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/gi; let m; while((m=re.exec(html))){ idx++; new vm.Script(m[1], {filename: f+'#'+idx}); } console.log('[OK]', f, 'inline scripts parsed:', idx); }"
+node -e "const fs=require('fs'), vm=require('vm'); for (const f of ['ui/index.html','ui/assistant.html','ui/livetalk.html','ui/artifact-preview.html']) { const html=fs.readFileSync(f,'utf8'); let idx=0; const re=/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/gi; let m; while((m=re.exec(html))){ idx++; new vm.Script(m[1], {filename: f+'#'+idx}); } console.log('[OK]', f, 'inline scripts parsed:', idx); }"
 ```
 
 ---

@@ -306,6 +306,20 @@
       font-family: "Georgia", "Times New Roman", serif;
       font-style: italic;
     }
+    .dash-prose,
+    .dash-prose *,
+    .dash-b-thinking,
+    .dash-b-thinking *,
+    .dash-b-steps pre,
+    [data-dictation-id] p {
+      user-select: text !important;
+      -webkit-user-select: text !important;
+    }
+    .dash-prose button,
+    .dash-prose summary {
+      user-select: none !important;
+      -webkit-user-select: none !important;
+    }
     .dash-prose p { margin-bottom: 0.45rem; }
     .dash-prose p:last-child { margin-bottom: 0; }
     .dash-prose ul { list-style: disc; padding-left: 1.25rem; margin-bottom: 0.45rem; }
@@ -2750,7 +2764,7 @@
                 <span id="upd-status-badge" class="text-[9px] font-mono text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">UP TO DATE</span>
               </div>
               <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-2 flex-wrap">
-                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v2.3.5</strong></span>
+                <span>Installed: <strong id="upd-current-version" class="text-white font-mono">v3.0.0</strong></span>
                 <span id="upd-arch-badge" class="text-[10px] font-mono text-slate-300 bg-[#181a22] border border-[#282c3a] px-1.5 py-0.5 rounded">win32-x64</span>
                 <span id="upd-last-checked" class="text-slate-500">Not checked yet</span>
               </div>
@@ -3127,7 +3141,7 @@
               <div>
                 <h3 class="text-sm font-bold text-white tracking-tight flex items-center gap-2 flex-wrap">
                   AntigravityFlow
-                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v2.3.5 PRODUCTION</span>
+                  <span id="about-app-version" class="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">v3.0.0 PRODUCTION</span>
                 </h3>
                 <p class="text-[11px] text-slate-400 mt-0.5">Context-Aware Real-Time Dictation &amp; Multimodal AI Copilot for Windows</p>
               </div>
@@ -9419,6 +9433,21 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const img = await window.api?.readClipboardImage?.();
         if (img?.success && img.data_url) dashSetAttachment({ ...img, label: 'Pasted Image' });
       } catch (_) {}
+    });
+    document.getElementById('dash-chat-feed')?.addEventListener('click', (e) => {
+      const anchor = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!anchor) return;
+      const rawHref = String(anchor.getAttribute('href') || '').trim();
+      if (!rawHref || rawHref === '#') {
+        e.preventDefault();
+        return;
+      }
+      e.preventDefault();
+      if (/^https?:\/\//i.test(rawHref)) {
+        window.api?.openExternalUrl?.(rawHref);
+      } else if (/^file:\/\//i.test(rawHref) || /^[A-Za-z]:[\\/]/.test(rawHref)) {
+        window.api?.openArtifactFile?.(rawHref);
+      }
     });
     document.querySelectorAll('.dash-starter-chip').forEach((btn) => {
       btn.addEventListener('click', () => dashSubmitQuery(btn.dataset.dashStarter || ''));

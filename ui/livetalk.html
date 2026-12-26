@@ -49,8 +49,22 @@
       background: rgba(148, 163, 184, 0.22);
       border-radius: 999px;
     }
-    .selectable {
-      user-select: text;
+    .selectable,
+    .selectable *,
+    .lt-md-details,
+    .lt-md-details *,
+    .lt-bg-thought,
+    .lt-bg-step,
+    .lt-bg-step-out,
+    #lt-captions-list,
+    #lt-captions-list *,
+    #lt-approval-cmd {
+      user-select: text !important;
+      -webkit-user-select: text !important;
+    }
+    .selectable button {
+      user-select: none !important;
+      -webkit-user-select: none !important;
     }
     .lt-eq-bar {
       width: 2px;
@@ -193,6 +207,11 @@
           <span data-icon="pin" data-icon-class="w-3.5 h-3.5"></span>
         </button>
 
+        <!-- Copy Conversation Transcript -->
+        <button id="btn-lt-copy-transcript" type="button" class="w-7 h-7 rounded-full text-slate-400 hover:text-slate-200 hover:bg-white/[0.07] flex items-center justify-center cursor-pointer transition" title="Copy LiveTalk Transcript">
+          <span data-icon="copy" data-icon-class="w-3.5 h-3.5"></span>
+        </button>
+
         <!-- New Conversation (+) -->
         <button id="btn-lt-new-header" type="button" class="w-7 h-7 rounded-full text-slate-400 hover:text-slate-200 hover:bg-white/[0.07] flex items-center justify-center cursor-pointer transition" title="Start New Conversation">
           <span data-icon="plus" data-icon-class="w-3.5 h-3.5"></span>
@@ -259,10 +278,16 @@
 
         <!-- Subtle Expandable Cascade Written Details (Paths, Code, Cascade IDs) -->
         <div id="lt-details-wrap" class="hidden pt-1">
-          <button id="btn-lt-toggle-details" type="button" class="text-[11px] text-slate-400 hover:text-slate-200 inline-flex items-center gap-1 cursor-pointer">
-            <span data-icon="chevron-down" data-icon-class="w-3 h-3"></span>
-            <span id="lt-details-label">Show written Cascade response</span>
-          </button>
+          <div class="flex items-center justify-between gap-2">
+            <button id="btn-lt-toggle-details" type="button" class="text-[11px] text-slate-400 hover:text-slate-200 inline-flex items-center gap-1 cursor-pointer">
+              <span data-icon="chevron-down" data-icon-class="w-3 h-3"></span>
+              <span id="lt-details-label">Show written Cascade response</span>
+            </button>
+            <button id="btn-lt-copy-details" type="button" class="text-[10.5px] text-slate-400 hover:text-slate-200 inline-flex items-center gap-1 cursor-pointer" title="Copy written Cascade response">
+              <span data-icon="copy" data-icon-class="w-3 h-3"></span>
+              <span>Copy</span>
+            </button>
+          </div>
           <div id="lt-details-body" class="hidden mt-1.5 p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07] text-[12px] text-slate-300 lt-md-details"></div>
         </div>
       </div>
@@ -334,6 +359,8 @@
       const placeholder = document.getElementById('lt-placeholder');
       const detailsWrap = document.getElementById('lt-details-wrap');
       const btnToggleDetails = document.getElementById('btn-lt-toggle-details');
+      const btnCopyDetails = document.getElementById('btn-lt-copy-details');
+      const btnCopyTranscript = document.getElementById('btn-lt-copy-transcript');
       const detailsLabel = document.getElementById('lt-details-label');
       const detailsBody = document.getElementById('lt-details-body');
       const bgBox = document.getElementById('lt-bg-box');
@@ -1086,8 +1113,9 @@
         const hasRichDetails = /[`#\*\[\]\\/]|\b[0-9a-f]{8}-[0-9a-f]{4}-/i.test(md) || md.length > 140;
         if (!hasRichDetails) return;
         detailsWrap.classList.remove('hidden');
-        if (window.AFMarkdown && window.AFMarkdown.parseMarkdownWithMath) {
-          detailsBody.innerHTML = window.AFMarkdown.parseMarkdownWithMath(md);
+        if (window.AGMarkdown && window.AGMarkdown.parseMarkdownWithMath) {
+          detailsBody.innerHTML = window.AGMarkdown.parseMarkdownWithMath(md);
+          if (window.AGMarkdown.enhanceTables) window.AGMarkdown.enhanceTables(detailsBody);
         } else {
           detailsBody.textContent = md;
         }
@@ -1399,6 +1427,42 @@
         state.detailsOpen = !state.detailsOpen;
         detailsBody.classList.toggle('hidden', !state.detailsOpen);
         detailsLabel.textContent = state.detailsOpen ? 'Hide written Cascade response' : 'Show written Cascade response';
+      });
+
+      btnCopyDetails?.addEventListener('click', () => {
+        const txt = String(state.lastPlannerText || detailsBody?.innerText || '').trim();
+        if (!txt) return;
+        navigator.clipboard.writeText(txt);
+        btnCopyDetails.innerHTML = `${window.uiIcon('check', 'w-3 h-3 text-emerald-400')}<span>Copied</span>`;
+        setTimeout(() => {
+          btnCopyDetails.innerHTML = `${window.uiIcon('copy', 'w-3 h-3')}<span>Copy</span>`;
+        }, 1200);
+      });
+
+      btnCopyTranscript?.addEventListener('click', () => {
+        const lines = Array.from(captionsList.children || [])
+          .filter((el) => el && el !== placeholder && el.innerText && el.innerText.trim())
+          .map((el) => el.innerText.trim());
+        const combined = lines.join('\n\n') || String(state.lastPlannerText || '').trim();
+        if (!combined) return;
+        navigator.clipboard.writeText(combined);
+        btnCopyTranscript.innerHTML = window.uiIcon('check', 'w-3.5 h-3.5 text-emerald-400');
+        setTimeout(() => {
+          btnCopyTranscript.innerHTML = window.uiIcon('copy', 'w-3.5 h-3.5');
+        }, 1200);
+      });
+
+      transcriptArea?.addEventListener('click', (e) => {
+        const anchor = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (!anchor) return;
+        const rawHref = String(anchor.getAttribute('href') || '').trim();
+        e.preventDefault();
+        if (!rawHref || rawHref === '#') return;
+        if (/^https?:\/\//i.test(rawHref)) {
+          api.openExternalUrl?.(rawHref);
+        } else if (/^file:\/\//i.test(rawHref) || /^[A-Za-z]:[\\/]/.test(rawHref)) {
+          api.openArtifactFile?.(rawHref);
+        }
       });
 
       btnMute.addEventListener('click', () => {

@@ -4,12 +4,12 @@
 
 **Real-Time Voice Dictation, Encrypted Local Audio Vault & Multimodal AI Copilot for Google Antigravity on Windows**
 
-[![Version](https://img.shields.io/badge/version-v2.3.5-amber?style=for-the-badge)](https://github.com/AryansDevStudios/AntigravityFlow/releases/tag/v2.3.5)
+[![Version](https://img.shields.io/badge/version-v3.0.0-amber?style=for-the-badge)](https://github.com/AryansDevStudios/AntigravityFlow/releases/tag/v3.0.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20ARM64%20%7C%20x86-0078D6?style=for-the-badge&logo=windows)](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/AryansDevStudios/AntigravityFlow/build-windows.yml?branch=master&style=for-the-badge&label=Windows%20Build)](https://github.com/AryansDevStudios/AntigravityFlow/actions/workflows/build-windows.yml)
 [![License](https://img.shields.io/badge/license-MIT-emerald?style=for-the-badge)](LICENSE)
 
-[Download Latest Release](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest) · [Release Notes (v2.3.5)](RELEASE_NOTES.md) · [Technical Architecture & Dataflow](docs/ARCHITECTURE_AND_DATAFLOW.md) · [Changelog](CHANGELOG.md) · [API Catalog](docs/API_CATALOG.md)
+[Download Latest Release](https://github.com/AryansDevStudios/AntigravityFlow/releases/latest) · [Release Notes (v3.0.0)](RELEASE_NOTES.md) · [Technical Architecture & Dataflow](docs/ARCHITECTURE_AND_DATAFLOW.md) · [Changelog](CHANGELOG.md) · [API Catalog](docs/API_CATALOG.md)
 
 </div>
 
@@ -35,8 +35,12 @@
   - **Built-In AI Chat & Dictation Studio**: Full multi-turn **AI Chat** workspace synced with the floating AI panel, plus a dedicated **Dictation & Voice Studio** tab with Microsoft Edge Neural & instant on-device Windows SAPI voice selection and live previews.
   - **Unlimited Vault History, Retention & Accessibility**: Unlimited dictation storage with chronological date dividers and age/count retention rules, in-app toast notifications & confirmation modals, 3-level Dashboard Text Scale (`Ctrl` + `+`/`-`/`0`), reduced-motion support, keyboard shortcuts (`Ctrl+F`, `Ctrl+1..8`, `Esc`), live quota cards, CSV/Markdown exports, and redacted diagnostics (`.zip`).
 
-- **✦ Floating AntigravityFlow AI Window ([`ui/assistant.html`](ui/assistant.html))**
-  - **Decluttered Multimodal Workspace**: Streamlined composer with `Ctrl+V` screenshot/image paste, voice button next to Send, automatic agentic web search, persistent SQLite chat history (**Continue Chat**), reusable **Pinned Prompt Snippets**, dynamic per-model reasoning effort levels, syntax-highlighted code blocks (**Copy** / **▶ Run**), scrollable tables, and KaTeX math.
+- **🎙️ Native Full-Duplex Antigravity LiveTalk ([`livetalk_service.py`](livetalk_service.py), [`ui/livetalk.html`](ui/livetalk.html), [`ui/livetalk_ws.js`](ui/livetalk_ws.js))**
+  - **Real-Time Gemini Live Experience (`Win + Alt + L`)**: Streams 16 kHz WebAudio AEC microphone audio directly to Antigravity's native local `/voice/ws` binary protobuf relay (`jetski-voice-proto`) and plays back 24 kHz Talker audio with instant `clear_audio` barge-in, karaoke-synchronized live captions, custom **Vocabulary ASR hints**, 10 selectable voice personas (`Fola`..`Zephyr`), speed control (`0.75x`–`2x`), Cascade permission presets (`Turbo`/`Auto`/`Default`/`Review`), Live Background Thinking & Step Peek, written Cascade Markdown drawer, and 1-click transcript copying.
+- **⚡ Autonomous Desktop MCP Engine ([`mcp_desktop.py`](mcp_desktop.py), [`desktop_control.py`](desktop_control.py))**
+  - **Zero-Latency Stdio MCP Server (`antigravityflow_desktop`)**: Auto-registered in Antigravity `mcp_config.json` and hot-reloaded via `RefreshMcpServers` (`daemon.py --mcp-desktop`), delivering **inline JPEG Set-of-Mark (`0..1000` grid) screenshots**, zero-copy window-cropped vision (`window_only=True`), **zero-screenshot single-pass UIA clicking (`ControlFromHandle`)**, **1-turn compound click+type actions**, detached `desktop_launch`, non-black WebRTC webcam probing, targeted `WM_CLOSE`, OS media playback keys, self-foreground paste guards, and `flow.ps1` CLI fallback.
+- **✦ Floating AntigravityFlow AI Window ([`ui/assistant.html`](ui/assistant.html), [`ui/artifact-preview.html`](ui/artifact-preview.html))**
+  - **Decluttered Multimodal Workspace & Safe Artifact Viewer**: Streamlined composer with `Ctrl+V` screenshot/image paste, voice button next to Send, automatic agentic web search, persistent SQLite chat history (**Continue Chat**), reusable **Pinned Prompt Snippets**, dynamic per-model reasoning effort levels, syntax-highlighted code blocks (**Copy** / **▶ Run**), scrollable tables, KaTeX math, full selectable/copyable text + native right-click Copy/Paste context menus, disabled DevTools debug shortcuts in production, and a dedicated closeable **Artifact Preview Window** when opening clicked files or artifacts.
   - **Human-in-the-Loop Command Guardrails**: Runs silent hidden PowerShell/Python automation (`0`-second unlimited default timeout) with selectable safety modes (**Full Automation**, **Smart Review** requiring **Allow Run** on dangerous actions, or **Manual Approval**).
   - **Screen Vision & Hybrid Voice Replies**: Capture displays invisibly (`WDA_EXCLUDEFROMCAPTURE`) with monitor-aware `720p`-default presets, instant unthrottled text rendering, and natural Edge Neural / Windows Native TTS responses.
 
@@ -55,6 +59,7 @@ All shortcuts and activation modes (`both`, `hold`, `toggle`) can be customized 
 | **Dictate (Push-to-Talk)** | `Win + Alt` | Hold while speaking; release to transcribe & paste |
 | **Dictate (Hands-Free Toggle)** | `Win + Alt + H` | Tap to start listening; tap again to stop & paste |
 | **AntigravityFlow AI** | `Win + Ctrl` | Hold (`>= 320ms`) to speak to AI; quick tap (`< 320ms`) to focus prompt |
+| **Antigravity LiveTalk** | `Win + Alt + L` | Open or toggle full-duplex native Antigravity LiveTalk voice & screen assistant |
 | **Quick-Paste Last Dictation** | `Alt + V` | Pastes the most recent dictation at cursor |
 | **Undo Last Paste** | `Alt + Z` | Reverts the last auto-pasted dictation cleanly |
 
@@ -68,9 +73,9 @@ No Python or Node.js installation is required. Download the installer matching y
 
 | Architecture | Installer Asset |
 |---|---|
-| **Windows x64 (Standard)** | `AntigravityFlow-Installer-2.3.5-x64.exe` / `AntigravityFlow-Setup-2.3.5-x64.exe` |
-| **Windows ARM64 (Snapdragon / Surface)** | `AntigravityFlow-Setup-2.3.5-arm.exe` |
-| **Windows x86 (32-bit)** | `AntigravityFlow-Setup-2.3.5-x32.exe` |
+| **Windows x64 (Standard)** | `AntigravityFlow-Installer-3.0.0-x64.exe` / `AntigravityFlow-Setup-3.0.0-x64.exe` |
+| **Windows ARM64 (Snapdragon / Surface)** | `AntigravityFlow-Setup-3.0.0-arm.exe` |
+| **Windows x86 (32-bit)** | `AntigravityFlow-Setup-3.0.0-x32.exe` |
 
 > Running a newer installer updates existing installations in-place while preserving your local settings, vocabulary, macros, and encrypted recordings vault under `%APPDATA%\AntigravityFlow`.
 
@@ -127,7 +132,10 @@ Multi-architecture builds (`x64`, `arm64`, `ia32`) are also automated via GitHub
 ```text
 AntigravityFlow/
 ├── daemon.py                 # Background orchestrator: tray, hotkeys, HTTP control server (:48198), CLI
-├── assistant_service.py      # Multimodal AI loop, safety approvals, hidden shell exec, web search
+├── assistant_service.py      # Multimodal AI loop, safety approvals, hidden shell exec, zero-copy screen capture
+├── livetalk_service.py       # Native Antigravity /voice/ws client, Cascade watcher, MCP sync & flow.ps1 workspace
+├── desktop_control.py        # Per-Monitor DPI UIA engine, Set-of-Mark annotations, input/window/camera control
+├── mcp_desktop.py            # Zero-dependency stdio MCP server ('antigravityflow_desktop') with inline JPEG images
 ├── llm_refiner.py            # Local Language Server discovery, auth check & gRPC-Web inference
 ├── quota_service.py          # Auth-validated account plan & 5h/weekly quota telemetry
 ├── edge_tts_service.py       # Microsoft Edge Neural TTS synthesis & SHA-256 audio cache
@@ -149,12 +157,17 @@ AntigravityFlow/
 │   ├── ARCHITECTURE_AND_DATAFLOW.md  # Full end-to-end technical flow & protocol reference
 │   └── API_CATALOG.md        # Local gRPC-Web / Language Server endpoint reference
 └── ui/
-    ├── main.js               # Electron main, sandbox enforcement, IPC bridge, autostart & screen capture
+    ├── main.js               # Electron main, sandbox & DevTools hardening, context menus, IPC & updater bridge
     ├── updater.js            # Zero-API CDN manifest updater, ETag cache & SHA-256 verification
     ├── preload.js            # Context-isolated window.api preload script
-    ├── icons.js              # SVG icon system across Dashboard & Assistant views
+    ├── icons.js              # SVG icon system across Dashboard, Assistant, LiveTalk & Artifact Viewer
+    ├── markdown_helper.js    # Shared safe Markdown, KaTeX math, table & code highlighter utility
+    ├── livetalk_ws.js        # Direct pure-Node TLS client for local Antigravity /voice/ws streams
     ├── index.html            # Main dashboard, 8-step Quick Setup wizard, Settings & Privacy Vault
     ├── assistant.html        # Floating frosted-glass AI overlay with history drawer & pinned snippets
+    ├── livetalk.html         # Floating real-time Antigravity LiveTalk panel with captions & background steps
+    ├── artifact-preview.html # Native-framed closeable viewer for clicked text/code/markdown/image artifacts
+    ├── camera_probe.html     # Hidden WebRTC webcam selector skipping shuttered/black feeds
     └── package.json          # Electron 33, KaTeX, Marked & NSIS builder configuration
 ```
 
@@ -164,7 +177,7 @@ AntigravityFlow/
 
 - **DPAPI Encrypted Audio & Text Vault**: Dictation audio files (`recordings/*.enc` with `AFV2` header) and stored transcripts/chat messages (`AFV2T:` prefix) are encrypted locally with **Windows DPAPI + AES-256-GCM** (`crypto_audio.py`), surviving app updates and reinstalls under `%APPDATA%\AntigravityFlow`.
 - **Pre-Flight Secret Redaction**: API keys, Bearer tokens, JWTs, and `.env` credentials are automatically redacted before context or shell output reaches AI or exported diagnostics.
-- **Execution, Vision & Sandbox Guardrails**: Autonomous shell commands (`Full Automation` / `Smart Review` / `Manual Approval`) and Screen Vision can be toggled in Settings or the Assistant Policy drawer; Electron renderers run sandboxed under strict CSP with 256-bit authenticated localhost bridges.
+- **Execution, Vision & Sandbox Guardrails**: Autonomous shell commands (`Full Automation` / `Smart Review` / `Manual Approval`), LiveTalk permission presets (`Turbo` / `Auto` / `Default` / `Review`), and Screen Vision can be toggled in Settings or floating drawers; Electron renderers run sandboxed under strict CSP with disabled production DevTools (`F12`/`Ctrl+Shift+I`), safe closeable artifact previews, and 256-bit authenticated localhost bridges.
 
 ---
 

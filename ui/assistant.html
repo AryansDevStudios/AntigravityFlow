@@ -433,6 +433,25 @@
       max-width: 100%;
       overflow-wrap: anywhere;
       word-break: break-word;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .prose-assistant *,
+    .user-msg-bubble,
+    .user-msg-bubble *,
+    .thinking-panel .custom-scroll,
+    .code-block-wrapper pre,
+    .code-block-wrapper code,
+    .intel-code-box span,
+    .approval-cmd-pre {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .prose-assistant button,
+    .code-block-wrapper button,
+    .prose-assistant summary {
+      user-select: none;
+      -webkit-user-select: none;
     }
     .user-msg-bubble {
       font-size: var(--asst-font-size);
@@ -1414,7 +1433,12 @@
     <div class="relative max-w-full max-h-full flex flex-col items-center gap-2.5">
       <div class="flex items-center justify-between gap-4 w-full max-w-[90vw] px-2 text-[11px] text-slate-200">
         <span id="image-preview-caption" class="font-semibold truncate">Image Preview</span>
-        <span id="image-preview-meta" class="font-mono text-[10px] text-slate-400 shrink-0"></span>
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="image-preview-meta" class="font-mono text-[10px] text-slate-400"></span>
+          <button id="btn-close-image-modal-top" type="button" class="w-6 h-6 rounded-lg bg-white/10 hover:bg-rose-500/80 text-white flex items-center justify-center cursor-pointer transition" title="Close Preview (Esc)">
+            <span data-icon="x" data-icon-class="w-3.5 h-3.5"></span>
+          </button>
+        </div>
       </div>
       <img id="image-preview-modal-img" src="" alt="Preview" class="max-w-[92vw] max-h-[78vh] rounded-xl border border-amber-500/35 shadow-2xl object-contain bg-black/30">
       <button id="btn-close-image-modal" type="button" class="px-3.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold cursor-pointer shadow">Close Preview (Esc)</button>
@@ -1538,6 +1562,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     const imagePreviewCaption = document.getElementById('image-preview-caption');
     const imagePreviewMeta = document.getElementById('image-preview-meta');
     const btnCloseImageModal = document.getElementById('btn-close-image-modal');
+    const btnCloseImageModalTop = document.getElementById('btn-close-image-modal-top');
     const btnToggleHistory = document.getElementById('btn-toggle-history');
     const historyBackdrop = document.getElementById('history-backdrop');
     const historyDrawer = document.getElementById('history-drawer');
@@ -1570,9 +1595,35 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     if (btnCloseImageModal) {
       btnCloseImageModal.addEventListener('click', closeImagePreview);
     }
+    if (btnCloseImageModalTop) {
+      btnCloseImageModalTop.addEventListener('click', closeImagePreview);
+    }
     if (imagePreviewModal) {
       imagePreviewModal.addEventListener('click', (e) => {
         if (e.target === imagePreviewModal) closeImagePreview();
+      });
+    }
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && imagePreviewModal && !imagePreviewModal.classList.contains('hidden')) {
+        closeImagePreview();
+      }
+    });
+
+    if (chatStream) {
+      chatStream.addEventListener('click', (e) => {
+        const anchor = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (!anchor) return;
+        const rawHref = String(anchor.getAttribute('href') || '').trim();
+        if (!rawHref || rawHref === '#') {
+          e.preventDefault();
+          return;
+        }
+        e.preventDefault();
+        if (/^https?:\/\//i.test(rawHref)) {
+          if (window.api && window.api.openExternalUrl) window.api.openExternalUrl(rawHref);
+        } else if (/^file:\/\//i.test(rawHref) || /^[A-Za-z]:[\\/]/.test(rawHref)) {
+          if (window.api && window.api.openArtifactFile) window.api.openArtifactFile(rawHref);
+        }
       });
     }
     if (screenshotThumb) {
@@ -2478,7 +2529,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
                           ` : ''}
 
                           ${s.target && !s.command ? `
-                            <div class="font-mono text-[9px] truncate min-w-0 max-w-full" style="color: var(--text-muted);" title="${escapeHtml(s.target)}">Target: <span class="text-amber-400">${escapeHtml(s.target)}</span></div>
+                            <div class="font-mono text-[9px] truncate min-w-0 max-w-full" style="color: var(--text-muted);" title="${escapeHtml(s.target)}">Target: <button type="button" class="text-amber-400 hover:underline cursor-pointer bg-transparent border-0 p-0 font-mono text-[9px]" onclick="window.api?.openArtifactFile?.(this.textContent)">${escapeHtml(s.target)}</button></div>
                           ` : ''}
 
                           ${s.preview ? `
