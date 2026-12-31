@@ -15,6 +15,11 @@
 !macroend
 
 !macro customCheckAppRunning
+  ; electron-builder v26's FIND_PROCESS references $IsPowerShellAvailable, which CHECK_APP_RUNNING
+  ; only initializes in its non-custom branch; initialize it here so makensis -WX succeeds.
+  !ifmacrodef IS_POWERSHELL_AVAILABLE
+    !insertmacro IS_POWERSHELL_AVAILABLE
+  !endif
   ; Always close/kill AntigravityFlow.exe (UI) FIRST so its 10s daemon supervisor cannot
   ; respawn AntigravityFlowDaemon.exe right before file extraction overwrites _internal & EXE!
   !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
