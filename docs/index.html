@@ -1,0 +1,1605 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="AntigravityFlow — Real-time voice dictation, native full-duplex LiveTalk, encrypted local audio vault, and autonomous desktop MCP copilot for Google Antigravity on Windows.">
+  <meta name="theme-color" content="#090a0f">
+  <title>AntigravityFlow — Voice Dictation, LiveTalk &amp; AI Copilot for Windows</title>
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <style>
+    :root {
+      --bg: #08090e;
+      --bg-elev: #0f1118;
+      --bg-card: rgba(17, 20, 29, 0.72);
+      --bg-card-hover: rgba(24, 28, 40, 0.88);
+      --bg-glass: rgba(11, 13, 20, 0.78);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #f3f5f9;
+      --text-soft: #b2b9c9;
+      --text-muted: #7b8499;
+      --amber: #f59e0b;
+      --amber-bright: #fbbf24;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --amber-border: rgba(245, 158, 11, 0.32);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.13);
+      --emerald-border: rgba(16, 185, 129, 0.3);
+      --sky: #38bdf8;
+      --shadow-lg: 0 32px 80px -24px rgba(0, 0, 0, 0.78);
+      --grid-color: rgba(255, 255, 255, 0.032);
+      --kbd-bg: linear-gradient(180deg, #1d212d 0%, #12151e 100%);
+      --kbd-shadow: 0 3px 0 #07080c, inset 0 1px 0 rgba(255,255,255,0.08);
+      --radius: 20px;
+      --radius-sm: 12px;
+      --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    }
+
+    html.light {
+      --bg: #f6f7fb;
+      --bg-elev: #ffffff;
+      --bg-card: rgba(255, 255, 255, 0.86);
+      --bg-card-hover: #ffffff;
+      --bg-glass: rgba(248, 249, 252, 0.84);
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text: #0d111a;
+      --text-soft: #374151;
+      --text-muted: #64748b;
+      --amber: #d97706;
+      --amber-bright: #b45309;
+      --amber-soft: rgba(245, 158, 11, 0.12);
+      --amber-border: rgba(217, 119, 6, 0.28);
+      --emerald: #059669;
+      --emerald-soft: rgba(16, 185, 129, 0.11);
+      --emerald-border: rgba(5, 150, 105, 0.28);
+      --shadow-lg: 0 28px 70px -28px rgba(15, 23, 42, 0.18);
+      --grid-color: rgba(15, 23, 42, 0.04);
+      --kbd-bg: linear-gradient(180deg, #ffffff 0%, #e9edf4 100%);
+      --kbd-shadow: 0 3px 0 #cbd3e1, inset 0 1px 0 #ffffff;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.55;
+      overflow-x: hidden;
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+    }
+
+    /* Ambient studio backdrop */
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: -2;
+      background-image:
+        linear-gradient(var(--grid-color) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid-color) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 35%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 35%, transparent 100%);
+    }
+
+    .bg-glow {
+      position: fixed;
+      top: -180px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(1200px, 140vw);
+      height: 620px;
+      pointer-events: none;
+      z-index: -1;
+      background:
+        radial-gradient(ellipse 46% 52% at 50% 30%, rgba(245, 158, 11, 0.16), transparent 72%),
+        radial-gradient(ellipse 38% 42% at 72% 42%, rgba(16, 185, 129, 0.10), transparent 72%),
+        radial-gradient(ellipse 34% 38% at 28% 44%, rgba(56, 189, 248, 0.08), transparent 72%);
+      filter: blur(28px);
+    }
+
+    html.light .bg-glow {
+      opacity: 0.65;
+    }
+
+    .container {
+      width: min(1160px, 100% - 40px);
+      margin-inline: auto;
+    }
+
+    /* Navbar */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      background: var(--bg-glass);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      height: 68px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      border: 1px solid var(--amber-border);
+      box-shadow: 0 0 18px rgba(245, 158, 11, 0.25);
+    }
+
+    .brand-tag {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--amber-soft);
+      color: var(--amber-bright);
+      border: 1px solid var(--amber-border);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 0.88rem;
+      color: var(--text-soft);
+    }
+
+    .nav-links a {
+      transition: color 0.18s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .icon-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+      background: var(--bg-card-hover);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 12px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.16s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+      color: #0b0d12;
+      box-shadow: 0 10px 28px -8px rgba(245, 158, 11, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 14px 34px -8px rgba(245, 158, 11, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .btn-secondary {
+      background: var(--bg-card);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .btn-secondary:hover {
+      background: var(--bg-card-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-sm {
+      padding: 8px 14px;
+      font-size: 0.83rem;
+      border-radius: 10px;
+    }
+
+    .btn-lg {
+      padding: 13px 24px;
+      font-size: 0.96rem;
+      border-radius: 14px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 84px 0 56px;
+      text-align: center;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--text-soft);
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      margin-bottom: 24px;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--emerald);
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.18), 0 0 14px rgba(16, 185, 129, 0.75);
+    }
+
+    .status-pill .sep {
+      opacity: 0.35;
+    }
+
+    .hero h1 {
+      margin: 0 auto 20px;
+      max-width: 860px;
+      font-size: clamp(2.5rem, 5.8vw, 4.55rem);
+      line-height: 1.04;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+    }
+
+    .gradient-text {
+      background: linear-gradient(120deg, #fde68a 0%, #f59e0b 45%, #34d399 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    html.light .gradient-text {
+      background: linear-gradient(120deg, #b45309 0%, #d97706 48%, #059669 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-sub {
+      margin: 0 auto 32px;
+      max-width: 650px;
+      font-size: clamp(1rem, 1.5vw, 1.15rem);
+      color: var(--text-soft);
+      line-height: 1.65;
+    }
+
+    .hero-cta {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .hero-meta {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-bottom: 52px;
+    }
+
+    .hero-meta a:hover {
+      color: var(--amber-bright);
+    }
+
+    /* Interactive Showcase Window */
+    .showcase-wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      position: relative;
+    }
+
+    .showcase-frame {
+      border-radius: 24px;
+      border: 1px solid var(--border-strong);
+      background: linear-gradient(180deg, rgba(22, 25, 36, 0.92) 0%, rgba(12, 14, 21, 0.96) 100%);
+      box-shadow: var(--shadow-lg), 0 0 0 1px rgba(255, 255, 255, 0.03);
+      overflow: hidden;
+      text-align: left;
+    }
+
+    html.light .showcase-frame {
+      background: linear-gradient(180deg, #ffffff 0%, #f3f5fa 100%);
+    }
+
+    .showcase-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.16);
+      flex-wrap: wrap;
+    }
+
+    html.light .showcase-top {
+      background: rgba(15, 23, 42, 0.03);
+    }
+
+    .win-dots {
+      display: inline-flex;
+      gap: 7px;
+      align-items: center;
+    }
+
+    .win-dots span {
+      width: 11px;
+      height: 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    .win-dots span:nth-child(1) { background: #ef4444; opacity: 0.85; }
+    .win-dots span:nth-child(2) { background: #f59e0b; opacity: 0.85; }
+    .win-dots span:nth-child(3) { background: #10b981; opacity: 0.85; }
+
+    .showcase-tabs {
+      display: inline-flex;
+      padding: 4px;
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid var(--border);
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    html.light .showcase-tabs {
+      background: rgba(15, 23, 42, 0.05);
+    }
+
+    .s-tab {
+      padding: 6px 13px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-soft);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .s-tab.active {
+      background: var(--amber-soft);
+      color: var(--amber-bright);
+      box-shadow: inset 0 0 0 1px var(--amber-border);
+    }
+
+    .showcase-body {
+      padding: 32px;
+      min-height: 310px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .s-panel {
+      display: none;
+      animation: panelFade 0.28s ease;
+    }
+
+    .s-panel.active {
+      display: block;
+    }
+
+    @keyframes panelFade {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Demo 1: Dictation Pill */
+    .demo-dict-grid {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 24px;
+      align-items: center;
+    }
+
+    .mode-pills {
+      display: inline-flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .chip-btn {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-soft);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    html.light .chip-btn {
+      background: rgba(15, 23, 42, 0.04);
+    }
+
+    .chip-btn.active {
+      background: var(--emerald-soft);
+      color: var(--emerald);
+      border-color: var(--emerald-border);
+    }
+
+    .demo-editor {
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.24);
+      padding: 18px 20px;
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      line-height: 1.7;
+    }
+
+    html.light .demo-editor {
+      background: rgba(15, 23, 42, 0.03);
+    }
+
+    .demo-raw {
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      margin-bottom: 10px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .demo-output {
+      color: var(--text);
+      min-height: 54px;
+    }
+
+    .caret {
+      display: inline-block;
+      width: 2px;
+      height: 1.1em;
+      background: var(--emerald);
+      vertical-align: -2px;
+      margin-left: 2px;
+      animation: blink 1s steps(1) infinite;
+    }
+
+    @keyframes blink {
+      50% { opacity: 0; }
+    }
+
+    .eq-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 20px;
+      border-radius: 999px;
+      background: rgba(10, 12, 18, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.5), 0 0 24px rgba(16, 185, 129, 0.16);
+      color: #f8fafc;
+    }
+
+    .eq-bars {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 28px;
+    }
+
+    .eq-bars i {
+      display: block;
+      width: 4px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #34d399 0%, #f59e0b 100%);
+      animation: eqPulse 1.15s ease-in-out infinite;
+    }
+
+    .eq-bars i:nth-child(1) { height: 10px; animation-delay: 0.05s; }
+    .eq-bars i:nth-child(2) { height: 18px; animation-delay: 0.18s; }
+    .eq-bars i:nth-child(3) { height: 26px; animation-delay: 0.32s; }
+    .eq-bars i:nth-child(4) { height: 20px; animation-delay: 0.45s; }
+    .eq-bars i:nth-child(5) { height: 14px; animation-delay: 0.22s; }
+    .eq-bars i:nth-child(6) { height: 22px; animation-delay: 0.38s; }
+    .eq-bars i:nth-child(7) { height: 11px; animation-delay: 0.12s; }
+
+    @keyframes eqPulse {
+      0%, 100% { transform: scaleY(0.38); opacity: 0.72; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+
+    /* Demo 2: LiveTalk */
+    .demo-lt {
+      display: grid;
+      grid-template-columns: 180px 1fr;
+      gap: 28px;
+      align-items: center;
+    }
+
+    .lt-orb-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .lt-orb {
+      width: 112px;
+      height: 112px;
+      border-radius: 999px;
+      background:
+        radial-gradient(circle at 32% 30%, #fde68a 0%, #f59e0b 38%, rgba(16, 185, 129, 0.85) 75%, rgba(8, 12, 20, 0.9) 100%);
+      box-shadow: 0 0 0 10px rgba(245, 158, 11, 0.08), 0 0 44px rgba(245, 158, 11, 0.32);
+      animation: orbFloat 3.4s ease-in-out infinite;
+    }
+
+    @keyframes orbFloat {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-5px) scale(1.04); }
+    }
+
+    .lt-meta {
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      color: var(--text-muted);
+    }
+
+    .lt-chat {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .lt-bubble {
+      padding: 12px 15px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+
+    .lt-bubble.user {
+      background: rgba(255, 255, 255, 0.04);
+      align-self: flex-end;
+      max-width: 82%;
+    }
+
+    html.light .lt-bubble.user {
+      background: rgba(15, 23, 42, 0.05);
+    }
+
+    .lt-bubble.ai {
+      background: var(--amber-soft);
+      border-color: var(--amber-border);
+      max-width: 90%;
+    }
+
+    .lt-step {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      color: var(--emerald);
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      border: 1px solid var(--emerald-border);
+      width: fit-content;
+    }
+
+    /* Demo 3: MCP */
+    .demo-mcp {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .mcp-card {
+      border-radius: 14px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.22);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      line-height: 1.55;
+    }
+
+    html.light .mcp-card {
+      background: rgba(15, 23, 42, 0.03);
+    }
+
+    .mcp-name {
+      color: var(--amber-bright);
+      font-weight: 700;
+      margin-bottom: 8px;
+      display: block;
+    }
+
+    .mcp-ok {
+      color: var(--emerald);
+      margin-top: 8px;
+      display: block;
+      font-size: 0.72rem;
+    }
+
+    /* Sections */
+    .section {
+      padding: 78px 0;
+    }
+
+    .section-head {
+      text-align: center;
+      max-width: 680px;
+      margin: 0 auto 48px;
+    }
+
+    .eyebrow {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--amber-bright);
+      margin-bottom: 12px;
+    }
+
+    .section-head h2 {
+      margin: 0 0 12px;
+      font-size: clamp(1.9rem, 3.6vw, 2.8rem);
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      line-height: 1.1;
+    }
+
+    .section-head p {
+      margin: 0;
+      color: var(--text-soft);
+      font-size: 1rem;
+    }
+
+    /* Bento Grid */
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      position: relative;
+      border-radius: var(--radius);
+      padding: 26px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      transition: border-color 0.22s ease, transform 0.22s ease, background 0.22s ease;
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 50%), rgba(245, 158, 11, 0.10), transparent 46%);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+
+    .card:hover::before {
+      opacity: 1;
+    }
+
+    .card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+      background: var(--bg-card-hover);
+    }
+
+    .span-7 { grid-column: span 7; }
+    .span-5 { grid-column: span 5; }
+    .span-4 { grid-column: span 4; }
+    .span-6 { grid-column: span 6; }
+
+    .card-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--amber-soft);
+      border: 1px solid var(--amber-border);
+      color: var(--amber-bright);
+      margin-bottom: 18px;
+    }
+
+    .card-icon.green {
+      background: var(--emerald-soft);
+      border-color: var(--emerald-border);
+      color: var(--emerald);
+    }
+
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--text-soft);
+      font-size: 0.92rem;
+    }
+
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 16px;
+    }
+
+    .mini-tag {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+    }
+
+    html.light .mini-tag {
+      background: rgba(15, 23, 42, 0.04);
+    }
+
+    /* Shortcuts Deck */
+    .hk-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .hk-card {
+      padding: 20px;
+      border-radius: 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: all 0.2s ease;
+    }
+
+    .hk-card:hover {
+      border-color: var(--amber-border);
+      transform: translateY(-2px);
+    }
+
+    .kbd-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 8px;
+      color: var(--text);
+      background: var(--kbd-bg);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--kbd-shadow);
+    }
+
+    .hk-plus {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .hk-title {
+      font-weight: 700;
+      font-size: 0.96rem;
+    }
+
+    .hk-desc {
+      color: var(--text-soft);
+      font-size: 0.85rem;
+      margin: 0;
+    }
+
+    /* Security Strip */
+    .trust-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .trust-item {
+      padding: 22px;
+      border-radius: 18px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+
+    .trust-item strong {
+      display: block;
+      font-size: 0.96rem;
+      margin-bottom: 6px;
+    }
+
+    .trust-item span {
+      display: block;
+      color: var(--text-soft);
+      font-size: 0.84rem;
+    }
+
+    /* Downloads */
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .dl-card {
+      padding: 26px;
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+    }
+
+    .dl-card.featured {
+      border-color: var(--amber-border);
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.10) 0%, var(--bg-card) 70%);
+      box-shadow: 0 20px 52px -28px rgba(245, 158, 11, 0.55);
+    }
+
+    .dl-badge {
+      display: inline-block;
+      width: fit-content;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--amber-soft);
+      color: var(--amber-bright);
+      border: 1px solid var(--amber-border);
+      margin-bottom: 8px;
+    }
+
+    .dl-card h3 {
+      margin: 0 0 6px;
+      font-size: 1.18rem;
+    }
+
+    .dl-file {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      word-break: break-all;
+    }
+
+    /* CLI Box */
+    .cli-box {
+      border-radius: 18px;
+      border: 1px solid var(--border-strong);
+      background: #0c0e15;
+      color: #e2e8f0;
+      overflow: hidden;
+    }
+
+    .cli-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      background: rgba(255, 255, 255, 0.03);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: #94a3b8;
+    }
+
+    .cli-pre {
+      margin: 0;
+      padding: 18px 20px;
+      font-family: var(--font-mono);
+      font-size: 0.84rem;
+      line-height: 1.7;
+      overflow-x: auto;
+    }
+
+    .cli-c { color: #64748b; }
+    .cli-cmd { color: #fbbf24; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 34px 0 46px;
+      margin-top: 40px;
+      font-size: 0.84rem;
+      color: var(--text-muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .footer-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .footer-links a:hover {
+      color: var(--text);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: #111827;
+      color: #f8fafc;
+      border: 1px solid var(--emerald-border);
+      font-size: 0.82rem;
+      font-weight: 600;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.22s ease;
+      z-index: 100;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Scroll reveal */
+    .reveal {
+      opacity: 0;
+      transform: translateY(18px);
+      transition: opacity 0.55s ease, transform 0.55s ease;
+    }
+
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .eq-bars i, .lt-orb, .caret { animation: none !important; }
+      .reveal { opacity: 1; transform: none; transition: none; }
+      html { scroll-behavior: auto; }
+    }
+
+    @media (max-width: 980px) {
+      .span-7, .span-5, .span-4, .span-6 { grid-column: span 12; }
+      .hk-grid, .dl-grid, .demo-mcp { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .trust-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .demo-dict-grid, .demo-lt { grid-template-columns: 1fr; }
+      .demo-dict-grid .eq-pill { justify-self: start; }
+      .nav-links { display: none; }
+    }
+
+    @media (max-width: 640px) {
+      .hero { padding: 56px 0 36px; }
+      .showcase-body { padding: 20px; }
+      .hk-grid, .dl-grid, .trust-strip, .demo-mcp { grid-template-columns: 1fr; }
+      .container { width: min(1160px, 100% - 26px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <!-- Navbar -->
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="AntigravityFlow Home">
+        <img src="assets/icon.png" alt="AntigravityFlow Logo">
+        <span>AntigravityFlow</span>
+        <span class="brand-tag">v3.1.3</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#shortcuts">Shortcuts</a>
+        <a href="#security">Security</a>
+        <a href="#downloads">Downloads</a>
+        <a href="ARCHITECTURE_AND_DATAFLOW.md">Docs</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" title="Toggle Light / Dark theme" aria-label="Toggle theme">
+          <svg id="theme-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.3/AntigravityFlow-Installer-3.1.3-x64.exe">
+          Download
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="status-pill">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>v3.1.3 Released</span>
+          <span class="sep">•</span>
+          <span>Windows x64 / ARM64 / x86</span>
+          <span class="sep">•</span>
+          <span>Antigravity v2.43+ Ready</span>
+        </div>
+
+        <h1>
+          Speak once.<br>
+          <span class="gradient-text">Type everywhere. Automate everything.</span>
+        </h1>
+
+        <p class="hero-sub">
+          Real-time voice dictation, native full-duplex LiveTalk, DPAPI-encrypted local history, and autonomous Windows desktop MCP control — powered directly by your local Google Antigravity session.
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg" href="https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.3/AntigravityFlow-Installer-3.1.3-x64.exe">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Download for Windows (x64)</span>
+          </a>
+          <a class="btn btn-secondary btn-lg" href="https://github.com/AryansDevStudios/AntigravityFlow" target="_blank" rel="noopener">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.16c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.8 0c2.2-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+            <span>Star on GitHub</span>
+          </a>
+        </div>
+
+        <div class="hero-meta">
+          <span>MIT Open Source</span>
+          <span>·</span>
+          <span>Zero Python Required</span>
+          <span>·</span>
+          <a href="#downloads">ARM64 &amp; x86 builds</a>
+          <span>·</span>
+          <a href="https://github.com/AryansDevStudios/AntigravityFlow/releases/tag/v3.1.3" target="_blank" rel="noopener">Release notes</a>
+        </div>
+
+        <!-- Interactive Showcase -->
+        <div class="showcase-wrap">
+          <div class="showcase-frame">
+            <div class="showcase-top">
+              <div class="win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <div class="showcase-tabs" role="tablist" aria-label="Interactive Product Preview">
+                <button class="s-tab active" data-tab="dictate" role="tab" aria-selected="true">Voice Dictation</button>
+                <button class="s-tab" data-tab="livetalk" role="tab" aria-selected="false">LiveTalk</button>
+                <button class="s-tab" data-tab="mcp" role="tab" aria-selected="false">Desktop MCP</button>
+              </div>
+              <span class="lt-meta">127.0.0.1 · Local Hub</span>
+            </div>
+
+            <div class="showcase-body">
+              <!-- Tab 1: Dictation -->
+              <div class="s-panel active" id="panel-dictate">
+                <div class="demo-dict-grid">
+                  <div>
+                    <div class="mode-pills" aria-label="Hindi Output Mode">
+                      <button class="chip-btn active" data-mode="hinglish">Hinglish (Default)</button>
+                      <button class="chip-btn" data-mode="devanagari">Devanagari</button>
+                      <button class="chip-btn" data-mode="english">English</button>
+                    </div>
+                    <div class="demo-editor">
+                      <div class="demo-raw">
+                        <span>Spoken input:</span>
+                        <code>"um kal morning deploy karna hai new line bullet point check tests"</code>
+                      </div>
+                      <div class="demo-output" id="demo-dict-output">Kal morning deploy karna hai.<br>&bull; Check tests<span class="caret" aria-hidden="true"></span></div>
+                    </div>
+                  </div>
+                  <div class="eq-pill" aria-label="Listening equalizer pill preview">
+                    <div class="eq-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                    <span style="font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700;">HOLD WIN+ALT</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Tab 2: LiveTalk -->
+              <div class="s-panel" id="panel-livetalk">
+                <div class="demo-lt">
+                  <div class="lt-orb-box">
+                    <div class="lt-orb" aria-hidden="true"></div>
+                    <div class="mode-pills" style="justify-content:center; margin-bottom:0;">
+                      <button class="chip-btn active" data-voice="Fola">Fola</button>
+                      <button class="chip-btn" data-voice="Arlo">Arlo</button>
+                      <button class="chip-btn" data-voice="Cleo">Cleo</button>
+                      <button class="chip-btn" data-voice="Zephyr">Zephyr</button>
+                    </div>
+                    <span class="lt-meta" id="lt-voice-label">Voice: Fola · 24 kHz PCM</span>
+                  </div>
+                  <div class="lt-chat">
+                    <div class="lt-bubble user">“Lower Spotify volume to 25% and open my VS Code terminal.”</div>
+                    <span class="lt-step">● desktop_sound(app="Spotify", level=25) · 1 turn</span>
+                    <div class="lt-bubble ai">Done — Spotify is down to 25% and your VS Code window is focused.</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Tab 3: Desktop MCP -->
+              <div class="s-panel" id="panel-mcp">
+                <div class="demo-mcp">
+                  <div class="mcp-card">
+                    <span class="mcp-name">desktop_inspect</span>
+                    window_only: true<br>
+                    draw_grid: 0..1000<br>
+                    Set-of-Mark: 120 boxes
+                    <span class="mcp-ok">✓ Zero-copy RAM JPEG</span>
+                  </div>
+                  <div class="mcp-card">
+                    <span class="mcp-name">desktop_click</span>
+                    CUIAutomation8 two-phase<br>
+                    Fuzzy ASR matching<br>
+                    Compound click + type
+                    <span class="mcp-ok">✓ ~175 ms chrome scan</span>
+                  </div>
+                  <div class="mcp-card">
+                    <span class="mcp-name">desktop_sound / system</span>
+                    Speakers, Mic &amp; Mixer<br>
+                    Brightness &amp; Dark/Light<br>
+                    Quick Settings &amp; Taskbar
+                    <span class="mcp-ok">✓ Native CoreAudio COM</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features Bento -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Capabilities</span>
+          <h2>Built for speed, privacy, and real Windows workflows</h2>
+          <p>A lightweight Python daemon paired with a sandboxed Electron dashboard and floating AI overlays — zero cloud middleware in between.</p>
+        </div>
+
+        <div class="bento">
+          <article class="card span-7 reveal">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            </div>
+            <h3>Dual-Lane Global Voice Engine</h3>
+            <p>Hold or toggle to dictate cleanly into any app with filler cleanup, vocabulary rules, speech macros, spoken directives (<em>“new line”</em>, <em>“bullet point”</em>, <em>“scratch that”</em>), and per-app profiles for Code, Docs, and Chat.</p>
+            <div class="tag-row">
+              <span class="mini-tag">Unicode SendInput</span>
+              <span class="mini-tag">Clipboard-safe</span>
+              <span class="mini-tag">Live equalizer pill</span>
+              <span class="mini-tag">Alt+Z undo</span>
+            </div>
+          </article>
+
+          <article class="card span-5 reveal">
+            <div class="card-icon green">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            </div>
+            <h3>Hinglish-First Hindi Modes</h3>
+            <p>Switch seamlessly between natural <strong>Hinglish</strong> (default), full <strong>Devanagari</strong>, or direct <strong>English</strong> translation — backed by an instant offline transliterator fallback.</p>
+            <div class="tag-row">
+              <span class="mini-tag">Hinglish</span>
+              <span class="mini-tag">देवनागरी</span>
+              <span class="mini-tag">English</span>
+            </div>
+          </article>
+
+          <article class="card span-4 reveal">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M3 10v2a9 9 0 0 0 18 0v-2"/><path d="M8 22h8"/></svg>
+            </div>
+            <h3>Native Antigravity LiveTalk</h3>
+            <p>Full-duplex <code>/voice/ws</code> audio (<code>jetski-voice-proto</code>) with 16 kHz AEC mic up, 24 kHz voice down, instant barge-in, 10 personas, speed presets (<code>0.75x–2x</code>), and live karaoke captions.</p>
+          </article>
+
+          <article class="card span-4 reveal">
+            <div class="card-icon green">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </div>
+            <h3>Autonomous Desktop MCP</h3>
+            <p>Zero-dependency stdio MCP server exposing Set-of-Mark vision, fast two-phase <code>CUIAutomation8</code> clicking, per-app Volume Mixer, brightness, theme, UWP launching, and safe webcam probing.</p>
+          </article>
+
+          <article class="card span-4 reveal">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+            </div>
+            <h3>In-App Sign-In &amp; v2.43+ Ready</h3>
+            <p>Native Google OAuth sign-in right inside AntigravityFlow, full HTTP &amp; HTTPS Hub compatibility, PID-reuse guards, and an isolated standalone fallback that never interferes with Antigravity.</p>
+          </article>
+
+          <article class="card span-6 reveal">
+            <div class="card-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8h6.1l-4.9 3.6 1.9 5.8L12 14.6 7 18.2l1.9-5.8L4 8.8h6.1L12 3z"/></svg>
+            </div>
+            <h3>Floating AI Overlay &amp; Artifact Viewer</h3>
+            <p>Paste screenshots, run syntax-highlighted scripts (<strong>▶ Run</strong>), browse persistent SQLite chats, pin prompts, read KaTeX math &amp; tables, and inspect files in a dedicated closeable viewer window.</p>
+          </article>
+
+          <article class="card span-6 reveal">
+            <div class="card-icon green">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+            </div>
+            <h3>Edge Neural TTS &amp; Offline Fallback</h3>
+            <p>Crisp Microsoft Edge Neural voices cached by SHA-256 hash, paired with automatic local <code>faster-whisper</code> and Windows <code>System.Speech</code> fallback when offline.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Shortcuts -->
+    <section class="section" id="shortcuts">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Default Hotkeys</span>
+          <h2>Instant muscle memory across every app</h2>
+          <p>Every shortcut and activation mode (<code>both</code>, <code>hold</code>, <code>toggle</code>) can be customized in General Settings.</p>
+        </div>
+
+        <div class="hk-grid">
+          <div class="hk-card reveal">
+            <div class="kbd-row"><kbd>Win</kbd><span class="hk-plus">+</span><kbd>Alt</kbd></div>
+            <div class="hk-title">Dictate (Push-to-Talk)</div>
+            <p class="hk-desc">Hold while speaking; release to transcribe, refine, and insert at your cursor.</p>
+          </div>
+          <div class="hk-card reveal">
+            <div class="kbd-row"><kbd>Win</kbd><span class="hk-plus">+</span><kbd>Alt</kbd><span class="hk-plus">+</span><kbd>H</kbd></div>
+            <div class="hk-title">Dictate (Hands-Free Toggle)</div>
+            <p class="hk-desc">Tap once to start listening continuously; tap again to finalize and paste.</p>
+          </div>
+          <div class="hk-card reveal">
+            <div class="kbd-row"><kbd>Win</kbd><span class="hk-plus">+</span><kbd>Ctrl</kbd></div>
+            <div class="hk-title">AntigravityFlow AI</div>
+            <p class="hk-desc">Hold (320ms+) to speak to AI, or quick-tap to summon and focus the prompt box.</p>
+          </div>
+          <div class="hk-card reveal">
+            <div class="kbd-row"><kbd>Win</kbd><span class="hk-plus">+</span><kbd>Alt</kbd><span class="hk-plus">+</span><kbd>L</kbd></div>
+            <div class="hk-title">Antigravity LiveTalk</div>
+            <p class="hk-desc">Launch or toggle the full-duplex voice &amp; Windows desktop automation call.</p>
+          </div>
+          <div class="hk-card reveal">
+            <div class="kbd-row"><kbd>Alt</kbd><span class="hk-plus">+</span><kbd>V</kbd></div>
+            <div class="hk-title">Quick-Paste Last Dictation</div>
+            <p class="hk-desc">Re-paste your most recent transcript anywhere without losing your clipboard.</p>
+          </div>
+          <div class="hk-card reveal">
+            <div class="kbd-row"><kbd>Alt</kbd><span class="hk-plus">+</span><kbd>Z</kbd></div>
+            <div class="hk-title">Undo Last Paste</div>
+            <p class="hk-desc">Cleanly revert the last auto-pasted dictation with one tap.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security & Privacy -->
+    <section class="section" id="security">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Privacy &amp; Architecture</span>
+          <h2>Local-first encryption and strict sandbox boundaries</h2>
+          <p>Your recordings, transcripts, and chat history stay encrypted on your machine under Windows user-scoped protection.</p>
+        </div>
+
+        <div class="trust-strip">
+          <div class="trust-item reveal">
+            <strong>DPAPI + AES-256-GCM</strong>
+            <span>Recordings (<code>AFV2</code>) and stored text (<code>AFV2T:</code>) stay encrypted across updates and reinstalls.</span>
+          </div>
+          <div class="trust-item reveal">
+            <strong>Secret Redaction</strong>
+            <span>API keys, JWTs, Bearer tokens, and <code>.env</code> credentials are scrubbed before prompts or diagnostics exports.</span>
+          </div>
+          <div class="trust-item reveal">
+            <strong>Hardened Local Bridge</strong>
+            <span>256-bit token authentication, Origin rejections, sandboxed renderers, and strict CSP everywhere.</span>
+          </div>
+          <div class="trust-item reveal">
+            <strong>Human-in-the-Loop Safety</strong>
+            <span>Choose Full Automation, Smart Review, or Manual Approval for shell commands and LiveTalk actions.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Downloads -->
+    <section class="section" id="downloads">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Get AntigravityFlow v3.1.3</span>
+          <h2>Standalone installers for every Windows PC</h2>
+          <p>No Python or Node.js required. Updates install in-place while preserving your vault, settings, vocabulary, and macros.</p>
+        </div>
+
+        <div class="dl-grid">
+          <div class="dl-card featured reveal">
+            <div>
+              <span class="dl-badge">Recommended</span>
+              <h3>Windows x64 (Standard)</h3>
+              <p style="color:var(--text-soft); font-size:0.88rem; margin:0 0 10px;">Intel Core &amp; AMD Ryzen 64-bit PCs running Windows 10/11.</p>
+              <div class="dl-file">AntigravityFlow-Installer-3.1.3-x64.exe</div>
+            </div>
+            <a class="btn btn-primary" href="https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.3/AntigravityFlow-Installer-3.1.3-x64.exe">Download x64 Installer</a>
+          </div>
+
+          <div class="dl-card reveal">
+            <div>
+              <span class="dl-badge" style="background:var(--emerald-soft); color:var(--emerald); border-color:var(--emerald-border);">ARM64</span>
+              <h3>Windows ARM64</h3>
+              <p style="color:var(--text-soft); font-size:0.88rem; margin:0 0 10px;">Qualcomm Snapdragon X, Surface Pro 11 &amp; Copilot+ PCs.</p>
+              <div class="dl-file">AntigravityFlow-Setup-3.1.3-arm.exe</div>
+            </div>
+            <a class="btn btn-secondary" href="https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.3/AntigravityFlow-Setup-3.1.3-arm.exe">Download ARM64 Setup</a>
+          </div>
+
+          <div class="dl-card reveal">
+            <div>
+              <span class="dl-badge" style="background:rgba(255,255,255,0.06); color:var(--text-soft); border-color:var(--border-strong);">Legacy x86</span>
+              <h3>Windows 32-bit</h3>
+              <p style="color:var(--text-soft); font-size:0.88rem; margin:0 0 10px;">32-bit Intel / AMD systems on Windows 10.</p>
+              <div class="dl-file">AntigravityFlow-Setup-3.1.3-x32.exe</div>
+            </div>
+            <a class="btn btn-secondary" href="https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.3/AntigravityFlow-Setup-3.1.3-x32.exe">Download x86 Setup</a>
+          </div>
+        </div>
+
+        <div class="cli-box reveal">
+          <div class="cli-bar">
+            <span>Run from source · PowerShell</span>
+            <button id="copy-cli" class="btn btn-secondary btn-sm" type="button" style="padding:4px 10px; font-size:0.74rem;">Copy</button>
+          </div>
+          <pre class="cli-pre" id="cli-code"><span class="cli-c"># Requires Windows 10/11, Python 3.11+, Node.js 20+ &amp; Google Antigravity</span>
+<span class="cli-cmd">git clone</span> https://github.com/AryansDevStudios/AntigravityFlow.git
+<span class="cli-cmd">cd</span> AntigravityFlow
+<span class="cli-cmd">pip install</span> -r requirements.txt
+<span class="cli-cmd">npm --prefix</span> ui install
+.\run.bat</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        Built by <a href="https://github.com/AryansDevStudios" target="_blank" rel="noopener" style="color:var(--text); font-weight:600;">AryansDevStudios</a>
+        · Powered by <a href="https://antigravity.google" target="_blank" rel="noopener" style="color:var(--amber-bright);">Google Antigravity</a>
+        · MIT License
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/AryansDevStudios/AntigravityFlow/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/AryansDevStudios/AntigravityFlow/blob/master/RELEASE_NOTES.md" target="_blank" rel="noopener">Release Notes</a>
+        <a href="ARCHITECTURE_AND_DATAFLOW.md">Architecture</a>
+        <a href="API_CATALOG.md">API Catalog</a>
+        <a href="https://github.com/AryansDevStudios/AntigravityFlow/blob/master/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">Copied to clipboard</div>
+
+  <script>
+    (function () {
+      // Theme toggle (persisted)
+      const root = document.documentElement;
+      const themeBtn = document.getElementById('theme-toggle');
+      const savedTheme = localStorage.getItem('agf-landing-theme');
+      if (savedTheme === 'light') {
+        root.classList.remove('dark');
+        root.classList.add('light');
+      }
+      function updateThemeIcon() {
+        const icon = document.getElementById('theme-icon');
+        if (!icon) return;
+        const isLight = root.classList.contains('light');
+        icon.innerHTML = isLight
+          ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
+          : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>';
+      }
+      updateThemeIcon();
+      themeBtn?.addEventListener('click', () => {
+        const toLight = !root.classList.contains('light');
+        root.classList.toggle('light', toLight);
+        root.classList.toggle('dark', !toLight);
+        localStorage.setItem('agf-landing-theme', toLight ? 'light' : 'dark');
+        updateThemeIcon();
+      });
+
+      // Showcase tabs
+      const tabs = document.querySelectorAll('.s-tab');
+      const panels = document.querySelectorAll('.s-panel');
+      tabs.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-tab');
+          tabs.forEach((t) => {
+            const on = t === btn;
+            t.classList.toggle('active', on);
+            t.setAttribute('aria-selected', String(on));
+          });
+          panels.forEach((p) => {
+            p.classList.toggle('active', p.id === `panel-${target}`);
+          });
+        });
+      });
+
+      // Dictation mode preview switcher
+      const modeOutputs = {
+        hinglish: 'Kal morning deploy karna hai.<br>&bull; Check tests<span class="caret" aria-hidden="true"></span>',
+        devanagari: 'कल मॉर्निंग डिप्लॉय करना है।<br>&bull; टेस्ट चेक करें<span class="caret" aria-hidden="true"></span>',
+        english: 'We need to deploy tomorrow morning.<br>&bull; Check tests<span class="caret" aria-hidden="true"></span>',
+      };
+      const dictOut = document.getElementById('demo-dict-output');
+      document.querySelectorAll('[data-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b === btn));
+          const key = btn.getAttribute('data-mode');
+          if (dictOut && modeOutputs[key]) dictOut.innerHTML = modeOutputs[key];
+        });
+      });
+
+      // LiveTalk persona switcher
+      const voiceLabel = document.getElementById('lt-voice-label');
+      document.querySelectorAll('[data-voice]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-voice]').forEach((b) => b.classList.toggle('active', b === btn));
+          const v = btn.getAttribute('data-voice');
+          if (voiceLabel) voiceLabel.textContent = `Voice: ${v} · 24 kHz PCM`;
+        });
+      });
+
+      // Subtle card pointer glow
+      document.querySelectorAll('.card').forEach((card) => {
+        card.addEventListener('pointermove', (e) => {
+          const rect = card.getBoundingClientRect();
+          card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+          card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+        });
+      });
+
+      // Copy CLI block
+      const toast = document.getElementById('toast');
+      let toastTimer = null;
+      function showToast(msg) {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+      }
+      document.getElementById('copy-cli')?.addEventListener('click', async () => {
+        const cmd = [
+          'git clone https://github.com/AryansDevStudios/AntigravityFlow.git',
+          'cd AntigravityFlow',
+          'pip install -r requirements.txt',
+          'npm --prefix ui install',
+          '.\\run.bat',
+        ].join('\n');
+        try {
+          await navigator.clipboard.writeText(cmd);
+          showToast('Quick-start commands copied');
+        } catch (_) {
+          showToast('Select the commands to copy');
+        }
+      });
+
+      // Scroll reveal
+      if ('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach((ent) => {
+            if (ent.isIntersecting) {
+              ent.target.classList.add('visible');
+              io.unobserve(ent.target);
+            }
+          });
+        }, { threshold: 0.12 });
+        document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
+      } else {
+        document.querySelectorAll('.reveal').forEach((el) => el.classList.add('visible'));
+      }
+    })();
+  </script>
+</body>
+</html>
