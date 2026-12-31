@@ -3,7 +3,7 @@ const path = require('path');
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const DEFAULT_REPO = 'AryansDevStudios/AntigravityFlow';
 const UPDATE_MANIFEST_FILENAME = 'update-manifest.json';
@@ -1045,7 +1045,23 @@ function createUpdater({
     });
   }
 
-  function spawnDetachedWindowsUpdateHelper({ installerPath, appExePath, relaunch = true, silent = false }) {
+  function resolveWindowsPowerShellExe() {
+    const winDir = process.env.WINDIR || process.env.SystemRoot || 'C:\\Windows';
+    const fullPath = path.join(winDir, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    return fs.existsSync(fullPath) ? fullPath : 'powershell.exe';
+  }
+
+  function quoteWin32Arg(val) {
+    const s = String(val === undefined || val === null ? '' : val);
+    if (!s.length) return '""';
+    return `"${s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+  }
+
+  function quotePowerShellSingle(val) {
+    return `'${String(val === undefined || val === null ? '' : val).replace(/'/g, "''")}'`;
+  }
+
+  function spawnDetachedWindowsUpdateHelper({ installerPath, appExePath, relaunch = true, silent = true, sync = false }) {
     if (!fs.existsSync(updatesDir)) {
       fs.mkdirSync(updatesDir, { recursive: true });
     }
@@ -1060,7 +1076,7 @@ function createUpdater({
       '  [string]$InstallDir = "",',
       '  [string]$LogFile = "",',
       '  [int]$Relaunch = 1,',
-      '  [int]$Silent = 0',
+      '  [int]$Silent = 1',
       ')',
       '$ErrorActionPreference = "SilentlyContinue"',
       'Set-Location $env:TEMP',
@@ -1083,7 +1099,7 @@ function createUpdater({
       '    try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch {}',
       '  }',
       '}',
-      'Write-UpdLog "Waiting for ParentPid=$ParentPid and AntigravityFlowDaemon to exit (Silent=$Silent)"',
+      'Write-UpdLog "Waiting for ParentPid=$ParentPid and AntigravityFlowDaemon to exit (Silent=$Silent, Relaunch=$Relaunch)"',
       '$waitStart = Get-Date',
       '$deadline = $waitStart.AddSeconds(10)',
       'while ((Get-Date) -lt $deadline) {',
@@ -1100,22 +1116,23 @@ function createUpdater({
       'if ($Silent -ne 1) {',
       '  Write-UpdLog "Launching installer visibly: $Installer"',
       '  $proc = $null',
-      '  try { $proc = Start-Process -FilePath $Installer -WorkingDirectory $env:TEMP -PassThru } catch { $proc = $null }',
+      '  try { $proc = Start-Process -FilePath $Installer -WorkingDirectory $env:TEMP -PassThru } catch { Write-UpdLog "Visible launch error: $_"; $proc = $null }',
       '  if (-not $proc) {',
       '    Write-UpdLog "Start-Process returned null; falling back to cmd start"',
       '    Start-Process -FilePath "$env:WINDIR\\System32\\cmd.exe" -ArgumentList @("/c", "start", """""", ("`"" + $Installer + "`"")) -WorkingDirectory $env:TEMP -WindowStyle Hidden',
       '  }',
       '  exit 0',
       '}',
-      'Write-UpdLog "Running silent installer: $Installer /S"',
-      '$proc = Start-Process -FilePath $Installer -ArgumentList "/S" -WorkingDirectory $env:TEMP -Wait -PassThru',
+      'Write-UpdLog "Running silent installer: $Installer /S --updated"',
+      '$proc = $null',
+      'try { $proc = Start-Process -FilePath $Installer -ArgumentList @("/S", "--updated") -WorkingDirectory $env:TEMP -Wait -PassThru } catch { Write-UpdLog "Silent pass 1 error: $_"; $proc = $null }',
       '$code = if ($proc) { [int]$proc.ExitCode } else { -1 }',
       'Write-UpdLog "First silent pass ExitCode=$code"',
       'if ($code -ne 0) {',
       '  Stop-AppLocks $InstallDir',
       '  Start-Sleep -Milliseconds 1200',
       '  Write-UpdLog "Retrying silent installer pass 2"',
-      '  $proc = Start-Process -FilePath $Installer -ArgumentList "/S" -WorkingDirectory $env:TEMP -Wait -PassThru',
+      '  try { $proc = Start-Process -FilePath $Installer -ArgumentList @("/S", "--updated") -WorkingDirectory $env:TEMP -Wait -PassThru } catch { Write-UpdLog "Silent pass 2 error: $_"; $proc = $null }',
       '  $code = if ($proc) { [int]$proc.ExitCode } else { -1 }',
       '  Write-UpdLog "Second silent pass ExitCode=$code"',
       '}',
@@ -1139,52 +1156,87 @@ function createUpdater({
     ].join('\r\n');
 
     fs.writeFileSync(helperPath, psScript, 'utf8');
+    // Launch apply_update.ps1 via a short-lived non-detached PowerShell Start-Process call.
+    // On Windows, spawning powershell.exe directly with detached:true exits immediately (code 0)
+    // without executing -File, whereas Start-Process cleanly detaches and survives app.exit(0).
+    const psExe = resolveWindowsPowerShellExe();
+    const argLine = [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-WindowStyle',
+      'Hidden',
+      '-File',
+      helperPath,
+      '-Installer',
+      installerPath,
+      '-ParentPid',
+      String(process.pid),
+      '-AppExe',
+      appExePath || '',
+      '-InstallDir',
+      installDir || '',
+      '-LogFile',
+      logPath,
+      '-Relaunch',
+      relaunch ? '1' : '0',
+      '-Silent',
+      silent ? '1' : '0',
+    ].map(quoteWin32Arg).join(' ');
+    const launchCmd = [
+      "$ErrorActionPreference = 'Stop'",
+      `Start-Process -FilePath ${quotePowerShellSingle(psExe)} -WindowStyle Hidden -WorkingDirectory ${quotePowerShellSingle(updatesDir)} -ArgumentList ${quotePowerShellSingle(argLine)}`,
+    ].join('\r\n');
+    const encodedLaunch = Buffer.from(launchCmd, 'utf16le').toString('base64');
+    const launcherArgs = [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-WindowStyle',
+      'Hidden',
+      '-EncodedCommand',
+      encodedLaunch,
+    ];
+
+    if (sync) {
+      try {
+        const res = spawnSync(psExe, launcherArgs, {
+          cwd: updatesDir,
+          detached: false,
+          stdio: 'ignore',
+          windowsHide: true,
+          timeout: 3000,
+        });
+        return !res.error && res.status === 0;
+      } catch (_) {
+        return false;
+      }
+    }
+
     return new Promise((resolve) => {
       let settled = false;
+      let child = null;
       const done = (ok) => {
         if (settled) return;
         settled = true;
         resolve(ok);
       };
-      const timer = setTimeout(() => done(true), 1200);
+      const timer = setTimeout(() => {
+        try { if (child) child.kill(); } catch (_) {}
+        done(false);
+      }, 4500);
       try {
-        const child = spawn(
-          'powershell.exe',
-          [
-            '-NoProfile',
-            '-NonInteractive',
-            '-ExecutionPolicy',
-            'Bypass',
-            '-WindowStyle',
-            'Hidden',
-            '-File',
-            helperPath,
-            '-Installer',
-            installerPath,
-            '-ParentPid',
-            String(process.pid),
-            '-AppExe',
-            appExePath || '',
-            '-InstallDir',
-            installDir || '',
-            '-LogFile',
-            logPath,
-            '-Relaunch',
-            relaunch ? '1' : '0',
-            '-Silent',
-            silent ? '1' : '0',
-          ],
-          {
-            cwd: updatesDir,
-            detached: true,
-            stdio: 'ignore',
-            windowsHide: true,
-          }
-        );
-        child.once('spawn', () => {
+        child = spawn(psExe, launcherArgs, {
+          cwd: updatesDir,
+          detached: false,
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+        child.once('exit', (code) => {
           clearTimeout(timer);
-          try { child.unref(); } catch (_) {}
-          done(true);
+          done(code === 0);
         });
         child.once('error', () => {
           clearTimeout(timer);
@@ -1197,7 +1249,7 @@ function createUpdater({
     });
   }
 
-  async function installUpdate({ interactive = true, silent = false, relaunch = true } = {}) {
+  async function installUpdate({ interactive = false, silent = true, relaunch = true } = {}) {
     const filePath = state.downloadedFilePath;
     if (!filePath || !fs.existsSync(filePath)) {
       return { success: false, error: 'Downloaded installer file is missing. Please download the update again.' };
@@ -1236,8 +1288,8 @@ function createUpdater({
       }
     }
 
-    // Packaged production build: wait until UI + daemon close cleanly, then launch downloaded installer .exe
-    const useSilent = Boolean(silent && !interactive);
+    // Packaged production build: wait until UI + daemon close cleanly, then run silent NSIS in-place upgrade (+ relaunch)
+    const useSilent = interactive ? false : Boolean(silent);
     broadcast({ status: 'installing', installOnQuitPending: false });
     try {
       const exePath = app.getPath('exe');
@@ -1279,13 +1331,13 @@ function createUpdater({
       if (!fs.existsSync(state.downloadedFilePath) || !verifyPeExecutableHeader(state.downloadedFilePath)) {
         return false;
       }
-      spawnDetachedWindowsUpdateHelper({
+      return spawnDetachedWindowsUpdateHelper({
         installerPath: state.downloadedFilePath,
         appExePath: app.getPath('exe'),
         relaunch: false,
         silent: true,
-      }).catch(() => {});
-      return true;
+        sync: true,
+      });
     } catch (_) {
       return false;
     }

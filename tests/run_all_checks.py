@@ -1407,6 +1407,14 @@ def test_pill_text_fit_and_silent_updater():
     assert "Stop-AppLocks" in upd_src and "-WorkingDirectory $env:TEMP" in upd_src
     assert "spawn(filePath, []" not in upd_src, "Interactive installs must not use bare spawn() before UI/daemon exit"
     assert "Unblock-File" in upd_src and "-Silent" in upd_src
+    assert "detached: false" in upd_src and "-EncodedCommand" in upd_src and "Start-Process -FilePath" in upd_src
+    assert '"--updated"' in upd_src and '"/S"' in upd_src
+    assert "installUpdate({ interactive = false, silent = true, relaunch = true } = {})" in upd_src
+    idx_src = Path("ui/index.html").read_text(encoding="utf-8")
+    assert "getElementById('btn-install-update')?.addEventListener('click', () => triggerInstallUpdate(true))" in idx_src
+    assert "getElementById('btn-banner-install')?.addEventListener('click', () => triggerInstallUpdate(true))" in idx_src
+    assert "getElementById('btn-modal-upd-install')?.addEventListener('click', () => triggerInstallUpdate(true))" in idx_src
+    assert "getElementById('btn-install-update-wizard')?.addEventListener('click', () => triggerInstallUpdate(false))" in idx_src
     nsh_src = Path("ui/installer.nsh").read_text(encoding="utf-8")
     assert "AntigravityFlowDaemon.exe" in nsh_src and "customInit" in nsh_src
 
