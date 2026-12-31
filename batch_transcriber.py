@@ -132,7 +132,7 @@ def _transcribe_single_segment(
     conn_stream = None
     conn_sender = None
     try:
-        conn_stream = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=timeout)
+        conn_stream = llm_refiner.open_local_connection(port, timeout=timeout)
         conn_stream.request(
             "POST",
             "/exa.language_server_pb.LanguageServerService/StreamAudioTranscription",
@@ -167,7 +167,7 @@ def _transcribe_single_segment(
             return ""
 
         # 2. Rapid batch burst of audio chunks (16KB chunks ~ 512ms of audio per chunk)
-        conn_sender = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=timeout)
+        conn_sender = llm_refiner.open_local_connection(port, timeout=timeout)
         chunk_path = "/exa.language_server_pb.LanguageServerService/SendAudioChunk"
         chunk_size = 16384
         seq = 0
@@ -182,7 +182,7 @@ def _transcribe_single_segment(
                     conn_sender.close()
                 except Exception:
                     pass
-                conn_sender = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=timeout)
+                conn_sender = llm_refiner.open_local_connection(port, timeout=timeout)
                 conn_sender.request("POST", path_str, body=frame_bytes, headers=headers)
                 conn_sender.getresponse().read()
 

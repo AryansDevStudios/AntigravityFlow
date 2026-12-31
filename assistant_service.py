@@ -1243,7 +1243,7 @@ def _rpc_post_json(port: int, csrf_token: str, method: str, payload: dict = None
             "x-codeium-csrf-token": csrf_token,
             "x-grpc-web": "1"
         }
-        conn = http.client.HTTPSConnection("127.0.0.1", int(port), context=ctx, timeout=timeout)
+        conn = llm_refiner.open_local_connection(int(port), timeout=timeout)
         frame = llm_refiner.make_grpc_web_frame(json.dumps(payload or {}).encode("utf-8"))
         conn.request("POST", f"/exa.language_server_pb.LanguageServerService/{method}", body=frame, headers=headers)
         res = conn.getresponse()
@@ -1409,7 +1409,7 @@ def get_available_models_catalog() -> dict:
             "totalCount": 0,
             "error": "Google Antigravity is not installed."
         }
-    if auth_state.get("logged_out") or not auth_state.get("authenticated"):
+    if auth_state.get("logged_out"):
         db.clear_user_profile()
         return {
             "success": False,
@@ -1727,7 +1727,7 @@ def call_language_server_rpc(method: str, payload: dict, timeout: float = 35.0) 
         }
         body = json.dumps(payload).encode("utf-8")
         frame = bytes([0]) + len(body).to_bytes(4, "big") + body
-        conn = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=timeout)
+        conn = llm_refiner.open_local_connection(port, timeout=timeout)
         conn.request("POST", f"/exa.language_server_pb.LanguageServerService/{method}", body=frame, headers=headers)
         res = conn.getresponse()
         raw = res.read()
@@ -3511,7 +3511,7 @@ def query_gemini_assistant(
             "success": False,
             "error": f"Google Antigravity is required for AI models to work, but it is not installed. Install it from {llm_refiner.ANTIGRAVITY_DOWNLOAD_URL}"
         }
-    if auth_state.get("logged_out") or not auth_state.get("authenticated"):
+    if auth_state.get("logged_out"):
         db.clear_user_profile()
         return {
             "success": False,

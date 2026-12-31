@@ -285,29 +285,31 @@ def get_quota_summary() -> dict:
         cached_resp = _cached_quota_response(expected_email=local_email)
         if cached_resp:
             return cached_resp
-        if local_email:
-            db.clear_user_profile()
-            return {
-                **_signed_out_quota_response(installed=True, reason="Antigravity Language Server offline; syncing account..."),
-                "authenticated": True,
-                "loggedOut": False,
-                "user": {
-                    "name": local_name or local_email,
-                    "email": local_email,
-                    "planName": "",
-                    "planBadge": "Syncing...",
-                    "tierKey": "syncing",
-                    "availablePromptCredits": 0,
-                    "availableFlowCredits": 0,
-                },
-            }
-        return {"success": False, "error": f"Language server offline: {e}"}
+        return {
+            **_signed_out_quota_response(installed=True, reason=f"Antigravity Language Server offline; syncing account... ({e})"),
+            "authenticated": True,
+            "loggedOut": False,
+            "user": {
+                "name": local_name or local_email,
+                "email": local_email,
+                "planName": "",
+                "planBadge": "Syncing...",
+                "tierKey": "syncing",
+                "availablePromptCredits": 0,
+                "availableFlowCredits": 0,
+            },
+        }
 
-    # Verify live auth directly on connected LS before trusting cached or default fields
-    live_auth = llm_refiner._probe_live_auth_on_server(port, csrf_token, timeout=2.0)
-    if live_auth.get("reachable") and not live_auth.get("authenticated"):
+    # Verify live auth directly on connected LS before trusting cached or default fields;
+    # never wipe user cache on a transient RPC timeout or warm-up stall.
+    live_auth = llm_refiner._probe_live_auth_on_server(port, csrf_token, timeout=2.5)
+    if live_auth.get("reachable") and live_auth.get("explicit_signed_out"):
         db.clear_user_profile()
         return _signed_out_quota_response(installed=True, reason="No active Antigravity sign-in session.")
+    if not live_auth.get("authenticated") and not live_auth.get("explicit_signed_out"):
+        cached_resp = _cached_quota_response(expected_email=local_email)
+        if cached_resp:
+            return cached_resp
 
     # 1. Retrieve User Quota Summary (reuses keep-alive TLS pool)
     quota_raw = None
@@ -335,9 +337,26 @@ def get_quota_summary() -> dict:
     user_name = (user_status.get("name") or "").strip()
     user_email = (user_status.get("email") or "").strip()
     if not (user_name or user_email):
-        # Empty userStatus means session is logged out or unauthenticated
-        db.clear_user_profile()
-        return _signed_out_quota_response(installed=True, reason="No active Antigravity account session.")
+        if live_auth.get("explicit_signed_out"):
+            db.clear_user_profile()
+            return _signed_out_quota_response(installed=True, reason="No active Antigravity account session.")
+        cached_resp = _cached_quota_response(expected_email=local_email)
+        if cached_resp:
+            return cached_resp
+        return {
+            **_signed_out_quota_response(installed=True, reason="Syncing account status with Antigravity..."),
+            "authenticated": True,
+            "loggedOut": False,
+            "user": {
+                "name": local_name or local_email,
+                "email": local_email,
+                "planName": "",
+                "planBadge": "Syncing...",
+                "tierKey": "syncing",
+                "availablePromptCredits": 0,
+                "availableFlowCredits": 0,
+            },
+        }
 
     if quota_raw is None and not user_status:
         cached_resp = _cached_quota_response(expected_email=user_email or local_email)

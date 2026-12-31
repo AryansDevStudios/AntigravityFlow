@@ -1197,10 +1197,9 @@ class LiveTalkManager:
                     st["asr_hint_terms"] = list((build_vocabulary_asr_hints() or {}).get("terms") or [])[:60]
                 except Exception:
                     st["asr_hint_terms"] = []
-                st["ws_url"] = (
-                    f"wss://127.0.0.1:{int(self._ls_port)}/voice/ws"
-                    f"?conversation_id={urllib.request.quote(self.cascade_id)}"
-                    f"&plan_model={int(plan_int)}&sample_rate=16000{voice_q}"
+                st["ws_url"] = llm_refiner.get_server_ws_url(
+                    int(self._ls_port),
+                    f"/voice/ws?conversation_id={urllib.request.quote(self.cascade_id)}&plan_model={int(plan_int)}&sample_rate=16000{voice_q}",
                 )
             return st
 
@@ -1210,16 +1209,21 @@ class LiveTalkManager:
         self._broadcast("status", **{k: v for k, v in st.items() if k != "type"})
 
     def _discover_voice_server(self) -> tuple:
-        """Finds an Antigravity Language Server / Hub supporting /voice/health via cached or parallel probe."""
+        """Finds an Antigravity Language Server / Hub supporting /voice/health (HTTP or HTTPS) via cached or parallel probe."""
         candidates = []
         last_good = getattr(self, "_last_good_voice_endpoint", None)
         if isinstance(last_good, tuple) and len(last_good) == 2 and all(last_good):
             candidates.append(last_good)
         if self.daemon is not None and getattr(self.daemon, "port", None) and getattr(self.daemon, "csrf_token", None):
+            d_scheme = getattr(self.daemon, "scheme", None)
+            if d_scheme:
+                llm_refiner.set_server_scheme(self.daemon.port, d_scheme)
             pair = (self.daemon.port, self.daemon.csrf_token)
             if pair not in candidates:
                 candidates.append(pair)
         for hub in llm_refiner._find_running_hub_servers():
+            if hub.get("scheme"):
+                llm_refiner.set_server_scheme(hub["port"], hub["scheme"])
             pair = (hub["port"], hub["csrf_token"])
             if pair not in candidates:
                 candidates.append(pair)
@@ -1235,13 +1239,21 @@ class LiveTalkManager:
 
         def _probe(pair):
             p, c = pair
-            try:
-                req = urllib.request.Request(f"https://127.0.0.1:{p}/voice/health")
-                with urllib.request.urlopen(req, context=ctx, timeout=0.95) as resp:
-                    if resp.status == 200:
-                        return (p, c)
-            except Exception:
-                return None
+            first_scheme = llm_refiner.get_server_scheme(p, default="http")
+            schemes = (first_scheme, "https" if first_scheme == "http" else "http")
+            for sch in schemes:
+                try:
+                    req = urllib.request.Request(f"{sch}://127.0.0.1:{p}/voice/health")
+                    if sch == "https":
+                        resp_ctx = urllib.request.urlopen(req, context=ctx, timeout=0.95)
+                    else:
+                        resp_ctx = urllib.request.urlopen(req, timeout=0.95)
+                    with resp_ctx as resp:
+                        if resp.status == 200:
+                            llm_refiner.set_server_scheme(p, sch)
+                            return (p, c)
+                except Exception:
+                    continue
             return None
 
         # Fast-path cached good endpoint before spinning pool
@@ -1395,7 +1407,7 @@ class LiveTalkManager:
                     "success": False,
                     "error": f"Google Antigravity is required for LiveTalk ({llm_refiner.ANTIGRAVITY_DOWNLOAD_URL}).",
                 }
-            if auth_state.get("logged_out") or not auth_state.get("authenticated"):
+            if auth_state.get("logged_out"):
                 return {
                     "success": False,
                     "logged_out": True,
@@ -1838,20 +1850,26 @@ class LiveTalkManager:
 
         plan_int = resolve_plan_model_int(self._resolve_active_model_id())
         voice_q = f"&voice={urllib.request.quote(self.voice_name)}" if self.voice_name else ""
-        ws_url = f"wss://127.0.0.1:{self._ls_port}/voice/ws?conversation_id={cid}&plan_model={plan_int}&sample_rate=16000{voice_q}"
+        ws_scheme = llm_refiner.get_server_scheme(self._ls_port)
+        ws_url = llm_refiner.get_server_ws_url(
+            self._ls_port,
+            f"/voice/ws?conversation_id={cid}&plan_model={plan_int}&sample_rate=16000{voice_q}",
+            scheme=ws_scheme,
+        )
         headers = [
-            f"Origin: https://127.0.0.1:{self._ls_port}",
+            f"Origin: {ws_scheme}://127.0.0.1:{self._ls_port}",
             f"x-codeium-csrf-token: {self._ls_csrf}",
         ]
 
         try:
-            ws = websocket.create_connection(
-                ws_url,
-                subprotocols=["jetski-voice-proto"],
-                header=headers,
-                sslopt={"cert_reqs": ssl.CERT_NONE},
-                timeout=8.0,
-            )
+            ws_kwargs = {
+                "subprotocols": ["jetski-voice-proto"],
+                "header": headers,
+                "timeout": 8.0,
+            }
+            if ws_url.startswith("wss://"):
+                ws_kwargs["sslopt"] = {"cert_reqs": ssl.CERT_NONE}
+            ws = websocket.create_connection(ws_url, **ws_kwargs)
             ws.settimeout(1.2)
         except Exception as e:
             if not self._stop_event.is_set() and self.active and gen == self._conn_gen:

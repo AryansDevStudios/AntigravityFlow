@@ -52,12 +52,10 @@ def get_active_cascade_id(port: int, csrf_token: str) -> str:
     or IDE workspace trajectory for contextual acoustic biasing."""
     conn = None
     try:
-        import http.client, ssl, json
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
+        import json
+        import llm_refiner
 
-        conn = http.client.HTTPSConnection('127.0.0.1', port, context=ctx, timeout=2.0)
+        conn = llm_refiner.open_local_connection(port, timeout=2.0)
         headers = {
             'content-type': 'application/grpc-web+json',
             'x-codeium-csrf-token': csrf_token,

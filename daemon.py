@@ -1607,7 +1607,7 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     if not getattr(daemon_instance, "is_recording", False):
                         daemon_instance.reconcile_auth_state(local_auth)
                     ag_logged_out = bool(getattr(daemon_instance, "_auth_logged_out", False))
-                    if getattr(daemon_instance, "_connected_is_hub", False) and getattr(daemon_instance, "_auth_authenticated", False) and getattr(daemon_instance, "_auth_email", ""):
+                    if getattr(daemon_instance, "_auth_authenticated", False) and getattr(daemon_instance, "_auth_email", ""):
                         ag_email = (getattr(daemon_instance, "_auth_email", "") or "").strip()
                         ag_name = (getattr(daemon_instance, "_auth_name", "") or local_auth.get("name") or "").strip()
                     else:
@@ -1627,6 +1627,7 @@ def start_daemon_control_server(daemon_instance, port=48198):
                         "exe_sig": _DAEMON_EXE_SIG,
                         "ls_connected": bool(daemon_instance.port and daemon_instance.csrf_token and ag_authenticated),
                         "ls_port": daemon_instance.port if ag_authenticated else None,
+                        "ls_scheme": getattr(daemon_instance, "scheme", "https") if (ag_authenticated and daemon_instance.port) else None,
                         "recording": bool(daemon_instance.is_recording),
                         "antigravity_installed": bool(ag_info.get("installed")),
                         "antigravity_running": bool(ag_info.get("running")),
@@ -3013,6 +3014,7 @@ class DictationDaemon:
         self.dictation_mode = HotkeyManager._normalize_mode(self.cfg.get("dictation_mode", "both"), default="both")
 
         self.port = None
+        self.scheme = "https"
         self.csrf_token = None
         self.headers = {}
         self.base_url = ""
@@ -3023,6 +3025,7 @@ class DictationDaemon:
         self._auth_authenticated = False
         self._auth_logged_out = False
         self._connected_is_hub = False
+        self._connected_is_unified = False
 
         self.pill = pill_widget
         self.is_recording = False
@@ -3593,10 +3596,12 @@ class DictationDaemon:
     def _reset_ls_connection(self):
         old_port = getattr(self, "port", None)
         self.port = None
+        self.scheme = "https"
         self.csrf_token = None
         self.headers = {}
         self.base_url = ""
         self._connected_is_hub = False
+        self._connected_is_unified = False
         self._last_alive_check_ts = 0.0
         with getattr(self, "_sender_conn_lock", threading.Lock()):
             conn = getattr(self, "_sender_tls_conn", None)
@@ -3625,18 +3630,26 @@ class DictationDaemon:
         local_name = (local_auth.get("name") or "").strip()
         signed_out_local = bool(local_auth.get("vscdb_present") and local_auth.get("signed_in") is False)
         is_hub_live = bool(getattr(self, "_connected_is_hub", False) and self.port and self.csrf_token and self._auth_authenticated)
+        is_unified_live = bool(getattr(self, "_connected_is_unified", False) and self.port and self.csrf_token and self._auth_authenticated)
 
-        # If signed out locally and no live authenticated host-bridge Hub is active, lock cleanly
-        if signed_out_local:
+        # If signed out locally and no live authenticated host-bridge Hub (or Unified Login LS) is active, lock cleanly
+        if signed_out_local and not is_unified_live:
             hub_authenticated = False
             for hub in llm_refiner._find_running_hub_servers():
-                if hub.get("is_host_bridge") and llm_refiner._probe_https_port(hub["port"], hub["csrf_token"], timeout=0.4):
-                    live_h = llm_refiner._probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=0.8)
-                    if live_h.get("authenticated") and live_h.get("email"):
+                if not hub.get("is_host_bridge"):
+                    continue
+                if hub.get("scheme"):
+                    llm_refiner.set_server_scheme(hub["port"], hub["scheme"])
+                if llm_refiner._probe_https_port(hub["port"], hub["csrf_token"], timeout=0.45):
+                    live_h = llm_refiner._probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=0.9)
+                    if live_h.get("authenticated") and (live_h.get("email") or live_h.get("name")):
                         hub_authenticated = True
-                        local_email = live_h["email"]
-                        local_name = live_h["name"]
-                    break
+                        local_email = live_h.get("email") or local_email
+                        local_name = live_h.get("name") or local_name
+                        break
+                    if not live_h.get("explicit_signed_out"):
+                        # Transient RPC stall on a reachable Desktop Hub must not drop authentication
+                        return True
             if not hub_authenticated:
                 was_logged_in = self._auth_authenticated or not self._auth_logged_out
                 self._auth_logged_out = True
@@ -3653,25 +3666,33 @@ class DictationDaemon:
                     self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
                 return False
 
-        # Modern Antigravity Desktop Hub uses Unified Login; legacy state.vscdb rows must not drop a live Hub
-        if is_hub_live:
+        # Modern Antigravity Desktop Hub / Unified Login LS is authoritative; legacy state.vscdb rows must not drop it
+        if is_hub_live or is_unified_live:
             if local_fp:
                 self._local_vscdb_fp = local_fp
             return True
 
-        # Detect account switch (fingerprint or email mismatch) for non-Hub / standalone connections
+        # Non-Hub / legacy standalone connection: verify live server before killing on stale state.vscdb mismatch
         prev_local_fp = getattr(self, "_local_vscdb_fp", "") or self._auth_fingerprint
-        if local_fp and prev_local_fp and local_fp != prev_local_fp:
+        if (local_fp and prev_local_fp and local_fp != prev_local_fp) or (
+            local_email and self._auth_email and local_email.lower() != self._auth_email.lower()
+        ):
+            if self.port and self.csrf_token:
+                live_check = llm_refiner._probe_live_auth_on_server(self.port, self.csrf_token, timeout=0.85)
+                if live_check.get("authenticated") and (live_check.get("email") or live_check.get("name")):
+                    if live_check.get("unified") or live_check.get("supports_unified_login"):
+                        self._connected_is_unified = True
+                    self._auth_email = live_check.get("email") or self._auth_email
+                    self._auth_name = live_check.get("name") or self._auth_name
+                    self._auth_logged_out = False
+                    if local_fp:
+                        self._local_vscdb_fp = local_fp
+                    return True
             self._reset_ls_connection()
             llm_refiner.terminate_spawned_language_server()
             llm_refiner._clear_server_caches()
             if self._auth_email and local_email and self._auth_email.lower() != local_email.lower():
                 db.clear_user_profile()
-        elif local_email and self._auth_email and local_email.lower() != self._auth_email.lower():
-            self._reset_ls_connection()
-            llm_refiner.terminate_spawned_language_server()
-            llm_refiner._clear_server_caches()
-            db.clear_user_profile()
 
         if local_email:
             self._auth_email = local_email
@@ -3690,15 +3711,25 @@ class DictationDaemon:
             return False
         if not self.port or not self.csrf_token:
             return False
-        # Upgrade detached standalone connection to active Desktop/IDE Hub periodically (throttled)
+        # Upgrade detached standalone connection to an actually reachable Desktop/IDE Hub periodically (throttled)
         if not self._connected_is_hub:
             now_mono = time.monotonic()
             if (now_mono - getattr(self, "_last_hub_scan_ts", 0.0)) >= 12.0:
                 self._last_hub_scan_ts = now_mono
                 for hub in llm_refiner._find_running_hub_servers():
                     if hub.get("is_host_bridge") and hub["port"] != self.port:
-                        return False
-        ok_us, _gs_us, us_data = llm_refiner._post_grpc_json(self.port, self.csrf_token, "GetUserStatus", {}, timeout=0.95)
+                        if hub.get("scheme"):
+                            llm_refiner.set_server_scheme(hub["port"], hub["scheme"])
+                        if llm_refiner._probe_https_port(hub["port"], hub["csrf_token"], timeout=0.45):
+                            return False
+        ok_us, _gs_us, us_data = llm_refiner._post_grpc_json(
+            self.port,
+            self.csrf_token,
+            "GetUserStatus",
+            {},
+            timeout=1.2,
+            scheme=getattr(self, "scheme", None),
+        )
         if not ok_us:
             return False
         user_status = (us_data.get("userStatus") or {}) if isinstance(us_data, dict) else {}
@@ -3731,19 +3762,22 @@ class DictationDaemon:
                 time.sleep(0.25)
 
         if port and token:
-            live_auth = (meta or {}).get("live_auth") or llm_refiner._probe_live_auth_on_server(port, token, timeout=1.3)
+            scheme = (meta or {}).get("scheme") or llm_mod.get_server_scheme(port)
+            llm_mod.set_server_scheme(port, scheme)
+            live_auth = (meta or {}).get("live_auth") or llm_refiner._probe_live_auth_on_server(port, token, timeout=1.5, scheme=scheme)
             if live_auth.get("reachable") and not live_auth.get("authenticated"):
                 local_signed_in = bool(local_auth.get("vscdb_present") and local_auth.get("signed_in") is True)
-                if local_signed_in:
+                if local_signed_in or not live_auth.get("explicit_signed_out"):
                     # Backend RPC communication blip / warm-up: retry brief re-probe once; never falsely mark user signed out
-                    time.sleep(0.15)
-                    live_auth = llm_refiner._probe_live_auth_on_server(port, token, timeout=1.5)
+                    time.sleep(0.20)
+                    live_auth = llm_refiner._probe_live_auth_on_server(port, token, timeout=1.8, scheme=scheme)
                 if not live_auth.get("authenticated"):
-                    if local_signed_in and not live_auth.get("explicit_signed_out"):
-                        # Server reachable & local sign-in present, only GetUserStatus timed out or was empty during warm-up
-                        pass
-                    elif local_signed_in and live_auth.get("explicit_signed_out"):
-                        # Confirm state.vscdb directly before trusting server's explicit signed-out claim
+                    if not live_auth.get("explicit_signed_out"):
+                        # Transient RPC timeout or warm-up stall — do NOT falsely sign out or clear user cache
+                        self._reset_ls_connection()
+                        self._auth_authenticated = False
+                        return False
+                    if local_signed_in and live_auth.get("explicit_signed_out"):
                         with llm_refiner._AUTH_STATE_CACHE_LOCK:
                             llm_refiner._AUTH_STATE_CACHE["sig"] = None
                         fresh_local = llm_mod.get_antigravity_local_auth_state()
@@ -3756,29 +3790,30 @@ class DictationDaemon:
                             db.clear_user_profile()
                             self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
                             return False
-                        # Transient desync on server side; reset connection so we reconnect cleanly without false sign-out
                         self._reset_ls_connection()
                         self._auth_logged_out = False
                         self._auth_authenticated = False
                         return False
-                    else:
-                        self._reset_ls_connection()
-                        self._auth_logged_out = True
-                        self._auth_authenticated = False
-                        self._auth_email = ""
-                        self._auth_name = ""
-                        db.clear_user_profile()
-                        self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
-                        return False
+                    self._reset_ls_connection()
+                    self._auth_logged_out = True
+                    self._auth_authenticated = False
+                    self._auth_email = ""
+                    self._auth_name = ""
+                    db.clear_user_profile()
+                    self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
+                    return False
 
             prev_email = self._auth_email
             new_email = (live_auth.get("email") or local_auth.get("email") or "").strip()
             new_name = (live_auth.get("name") or local_auth.get("name") or "").strip()
             is_hub = bool((meta or {}).get("is_hub", False))
+            is_unified = bool(live_auth.get("unified") or live_auth.get("supports_unified_login"))
 
             self.port = port
+            self.scheme = scheme
             self.csrf_token = token
             self._connected_is_hub = is_hub
+            self._connected_is_unified = is_unified
             self._auth_authenticated = True
             self._auth_logged_out = False
             self._auth_email = new_email
@@ -3792,8 +3827,8 @@ class DictationDaemon:
                 "x-codeium-csrf-token": self.csrf_token,
                 "x-grpc-web": "1"
             }
-            self.base_url = f"https://127.0.0.1:{self.port}/exa.language_server_pb.LanguageServerService"
-            print(f"[Daemon] [+] Connected to Antigravity Language Server on port {self.port} (account={new_email or 'active'})")
+            self.base_url = llm_mod.get_server_base_url(self.port, self.scheme)
+            print(f"[Daemon] [+] Connected to Antigravity Language Server on {self.scheme}://127.0.0.1:{self.port} (hub={is_hub}, unified={is_unified}, account={new_email or 'active'})")
             self.update_tray_tooltip(f"AntigravityFlow (Ready • Dictate: {self.ptt_hotkey.upper()}, AI: {self.ai_ptt_hotkey.upper()})")
 
             if new_email and prev_email and new_email.lower() != prev_email.lower():
@@ -3993,11 +4028,12 @@ class DictationDaemon:
             self._session_last_asr_sec = 0.0
             self._session_stream_had_gap = False
             self._session_port = int(self.port or 0) if not offline_capture else 0
+            self._session_scheme = str(getattr(self, "scheme", "https") or "https") if not offline_capture else "https"
             self._session_csrf = str(self.csrf_token or "") if not offline_capture else ""
             self._session_headers = dict(self.headers or {}) if not offline_capture else {}
             self._session_base_url = str(self.base_url or "") if not offline_capture else ""
             if not offline_capture and self._session_port and not self._session_base_url:
-                self._session_base_url = f"https://127.0.0.1:{self._session_port}/exa.language_server_pb.LanguageServerService"
+                self._session_base_url = _ensure_symbol("llm_refiner").get_server_base_url(self._session_port, self._session_scheme)
             if not offline_capture and self._session_csrf and not self._session_headers:
                 self._session_headers = {
                     "content-type": "application/grpc-web+json",
@@ -4165,6 +4201,7 @@ class DictationDaemon:
                 pre_ctx = " | ".join(parts)[:120]
 
             sess_port = int(getattr(self, "_session_port", 0) or 0)
+            sess_scheme = str(getattr(self, "_session_scheme", "") or _ensure_symbol("llm_refiner").get_server_scheme(sess_port))
             sess_csrf = str(getattr(self, "_session_csrf", "") or "")
             sess_headers = dict(getattr(self, "_session_headers", None) or {})
             sess_base_url = str(getattr(self, "_session_base_url", "") or "")
@@ -4220,7 +4257,10 @@ class DictationDaemon:
                                 headers=sess_headers,
                                 method="POST"
                             )
-                            resp_obj = urllib.request.urlopen(stream_req, context=ctx, timeout=25.0)
+                            if sess_base_url.startswith("https://"):
+                                resp_obj = urllib.request.urlopen(stream_req, context=ctx, timeout=25.0)
+                            else:
+                                resp_obj = urllib.request.urlopen(stream_req, timeout=25.0)
                             self.stream_response = resp_obj
                             for msg in parse_grpc_web_stream(resp_obj):
                                 if isinstance(msg, dict):
@@ -4289,7 +4329,7 @@ class DictationDaemon:
                     conn = self._sender_tls_conn
                     self._sender_tls_conn = None
                 if conn is None:
-                    conn = http.client.HTTPSConnection('127.0.0.1', sess_port, context=ctx, timeout=4.0)
+                    conn = llm_refiner.open_local_connection(sess_port, timeout=4.0, scheme=sess_scheme)
 
                 try:
                     while True:
@@ -4355,7 +4395,7 @@ class DictationDaemon:
                         chunk_bytes = make_grpc_web_frame(json.dumps(body_dict).encode("utf-8"))
                         try:
                             if conn is None:
-                                conn = http.client.HTTPSConnection('127.0.0.1', sess_port, context=ctx, timeout=4.0)
+                                conn = llm_refiner.open_local_connection(sess_port, timeout=4.0, scheme=sess_scheme)
                             conn.request("POST", chunk_path, body=chunk_bytes, headers=chunk_headers)
                             res = conn.getresponse()
                             raw_chunk_resp = res.read()
@@ -4370,7 +4410,7 @@ class DictationDaemon:
                             try:
                                 if conn is not None:
                                     conn.close()
-                                conn = http.client.HTTPSConnection('127.0.0.1', sess_port, context=ctx, timeout=4.0)
+                                conn = llm_refiner.open_local_connection(sess_port, timeout=4.0, scheme=sess_scheme)
                                 conn.request("POST", chunk_path, body=chunk_bytes, headers=chunk_headers)
                                 res = conn.getresponse()
                                 raw_chunk_resp = res.read()

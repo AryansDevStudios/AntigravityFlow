@@ -2940,6 +2940,188 @@ def test_livetalk_sound_taskbar_and_chat_isolation():
     print("[PASS] LiveTalk Sound COM + Taskbar + New Chat Workspace Isolation")
 
 
+def test_http_only_hub_pid_reuse_isolation_and_unified_auth():
+    """Verifies Antigravity 2.43+ HTTP-only Hub discovery, PID-reuse filtering, isolated standalone LS,
+    mtime-sorted hub stat sigs, Unified Login authority over stale state.vscdb, and ws:// LiveTalk support."""
+    import http.client
+    import subprocess
+    import llm_refiner
+    import daemon as daemon_mod
+    import db
+    import quota_service
+    import assistant_service
+
+    # 1. Scheme helpers & open_local_connection
+    llm_refiner.set_server_scheme(63458, "http")
+    llm_refiner.set_server_scheme(63459, "https")
+    assert llm_refiner.get_server_scheme(63458) == "http"
+    assert llm_refiner.get_server_base_url(63458) == "http://127.0.0.1:63458/exa.language_server_pb.LanguageServerService"
+    assert llm_refiner.get_server_ws_url(63458, "/voice/ws?sample_rate=16000") == "ws://127.0.0.1:63458/voice/ws?sample_rate=16000"
+    assert llm_refiner.get_server_ws_url(63459, "/voice/ws?sample_rate=16000") == "wss://127.0.0.1:63459/voice/ws?sample_rate=16000"
+    c_http = llm_refiner.open_local_connection(63458, timeout=1.0)
+    c_https = llm_refiner.open_local_connection(63459, timeout=1.0)
+    assert isinstance(c_http, http.client.HTTPConnection) and not isinstance(c_http, http.client.HTTPSConnection)
+    assert isinstance(c_https, http.client.HTTPSConnection)
+    c_http.close()
+    c_https.close()
+
+    # 2. _find_running_hub_servers skips recycled-PID stale files & isolated Flow LS, returns HTTP-only Hub
+    with tempfile.TemporaryDirectory() as tmp_home:
+        ddir = os.path.join(tmp_home, ".gemini", "antigravity", "daemon")
+        os.makedirs(ddir, exist_ok=True)
+        now = time.time()
+        # 14 older alphabetical files so mtime sorting beats alphabetical [:12]
+        for i in range(14):
+            fp = os.path.join(ddir, f"hub_100{i:02d}.json")
+            with open(fp, "w", encoding="utf-8") as f:
+                json.dump({"pid": 99999, "httpsPort": 57071, "httpPort": 10000 + i, "csrfToken": "dead"}, f)
+            os.utime(fp, (now - 1000 - i, now - 1000 - i))
+
+        # Stale recycled-PID file matching live PID 4242, but written 5 hours BEFORE PID 4242 started
+        stale_fp = os.path.join(ddir, "hub_17652.json")
+        with open(stale_fp, "w", encoding="utf-8") as f:
+            json.dump({"pid": 4242, "httpsPort": 57071, "httpPort": 17652, "csrfToken": "stale-tok"}, f)
+        os.utime(stale_fp, (now - 18000, now - 18000))
+
+        # Real HTTP-only Antigravity 2.43+ Hub file for PID 4242
+        real_fp = os.path.join(ddir, "hub_63458.json")
+        with open(real_fp, "w", encoding="utf-8") as f:
+            json.dump({"pid": 4242, "httpsPort": 0, "httpPort": 63458, "csrfToken": "live-tok"}, f)
+        os.utime(real_fp, (now - 1, now - 1))
+
+        # Isolated AntigravityFlow standalone LS must be ignored by Hub finder
+        iso_fp = os.path.join(ddir, "hub_64000.json")
+        with open(iso_fp, "w", encoding="utf-8") as f:
+            json.dump({"pid": 5252, "httpsPort": 0, "httpPort": 64000, "csrfToken": "iso-tok"}, f)
+        os.utime(iso_fp, (now, now))
+
+        class _FakeProc:
+            def __init__(self, pid, name, ct, cmd):
+                self.info = {"pid": pid, "name": name, "create_time": ct}
+                self._cmd = cmd
+            def cmdline(self):
+                return self._cmd
+
+        orig_env = os.environ.get("USERPROFILE")
+        orig_iter = llm_refiner.psutil.process_iter
+        try:
+            os.environ["USERPROFILE"] = tmp_home
+            llm_refiner.psutil.process_iter = lambda attrs=None: [
+                _FakeProc(4242, "language_server.exe", now - 2, ["language_server.exe", "--host_bridge_url=http://127.0.0.1:63457"]),
+                _FakeProc(5252, "language_server.exe", now - 2, ["language_server.exe", "--app_data_dir", "antigravity-flow-ls"]),
+            ]
+            hubs = llm_refiner._find_running_hub_servers()
+            assert len(hubs) == 1, hubs
+            assert hubs[0]["pid"] == 4242 and hubs[0]["port"] == 63458 and hubs[0]["scheme"] == "http" and hubs[0]["csrf_token"] == "live-tok", hubs
+
+            # _get_hub_daemon_stat_sig must detect newly created hub_99999.json even when >12 older hub_100* exist
+            sig_before = llm_refiner._get_hub_daemon_stat_sig()
+            new_fp = os.path.join(ddir, "hub_99999.json")
+            with open(new_fp, "w", encoding="utf-8") as f:
+                json.dump({"pid": 4242, "httpsPort": 0, "httpPort": 63499, "csrfToken": "new"}, f)
+            os.utime(new_fp, (now + 5, now + 5))
+            sig_after = llm_refiner._get_hub_daemon_stat_sig()
+            assert sig_before != sig_after, "Stat sig must track newest mtime_ns files, not alphabetical [:12]"
+        finally:
+            if orig_env is None:
+                os.environ.pop("USERPROFILE", None)
+            else:
+                os.environ["USERPROFILE"] = orig_env
+            llm_refiner.psutil.process_iter = orig_iter
+
+    # 3. Standalone launch flags isolate gemini_dir/app_data_dir, disable HTTPS, and exit on stdin close
+    captured = {}
+    class _DummyPopen:
+        pid = 7777
+        stdin = None
+        def poll(self):
+            return None
+    orig_find_bin = llm_refiner.find_language_server_binary
+    orig_popen = llm_refiner.subprocess.Popen
+    orig_proc = llm_refiner._SPAWNED_LS_PROC
+    orig_port = llm_refiner._SPAWNED_LS_PORT
+    orig_tok = llm_refiner._SPAWNED_LS_TOKEN
+    try:
+        llm_refiner.find_language_server_binary = lambda: "C:\\fake\\language_server.exe"
+        def _fake_popen(cmd, **kw):
+            captured["cmd"] = list(cmd)
+            captured["kw"] = kw
+            return _DummyPopen()
+        llm_refiner.subprocess.Popen = _fake_popen
+        llm_refiner.start_language_server_process()
+        cmd = captured["cmd"]
+        assert "--gemini_dir" in cmd and "--app_data_dir" in cmd and "antigravity-flow-ls" in cmd, cmd
+        assert "--http_server_port" in cmd and "--https_server_port" in cmd and cmd[cmd.index("--https_server_port") + 1] == "0", cmd
+        assert "--exit_on_stdin_close=true" in cmd and captured["kw"].get("stdin") == subprocess.PIPE
+    finally:
+        llm_refiner.find_language_server_binary = orig_find_bin
+        llm_refiner.subprocess.Popen = orig_popen
+        llm_refiner._SPAWNED_LS_PROC = orig_proc
+        llm_refiner._SPAWNED_LS_PORT = orig_port
+        llm_refiner._SPAWNED_LS_TOKEN = orig_tok
+
+    # 4. Live Unified Login LS stays active even when stale state.vscdb disagrees or says signed_in=False
+    d_fake = daemon_mod.DictationDaemon.__new__(daemon_mod.DictationDaemon)
+    d_fake.port = 63458
+    d_fake.scheme = "http"
+    d_fake.csrf_token = "tok"
+    d_fake.headers = {}
+    d_fake.base_url = "http://127.0.0.1:63458/exa.language_server_pb.LanguageServerService"
+    d_fake._connected_is_hub = False
+    d_fake._connected_is_unified = True
+    d_fake._auth_authenticated = True
+    d_fake._auth_logged_out = False
+    d_fake._auth_email = "live.unified@gmail.com"
+    d_fake._auth_name = "Live User"
+    d_fake._auth_fingerprint = "fp1"
+    d_fake._local_vscdb_fp = "fp1"
+    d_fake.is_recording = False
+    assert d_fake.reconcile_auth_state({"vscdb_present": True, "signed_in": False, "fingerprint": "signed_out"}) is True
+    assert d_fake.reconcile_auth_state({"vscdb_present": True, "signed_in": True, "email": "stale@gmail.com", "fingerprint": "fp2"}) is True
+    assert d_fake.port == 63458 and d_fake._auth_email == "live.unified@gmail.com"
+
+    # 5. quota_service and assistant_service do NOT wipe profile on transient connection_busy/offline
+    cleared = []
+    orig_clear = db.clear_user_profile
+    orig_auth_q = llm_refiner.get_antigravity_auth_status
+    orig_disc_q = llm_refiner.discover_server
+    orig_live_q = llm_refiner._probe_live_auth_on_server
+    orig_cached_q = quota_service._cached_quota_response
+    try:
+        db.clear_user_profile = lambda: cleared.append(True)
+        quota_service._cached_quota_response = lambda **kw: None
+        llm_refiner.get_antigravity_auth_status = lambda **kw: {
+            "installed": True, "authenticated": True, "logged_out": False, "connection_busy": True, "email": "u@example.com", "name": "U"
+        }
+        llm_refiner.discover_server = lambda **kw: (_ for _ in ()).throw(RuntimeError("temporarily unavailable"))
+        q_res = quota_service.get_quota_summary()
+        assert q_res.get("loggedOut") is False and not cleared, (q_res, cleared)
+
+        llm_refiner.discover_server = lambda **kw: (63458, "tok")
+        llm_refiner._probe_live_auth_on_server = lambda *a, **kw: {
+            "reachable": False, "authenticated": False, "explicit_signed_out": False, "user_status": {}
+        }
+        q_busy = quota_service.get_quota_summary()
+        assert q_busy.get("loggedOut") is False and not cleared, (q_busy, cleared)
+
+        m_res = assistant_service.get_available_models_catalog()
+        assert m_res.get("loggedOut") is False and not cleared, (m_res, cleared)
+    finally:
+        db.clear_user_profile = orig_clear
+        llm_refiner.get_antigravity_auth_status = orig_auth_q
+        llm_refiner.discover_server = orig_disc_q
+        llm_refiner._probe_live_auth_on_server = orig_live_q
+        quota_service._cached_quota_response = orig_cached_q
+
+    # 6. DirectVoiceWsClient supports ws:// with http Origin and net.connect
+    ws_js = open(os.path.join(ROOT_DIR, "ui", "livetalk_ws.js"), encoding="utf-8").read()
+    assert "require('net')" in ws_js and "net.connect(" in ws_js
+    assert "parsed.protocol === 'ws:'" in ws_js and "const originScheme = isPlainWs ? 'http' : 'https';" in ws_js
+    main_js = open(os.path.join(ROOT_DIR, "ui", "main.js"), encoding="utf-8").read()
+    assert "daemonRes.loggedOut === true" in main_js and "workerRes.loggedOut === true" in main_js
+    print("[PASS] HTTP-Only Hub (2.43+), PID-Reuse Guard, Isolated Standalone LS & Unified Login Auth")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -2968,6 +3150,7 @@ def main():
     test_auth_timeout_system_prompt_and_realtime_refresh()
     test_installer_daemon_lifecycle_and_runtime_guards()
     test_livetalk_sound_taskbar_and_chat_isolation()
+    test_http_only_hub_pid_reuse_isolation_and_unified_auth()
     print("\nAll automated security & architecture checks PASSED!")
 
 

@@ -41,8 +41,13 @@ _SPAWNED_LS_TOKEN = None
 _LS_START_LOCK = threading.Lock()
 _LAST_LS_SPAWN_TS = 0.0
 _LS_SPAWN_COOLDOWN_SEC = 10.0
+_LS_SIGNED_OUT_CACHE = {"ts": 0.0, "vscdb_sig": None, "confirmed": False}
 
-# Thread-local keep-alive TLS connection pool for local Language Server (127.0.0.1)
+# Registry mapping local loopback port -> "http" or "https"
+_PORT_SCHEMES_LOCK = threading.Lock()
+_PORT_SCHEMES = {}
+
+# Thread-local keep-alive HTTP/HTTPS connection pool for local Language Server (127.0.0.1)
 _TLS_LOCAL = threading.local()
 _TLS_CONN_LOCK = threading.Lock()
 _TLS_ALL_CONNS = []
@@ -51,12 +56,56 @@ _AUTH_STATE_CACHE_LOCK = threading.Lock()
 _AUTH_STATE_CACHE = {"sig": None, "result": None}
 _INSTALL_LOC_LOCK = threading.Lock()
 _INSTALL_LOC_CACHE = {"ts": 0.0, "data": None}
-# Long-lived worker pool preserves per-thread keep-alive TLS connections across concurrent RPC probes
+# Long-lived worker pool preserves per-thread keep-alive connections across concurrent RPC probes
 _PROBE_POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="AGProbe")
 
 
+def set_server_scheme(port: int, scheme: str):
+    """Records whether a local Language Server port speaks plain 'http' or 'https'."""
+    if not port:
+        return
+    norm = "http" if str(scheme or "").strip().lower() in ("http", "ws") else "https"
+    with _PORT_SCHEMES_LOCK:
+        _PORT_SCHEMES[int(port)] = norm
+
+
+def get_server_scheme(port: int, default: str = "https") -> str:
+    """Returns the recorded transport scheme ('http' or 'https') for a local LS port."""
+    if not port:
+        return "http" if str(default or "").lower() in ("http", "ws") else "https"
+    with _PORT_SCHEMES_LOCK:
+        val = _PORT_SCHEMES.get(int(port))
+    if val in ("http", "https"):
+        return val
+    return "http" if str(default or "").lower() in ("http", "ws") else "https"
+
+
+def get_server_base_url(port: int, scheme: str = None) -> str:
+    """Builds the local LanguageServerService base URL matching the port's active scheme."""
+    eff = "http" if str(scheme or get_server_scheme(port)).lower() in ("http", "ws") else "https"
+    return f"{eff}://127.0.0.1:{int(port)}/exa.language_server_pb.LanguageServerService"
+
+
+def get_server_ws_url(port: int, path_and_query: str = "", scheme: str = None) -> str:
+    """Builds the local /voice/ws URL matching the port's active transport scheme."""
+    eff_http = "http" if str(scheme or get_server_scheme(port)).lower() in ("http", "ws") else "https"
+    ws_scheme = "ws" if eff_http == "http" else "wss"
+    suffix = str(path_and_query or "")
+    if suffix and not suffix.startswith("/"):
+        suffix = "/" + suffix
+    return f"{ws_scheme}://127.0.0.1:{int(port)}{suffix}"
+
+
+def open_local_connection(port: int, timeout: float = 1.5, scheme: str = None):
+    """Opens an HTTPConnection or HTTPSConnection to 127.0.0.1:port matching its active scheme."""
+    eff = "http" if str(scheme or get_server_scheme(port)).lower() in ("http", "ws") else "https"
+    if eff == "http":
+        return http.client.HTTPConnection("127.0.0.1", int(port), timeout=float(timeout))
+    return http.client.HTTPSConnection("127.0.0.1", int(port), context=ctx, timeout=float(timeout))
+
+
 def reset_tls_connections(port: int = None):
-    """Closes pooled keep-alive TLS connections (all or for a specific port)."""
+    """Closes pooled keep-alive HTTP/HTTPS connections (all or for a specific port)."""
     with _TLS_CONN_LOCK:
         kept = []
         for entry in _TLS_ALL_CONNS:
@@ -93,11 +142,12 @@ def reset_tls_connections(port: int = None):
                         pass
 
 
-def _borrow_tls_conn(port: int, timeout: float = 1.5, token_key: str = ""):
-    """Returns a reusable thread-local HTTPSConnection for (127.0.0.1:port, csrf_token)."""
+def _borrow_tls_conn(port: int, timeout: float = 1.5, token_key: str = "", scheme: str = None):
+    """Returns a reusable thread-local HTTP/HTTPS connection for (127.0.0.1:port, scheme, csrf_token)."""
     p = int(port)
-    key = (p, str(token_key or ""))
-    cur_cls = http.client.HTTPSConnection
+    eff_scheme = "http" if str(scheme or get_server_scheme(p)).lower() in ("http", "ws") else "https"
+    key = (p, eff_scheme, str(token_key or ""))
+    cur_cls = http.client.HTTPConnection if eff_scheme == "http" else http.client.HTTPSConnection
     pool = getattr(_TLS_LOCAL, "conns", None)
     if pool is None:
         pool = {}
@@ -126,8 +176,8 @@ def _borrow_tls_conn(port: int, timeout: float = 1.5, token_key: str = ""):
                 pass
         pool.pop(key, None)
 
-    conn = cur_cls("127.0.0.1", p, context=ctx, timeout=float(timeout))
-    rec = {"port": p, "key": key, "cls": cur_cls, "conn": conn, "ts": now}
+    conn = cur_cls("127.0.0.1", p, timeout=float(timeout)) if eff_scheme == "http" else cur_cls("127.0.0.1", p, context=ctx, timeout=float(timeout))
+    rec = {"port": p, "scheme": eff_scheme, "key": key, "cls": cur_cls, "conn": conn, "ts": now}
     pool[key] = rec
     with _TLS_CONN_LOCK:
         if len(_TLS_ALL_CONNS) > 64:
@@ -136,15 +186,20 @@ def _borrow_tls_conn(port: int, timeout: float = 1.5, token_key: str = ""):
     return conn
 
 
-def _discard_tls_conn(port: int, token_key: str = None):
+def _discard_tls_conn(port: int, token_key: str = None, scheme: str = None):
     p = int(port)
+    eff_scheme = ("http" if str(scheme).lower() in ("http", "ws") else "https") if scheme else None
     pool = getattr(_TLS_LOCAL, "conns", None)
     if isinstance(pool, dict):
-        keys_to_drop = (
-            [(p, str(token_key))]
-            if token_key is not None
-            else [k for k in list(pool.keys()) if isinstance(k, tuple) and k[0] == p]
-        )
+        keys_to_drop = []
+        for k in list(pool.keys()):
+            if not (isinstance(k, tuple) and k[0] == p):
+                continue
+            if eff_scheme is not None and len(k) >= 3 and k[1] != eff_scheme:
+                continue
+            if token_key is not None and ((len(k) >= 3 and k[2] != str(token_key)) or (len(k) == 2 and k[1] != str(token_key))):
+                continue
+            keys_to_drop.append(k)
         for k in keys_to_drop:
             entry = pool.pop(k, None)
             if entry and entry.get("conn") is not None:
@@ -155,9 +210,10 @@ def _discard_tls_conn(port: int, token_key: str = None):
                 entry["conn"] = None
 
 
-def _grpc_web_post(port: int, csrf_token: str, method: str, frame_bytes: bytes, timeout: float = 1.5) -> tuple:
-    """Executes gRPC-web POST over keep-alive TLS with one clean reconnect retry on stale socket."""
+def _grpc_web_post(port: int, csrf_token: str, method: str, frame_bytes: bytes, timeout: float = 1.5, scheme: str = None) -> tuple:
+    """Executes gRPC-web POST over keep-alive HTTP/HTTPS with one clean reconnect retry on stale socket."""
     tok_str = str(csrf_token or "")
+    eff_scheme = "http" if str(scheme or get_server_scheme(port)).lower() in ("http", "ws") else "https"
     headers = {
         "content-type": "application/grpc-web+json",
         "x-codeium-csrf-token": tok_str,
@@ -169,29 +225,29 @@ def _grpc_web_post(port: int, csrf_token: str, method: str, frame_bytes: bytes, 
     for attempt in range(2):
         conn = None
         try:
-            conn = _borrow_tls_conn(port, timeout=timeout, token_key=tok_str)
+            conn = _borrow_tls_conn(port, timeout=timeout, token_key=tok_str, scheme=eff_scheme)
             conn.request("POST", path, body=frame_bytes, headers=headers)
             res = conn.getresponse()
             raw = res.read()
             gs = res.getheader("grpc-status")
             gm = res.getheader("grpc-message") or ""
             pool = getattr(_TLS_LOCAL, "conns", None)
-            key = (int(port), tok_str)
+            key = (int(port), eff_scheme, tok_str)
             if isinstance(pool, dict) and key in pool:
                 pool[key]["ts"] = time.monotonic()
             # Drop socket if server closes or rejects auth so unauthenticated sockets never stay pooled
             conn_hdr = (res.getheader("connection") or "").lower()
             if "close" in conn_hdr or gs in ("16", "7"):
-                _discard_tls_conn(port, token_key=tok_str)
+                _discard_tls_conn(port, token_key=tok_str, scheme=eff_scheme)
             return res.status, gs, gm, raw
         except (http.client.HTTPException, OSError, ssl.SSLError) as e:
             last_exc = e
-            _discard_tls_conn(port, token_key=tok_str)
+            _discard_tls_conn(port, token_key=tok_str, scheme=eff_scheme)
             if attempt == 0:
                 continue
         except Exception as e:
             last_exc = e
-            _discard_tls_conn(port, token_key=tok_str)
+            _discard_tls_conn(port, token_key=tok_str, scheme=eff_scheme)
             break
     raise last_exc if last_exc else RuntimeError("gRPC-web POST failed")
 
@@ -222,11 +278,15 @@ def _get_cache_paths():
             cache_dirs.append(app_dir)
     return [os.path.join(cd, ".server_cache.json") for cd in cache_dirs]
 
-def _save_server_cache(port, csrf_token, spawned_pid=None, is_hub=False, auth_fingerprint=""):
-    """Persists active port, token, server role, and auth fingerprint for safe cache validation."""
-    payload = {"port": port, "csrf_token": csrf_token, "is_hub": bool(is_hub)}
+def _save_server_cache(port, csrf_token, spawned_pid=None, is_hub=False, auth_fingerprint="", scheme=None, spawned_create_time=None):
+    """Persists active port, scheme, token, server role, and auth fingerprint for safe cache validation."""
+    eff_scheme = "http" if str(scheme or get_server_scheme(port)).lower() in ("http", "ws") else "https"
+    set_server_scheme(port, eff_scheme)
+    payload = {"port": int(port), "scheme": eff_scheme, "csrf_token": csrf_token, "is_hub": bool(is_hub)}
     if spawned_pid:
-        payload["spawned_pid"] = spawned_pid
+        payload["spawned_pid"] = int(spawned_pid)
+    if spawned_create_time:
+        payload["spawned_create_time"] = float(spawned_create_time)
     if auth_fingerprint:
         payload["auth_fingerprint"] = auth_fingerprint
     for cache_file in _get_cache_paths():
@@ -239,7 +299,7 @@ def _save_server_cache(port, csrf_token, spawned_pid=None, is_hub=False, auth_fi
 
 
 def _clear_server_caches():
-    """Removes cached server connection files and resets pooled TLS sockets."""
+    """Removes cached server connection files and resets pooled connections."""
     reset_tls_connections()
     for cache_file in _get_cache_paths():
         try:
@@ -250,7 +310,7 @@ def _clear_server_caches():
 
 
 def _get_hub_daemon_stat_sig() -> tuple:
-    """Fast mtime/size signature over Antigravity hub_*.json files (zero process walking)."""
+    """Fast mtime/size signature over the newest Antigravity hub_*.json files (zero process walking)."""
     user_prof = os.environ.get("USERPROFILE") or os.path.expanduser("~")
     daemon_dirs = (
         os.path.join(user_prof, ".gemini", "antigravity", "daemon"),
@@ -263,16 +323,19 @@ def _get_hub_daemon_stat_sig() -> tuple:
             continue
         try:
             st_dir = os.stat(ddir)
-            entries = sorted(f for f in os.listdir(ddir) if f.startswith("hub_") and f.endswith(".json"))
-            file_sigs = []
-            for fname in entries[:12]:
-                fp = os.path.join(ddir, fname)
-                try:
-                    fst = os.stat(fp)
-                    file_sigs.append((fname, fst.st_mtime_ns, fst.st_size))
-                except OSError:
-                    file_sigs.append((fname, None, None))
-            sig_parts.append((ddir, st_dir.st_mtime_ns, tuple(file_sigs)))
+            entries = []
+            with os.scandir(ddir) as it:
+                for ent in it:
+                    name = ent.name
+                    if name.startswith("hub_") and name.endswith(".json"):
+                        try:
+                            fst = ent.stat()
+                            entries.append((fst.st_mtime_ns, name, fst.st_size))
+                        except OSError:
+                            continue
+            entries.sort(reverse=True)
+            file_sigs = tuple((name, mt, sz) for mt, name, sz in entries[:12])
+            sig_parts.append((ddir, st_dir.st_mtime_ns, len(entries), file_sigs))
         except OSError:
             sig_parts.append((ddir, None))
     return tuple(sig_parts)
@@ -678,15 +741,21 @@ def detect_antigravity_installation(check_running_process: bool = True, refresh:
         "website_url": ANTIGRAVITY_WEBSITE_URL,
     }
 
-def _kill_pid_tree_if_standalone(pid: int):
-    """Terminates standalone language_server spawned by AntigravityFlow (never touches Antigravity IDE's own LS)."""
+def _kill_pid_tree_if_standalone(pid: int, expected_create_time: float = None):
+    """Terminates standalone language_server spawned by AntigravityFlow (never touches Antigravity IDE's own LS or recycled PIDs)."""
     try:
         p = psutil.Process(int(pid))
         pname = (p.name() or '').lower()
         if 'language_server' not in pname:
             return
+        if expected_create_time is not None:
+            try:
+                if abs(float(p.create_time()) - float(expected_create_time)) > 3.0:
+                    return
+            except Exception:
+                return
         cmdline = ' '.join(p.cmdline() or []).lower()
-        # Only kill standalone instances started without --host_bridge_url (not owned by Antigravity IDE)
+        # Only kill standalone instances started without --host_bridge_url (not owned by Antigravity IDE/Desktop)
         if '--host_bridge_url' in cmdline:
             return
         for child in p.children(recursive=True):
@@ -700,18 +769,28 @@ def _kill_pid_tree_if_standalone(pid: int):
 
 def terminate_spawned_language_server():
     """Cleanly terminates the standalone language_server process and its children if launched by AntigravityFlow."""
-    global _SPAWNED_LS_PROC
+    global _SPAWNED_LS_PROC, _SPAWNED_LS_PORT, _SPAWNED_LS_TOKEN
     if _SPAWNED_LS_PROC:
         try:
-            _kill_pid_tree_if_standalone(_SPAWNED_LS_PROC.pid)
-            _SPAWNED_LS_PROC.terminate()
-            _SPAWNED_LS_PROC.wait(timeout=1.0)
+            if _SPAWNED_LS_PROC.stdin:
+                try:
+                    _SPAWNED_LS_PROC.stdin.close()
+                except Exception:
+                    pass
+            try:
+                _SPAWNED_LS_PROC.wait(timeout=0.8)
+            except Exception:
+                _kill_pid_tree_if_standalone(_SPAWNED_LS_PROC.pid)
+                _SPAWNED_LS_PROC.terminate()
+                _SPAWNED_LS_PROC.wait(timeout=0.8)
         except Exception:
             try:
                 _SPAWNED_LS_PROC.kill()
             except Exception:
                 pass
         _SPAWNED_LS_PROC = None
+        _SPAWNED_LS_PORT = None
+        _SPAWNED_LS_TOKEN = None
 
     # Also clean up cached standalone spawned_pid if still alive from earlier CLI worker
     for cache_file in _get_cache_paths():
@@ -721,8 +800,9 @@ def terminate_spawned_language_server():
                     data = json.load(f) or {}
                 spid = data.get("spawned_pid")
                 if spid:
-                    _kill_pid_tree_if_standalone(spid)
+                    _kill_pid_tree_if_standalone(spid, expected_create_time=data.get("spawned_create_time"))
                     data.pop("spawned_pid", None)
+                    data.pop("spawned_create_time", None)
                     with open(cache_file, "w", encoding="utf-8") as fw:
                         json.dump(data, fw)
         except Exception:
@@ -870,8 +950,33 @@ def _get_installed_antigravity_version() -> str:
     return "2.41.1"
 
 
+def _pick_ephemeral_port(fallback_start: int = 57071) -> int:
+    """Binds port 0 on loopback to select a collision-free ephemeral port."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            port = int(s.getsockname()[1])
+            if port > 0:
+                return port
+    except Exception:
+        pass
+    return find_available_port(start_port=fallback_start)
+
+
+def _get_isolated_ls_gemini_dir() -> str:
+    """Returns AntigravityFlow's isolated Gemini directory so standalone LS never collides with Antigravity Desktop."""
+    base_dir = os.path.join(db.DATA_DIR, "ls_gemini")
+    try:
+        os.makedirs(base_dir, exist_ok=True)
+    except Exception:
+        pass
+    return base_dir
+
+
 def start_language_server_process():
-    """Attempts to auto-launch language_server.exe with explicit port and token if not running."""
+    """Auto-launches an isolated standalone language_server.exe over loopback HTTP when no native Hub is running.
+    Uses a separate --gemini_dir and --app_data_dir so it never writes hub_*.json into ~/.gemini/antigravity/daemon
+    or collides with Antigravity Desktop's SQLite DBs/state files, while still sharing OS Unified Login auth."""
     global _SPAWNED_LS_PROC, _SPAWNED_LS_PORT, _SPAWNED_LS_TOKEN
     ls_bin = find_language_server_binary()
     if not ls_bin:
@@ -879,8 +984,9 @@ def start_language_server_process():
         return None
     try:
         csrf_token = str(uuid.uuid4())
-        chosen_port = find_available_port(start_port=57071)
+        chosen_port = _pick_ephemeral_port()
         ide_version = _get_installed_antigravity_version()
+        isolated_gemini = _get_isolated_ls_gemini_dir()
         cmd = [
             ls_bin,
             "--standalone",
@@ -888,35 +994,36 @@ def start_language_server_process():
             "--subclient_type", "hub",
             "--override_ide_version", ide_version,
             "--override_user_agent_name", "antigravity",
-            "--https_server_port", str(chosen_port),
+            "--http_server_port", str(chosen_port),
+            "--https_server_port", "0",
             "--csrf_token", csrf_token,
-            "--app_data_dir", "antigravity",
+            "--gemini_dir", isolated_gemini,
+            "--app_data_dir", "antigravity-flow-ls",
             "--api_server_url", "https://generativelanguage.googleapis.com",
             "--cloud_code_endpoint", "https://daily-cloudcode-pa.googleapis.com",
             "--disable_telemetry=true",
             "--use_local_chrome=false",
             "--max_num_tracked_workspaces=2",
-            "--limit_go_max_procs=2"
+            "--limit_go_max_procs=2",
+            "--exit_on_stdin_close=true",
         ]
         ls_env = os.environ.copy()
         ls_env.setdefault("GOGC", "50")
         ls_env.setdefault("GOMEMLIMIT", "128MiB")
-        flags = 0
-        if os.name == 'nt':
-            flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000) | getattr(subprocess, 'DETACHED_PROCESS', 0x00000008)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
         proc = subprocess.Popen(
             cmd,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=flags,
             env=ls_env,
-            close_fds=True
         )
+        set_server_scheme(chosen_port, "http")
         _SPAWNED_LS_PROC = proc
         _SPAWNED_LS_PORT = chosen_port
         _SPAWNED_LS_TOKEN = csrf_token
-        _log(f"[LLM Refiner] Auto-started language_server.exe (PID: {proc.pid}, ver: {ide_version}) on port {chosen_port}")
+        _log(f"[LLM Refiner] Auto-started isolated language_server.exe (PID: {proc.pid}, ver: {ide_version}) on http://127.0.0.1:{chosen_port}")
         return proc
     except Exception as e:
         _log(f"[LLM Refiner] Notice: Could not auto-start language_server: {e}")
@@ -1012,13 +1119,16 @@ def _parse_grpc_web_unary_body(raw: bytes) -> tuple:
     return merged, trailer_gs, trailer_gm
 
 
-def _post_grpc_json(port: int, csrf_token: str, method: str, payload: dict = None, timeout: float = 1.5) -> tuple:
+def _post_grpc_json(port: int, csrf_token: str, method: str, payload: dict = None, timeout: float = 1.5, scheme: str = None) -> tuple:
     """Executes gRPC-web+json POST via keep-alive pool returning (ok: bool, grpc_status: str|None, data: dict)."""
     if not port or not csrf_token:
         return False, "missing_creds", {}
     try:
         body_bytes = make_grpc_web_frame(json.dumps(payload or {}).encode("utf-8"))
-        status, gs, _gm, raw = _grpc_web_post(port, csrf_token, method, body_bytes, timeout=timeout)
+        if scheme is not None:
+            status, gs, _gm, raw = _grpc_web_post(port, csrf_token, method, body_bytes, timeout=timeout, scheme=scheme)
+        else:
+            status, gs, _gm, raw = _grpc_web_post(port, csrf_token, method, body_bytes, timeout=timeout)
         parsed, t_gs, _t_gm = _parse_grpc_web_unary_body(raw)
         if gs in (None, "", "0") and t_gs not in (None, "", "0"):
             gs = t_gs
@@ -1033,17 +1143,40 @@ def _post_grpc_json(port: int, csrf_token: str, method: str, payload: dict = Non
         return False, str(e), {}
 
 
-def _probe_https_port(port: int, csrf_token: str, timeout: float = 0.6) -> bool:
-    """Verifies BOTH TLS responsiveness and CSRF token authentication on the language server."""
+def _probe_https_port(port: int, csrf_token: str, timeout: float = 0.6, scheme: str = None) -> bool:
+    """Verifies BOTH transport responsiveness (HTTP or HTTPS) and CSRF token authentication on the language server."""
+    if scheme is not None:
+        set_server_scheme(port, scheme)
+    eff_scheme = "http" if str(scheme or get_server_scheme(port)).lower() in ("http", "ws") else "https"
     ok, _gs, data = _post_grpc_json(port, csrf_token, "GetUserStatus", {}, timeout=timeout)
-    return bool(ok and isinstance(data, dict))
+    if ok and isinstance(data, dict):
+        set_server_scheme(port, eff_scheme)
+        return True
+    if scheme is None and _gs and str(_gs) not in ("16", "7", "missing_creds"):
+        low_err = str(_gs).lower()
+        if any(k in low_err for k in ("ssl", "tls", "wrong_version", "badstatusline", "bad status", "eof", "reset", "handshake")):
+            alt = "http" if eff_scheme == "https" else "https"
+            ok_alt, _gs_alt, data_alt = _post_grpc_json(port, csrf_token, "GetUserStatus", {}, timeout=timeout, scheme=alt)
+            if ok_alt and isinstance(data_alt, dict):
+                set_server_scheme(port, alt)
+                return True
+    return False
 
 
-def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5) -> dict:
-    """Queries live HasAuthToken, GetAuthStatus, and GetUserStatus concurrently on pooled keep-alive TLS sockets."""
-    fut_us = _PROBE_POOL.submit(_post_grpc_json, port, csrf_token, "GetUserStatus", {}, timeout)
-    fut_as = _PROBE_POOL.submit(_post_grpc_json, port, csrf_token, "GetAuthStatus", {}, timeout)
-    fut_ht = _PROBE_POOL.submit(_post_grpc_json, port, csrf_token, "HasAuthToken", {}, timeout)
+def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5, scheme: str = None) -> dict:
+    """Queries live HasAuthToken, GetAuthStatus, and GetUserStatus concurrently on pooled keep-alive sockets."""
+    if scheme is not None:
+        set_server_scheme(port, scheme)
+    eff_scheme = "http" if str(scheme or get_server_scheme(port)).lower() in ("http", "ws") else "https"
+
+    def _submit_auth_rpc(method: str):
+        if scheme is not None:
+            return _PROBE_POOL.submit(_post_grpc_json, port, csrf_token, method, {}, timeout, eff_scheme)
+        return _PROBE_POOL.submit(_post_grpc_json, port, csrf_token, method, {}, timeout)
+
+    fut_us = _submit_auth_rpc("GetUserStatus")
+    fut_as = _submit_auth_rpc("GetAuthStatus")
+    fut_ht = _submit_auth_rpc("HasAuthToken")
     try:
         ok_us, gs_us, us_data = fut_us.result(timeout=timeout + 0.5)
     except Exception:
@@ -1062,6 +1195,10 @@ def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5)
     has_valid_auth = auth_res.get("hasValidAuth") if isinstance(auth_res, dict) and "hasValidAuth" in auth_res else None
     has_token = ht_data.get("hasToken") if (ok_ht and isinstance(ht_data, dict) and "hasToken" in ht_data) else None
     supports_unified = bool(ht_data.get("supportsUnifiedLogin", False)) if isinstance(ht_data, dict) else False
+    unified = bool(
+        (isinstance(ht_data, dict) and ht_data.get("unified"))
+        or (isinstance(auth_res, dict) and auth_res.get("unified"))
+    )
 
     email = str(user_status.get("email") or "").strip()
     name = str(user_status.get("name") or "").strip()
@@ -1083,9 +1220,11 @@ def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5)
         "explicit_signed_out": explicit_signed_out,
         "has_valid_auth": has_valid_auth,
         "has_token": has_token,
+        "unified": unified,
         "supports_unified_login": supports_unified,
         "email": email,
         "name": name,
+        "scheme": eff_scheme,
         "user_status": user_status if authenticated else {},
     }
 
@@ -1123,58 +1262,113 @@ def launch_antigravity_app() -> dict:
 
 
 def _find_running_hub_servers():
-    """Finds live Antigravity Desktop/IDE Hub language_server instances by reading hub_*.json FIRST (zero process_iter)."""
+    """Finds live Antigravity Desktop/IDE Hub language_server instances fast and PID-reuse-safely.
+    Supports both HTTP-only (Antigravity 2.43+ httpsPort=0, httpPort>0) and legacy HTTPS hubs,
+    skipping stale hub_*.json files older than the live process create_time in O(live_LS) reads."""
+    live_ls_map = {}
+    try:
+        # Request only (pid, name) during table snapshot; fetching create_time/cmdline on all 300+ OS
+        # processes adds ~800ms of OpenProcess overhead on Windows.
+        for proc in psutil.process_iter(["pid", "name"]):
+            try:
+                pname = (proc.info.get("name") or "").lower()
+                if "language_server" not in pname:
+                    continue
+                ct = float(proc.info.get("create_time") if "create_time" in proc.info else proc.create_time())
+                cmd = " ".join(proc.cmdline() or [])
+                live_ls_map[int(proc.info["pid"])] = {
+                    "create_time": ct,
+                    "is_host_bridge": "--host_bridge_url" in cmd.lower(),
+                    "is_isolated_flow": "antigravity-flow-ls" in cmd.lower(),
+                }
+            except Exception:
+                continue
+    except Exception:
+        return []
+
+    if not live_ls_map:
+        return []
+
+    min_create_ts = min(info["create_time"] for info in live_ls_map.values()) - 5.0
     user_prof = os.environ.get("USERPROFILE") or os.path.expanduser("~")
     daemon_dirs = (
         os.path.join(user_prof, ".gemini", "antigravity", "daemon"),
         os.path.join(user_prof, ".gemini", "antigravity-ide", "daemon"),
     )
-    hub_candidates = []
+
+    hub_files = []
     for ddir in daemon_dirs:
         if not ddir or not os.path.isdir(ddir):
             continue
         try:
-            for fname in os.listdir(ddir):
-                if not (fname.startswith("hub_") and fname.endswith(".json")):
-                    continue
-                fpath = os.path.join(ddir, fname)
-                try:
-                    mtime = os.path.getmtime(fpath)
-                    with open(fpath, "r", encoding="utf-8") as f:
-                        data = json.load(f) or {}
-                    pid = int(data.get("pid") or 0)
-                    https_port = int(data.get("httpsPort") or 0)
-                    csrf_token = str(data.get("csrfToken") or "").strip()
-                    if pid <= 0 or https_port <= 0 or not csrf_token:
+            with os.scandir(ddir) as it:
+                for ent in it:
+                    name = ent.name
+                    if not (name.startswith("hub_") and name.endswith(".json")):
                         continue
                     try:
-                        proc = psutil.Process(pid)
-                        pname = (proc.name() or "").lower()
-                        if "language_server" not in pname:
-                            continue
-                        cmd = " ".join(proc.cmdline() or [])
-                    except Exception:
+                        mt = ent.stat().st_mtime
+                    except OSError:
                         continue
-                    is_host_bridge = "--host_bridge_url" in cmd.lower()
-                    hub_candidates.append({
-                        "pid": pid,
-                        "port": https_port,
-                        "csrf_token": csrf_token,
-                        "is_host_bridge": bool(is_host_bridge),
-                        "mtime": mtime,
-                    })
-                except Exception:
-                    continue
+                    # Any hub_*.json written before the oldest running language_server started is guaranteed stale
+                    if mt >= min_create_ts:
+                        hub_files.append((mt, ent.path))
         except Exception:
             continue
 
+    hub_files.sort(key=lambda pair: pair[0], reverse=True)
+    best_by_pid = {}
+    for mtime, fpath in hub_files:
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                data = json.load(f) or {}
+            pid = int(data.get("pid") or 0)
+            info = live_ls_map.get(pid)
+            if not info or info.get("is_isolated_flow"):
+                continue
+            # Guard against Windows PID recycling matching an older dead server's discovery file
+            if mtime < (info["create_time"] - 5.0):
+                continue
+            csrf_token = str(data.get("csrfToken") or "").strip()
+            if not csrf_token:
+                continue
+            https_port = int(data.get("httpsPort") or 0)
+            http_port = int(data.get("httpPort") or 0)
+            if https_port <= 0 and http_port <= 0:
+                continue
+            if https_port > 0:
+                primary_port, primary_scheme = https_port, "https"
+                alt_endpoints = [("http", http_port)] if http_port > 0 else []
+            else:
+                primary_port, primary_scheme = http_port, "http"
+                alt_endpoints = []
+            set_server_scheme(primary_port, primary_scheme)
+            for alt_s, alt_p in alt_endpoints:
+                set_server_scheme(alt_p, alt_s)
+            prev = best_by_pid.get(pid)
+            if prev is None or mtime > prev["mtime"]:
+                best_by_pid[pid] = {
+                    "pid": pid,
+                    "port": primary_port,
+                    "scheme": primary_scheme,
+                    "http_port": http_port,
+                    "https_port": https_port,
+                    "alt_endpoints": alt_endpoints,
+                    "csrf_token": csrf_token,
+                    "is_host_bridge": bool(info["is_host_bridge"]),
+                    "mtime": mtime,
+                }
+        except Exception:
+            continue
+
+    hub_candidates = list(best_by_pid.values())
     # Prefer live Antigravity Desktop/IDE host-bridge Hubs first, newest first
     hub_candidates.sort(key=lambda x: (1 if x["is_host_bridge"] else 0, x["mtime"]), reverse=True)
     return hub_candidates
 
 
 def _is_loopback_tcp_open(port: int, timeout: float = 0.08) -> bool:
-    """Sub-millisecond TCP loopback check before doing a full TLS handshake."""
+    """Sub-millisecond TCP loopback check before doing a full HTTP/TLS handshake."""
     try:
         with socket.create_connection(("127.0.0.1", int(port)), timeout=timeout):
             return True
@@ -1182,10 +1376,11 @@ def _is_loopback_tcp_open(port: int, timeout: float = 0.08) -> bool:
         return False
 
 
-def _probe_first_reachable_port(ports: list, csrf_token: str, timeout: float = 0.45):
-    """Concurrently filters open loopback ports and verifies CSRF auth, preserving port priority order."""
+def _probe_first_reachable_port(ports: list, csrf_token: str, timeout: float = 0.45, scheme_map: dict = None):
+    """Concurrently filters open loopback ports and verifies CSRF auth, preserving port priority order.
+    Returns (port, scheme) or (None, None) when called with scheme_map, or port|None when scheme_map is None."""
     if not ports:
-        return None
+        return (None, None) if scheme_map is not None else None
     unique_ports = []
     seen = set()
     for p in ports:
@@ -1197,10 +1392,19 @@ def _probe_first_reachable_port(ports: list, csrf_token: str, timeout: float = 0
             seen.add(pi)
             unique_ports.append(pi)
     if not unique_ports:
+        return (None, None) if scheme_map is not None else None
+
+    def _probe_port(port_val: int):
+        hint_scheme = scheme_map.get(port_val) if isinstance(scheme_map, dict) else None
+        if _probe_https_port(port_val, csrf_token, timeout=timeout, scheme=hint_scheme):
+            return port_val, get_server_scheme(port_val)
         return None
+
     if len(unique_ports) == 1:
-        p = unique_ports[0]
-        return p if _probe_https_port(p, csrf_token, timeout=timeout) else None
+        hit = _probe_port(unique_ports[0])
+        if scheme_map is not None:
+            return hit if hit else (None, None)
+        return hit[0] if hit else None
 
     tcp_futures = {p: _PROBE_POOL.submit(_is_loopback_tcp_open, p, 0.08) for p in unique_ports}
     open_ports = []
@@ -1211,54 +1415,61 @@ def _probe_first_reachable_port(ports: list, csrf_token: str, timeout: float = 0
         except Exception:
             pass
     if not open_ports:
-        return None
+        return (None, None) if scheme_map is not None else None
     if len(open_ports) == 1:
-        p = open_ports[0]
-        return p if _probe_https_port(p, csrf_token, timeout=timeout) else None
+        hit = _probe_port(open_ports[0])
+        if scheme_map is not None:
+            return hit if hit else (None, None)
+        return hit[0] if hit else None
 
-    tls_futures = {p: _PROBE_POOL.submit(_probe_https_port, p, csrf_token, timeout) for p in open_ports}
+    probe_futures = {p: _PROBE_POOL.submit(_probe_port, p) for p in open_ports}
     for p in open_ports:
         try:
-            if tls_futures[p].result(timeout=timeout + 0.2):
-                return p
+            hit = probe_futures[p].result(timeout=timeout + 0.25)
+            if hit:
+                return hit if scheme_map is not None else hit[0]
         except Exception:
             pass
-    return None
+    return (None, None) if scheme_map is not None else None
 
 
 def _probe_running_servers(return_meta: bool = False):
-    """Finds the authoritative live Antigravity language_server (Hub first, standalone second),
-    automatically invalidating stale standalone processes after account switches or sign-out."""
+    """Finds the authoritative live Antigravity language_server (Hub first, isolated standalone second).
+    Never kills a live authenticated Hub or Unified Login standalone server because of stale state.vscdb rows."""
     local_auth = get_antigravity_local_auth_state()
-    local_signed_out = (local_auth.get("vscdb_present") and local_auth.get("signed_in") is False)
     local_fp = local_auth.get("fingerprint") or ""
-    local_email = (local_auth.get("email") or "").strip().lower()
 
     def _ret(p, tok, meta=None):
         if return_meta:
             return p, tok, (meta or {})
         return p, tok
 
-    # 1. Check live Antigravity Desktop / IDE Hub servers first (hub_*.json)
+    # 1. Check live Antigravity Desktop / IDE Hub servers first (hub_*.json, HTTP or HTTPS)
     for hub in _find_running_hub_servers():
-        if _probe_https_port(hub["port"], hub["csrf_token"], timeout=0.45):
-            if hub["is_host_bridge"]:
-                terminate_spawned_language_server()
-            _save_server_cache(
-                hub["port"],
-                hub["csrf_token"],
-                spawned_pid=None if hub["is_host_bridge"] else hub["pid"],
-                is_hub=hub["is_host_bridge"],
-                auth_fingerprint=local_fp,
-            )
-            return _ret(hub["port"], hub["csrf_token"], {"is_hub": bool(hub["is_host_bridge"]), "live_auth": None})
+        ep_list = [(hub.get("scheme"), hub["port"])] + list(hub.get("alt_endpoints") or [])
+        for cand_scheme, cand_port in ep_list:
+            if not cand_port or not _is_loopback_tcp_open(cand_port, timeout=0.08):
+                continue
+            eff_scheme = cand_scheme or get_server_scheme(cand_port)
+            if _probe_https_port(cand_port, hub["csrf_token"], timeout=0.55, scheme=eff_scheme):
+                actual_scheme = get_server_scheme(cand_port, default=eff_scheme)
+                if hub.get("is_host_bridge"):
+                    terminate_spawned_language_server()
+                _save_server_cache(
+                    cand_port,
+                    hub["csrf_token"],
+                    spawned_pid=None if hub.get("is_host_bridge") else hub["pid"],
+                    is_hub=hub.get("is_host_bridge"),
+                    auth_fingerprint=local_fp,
+                    scheme=actual_scheme,
+                )
+                return _ret(
+                    cand_port,
+                    hub["csrf_token"],
+                    {"is_hub": bool(hub.get("is_host_bridge")), "scheme": actual_scheme, "live_auth": None},
+                )
 
-    if local_signed_out:
-        terminate_spawned_language_server()
-        _clear_server_caches()
-        return _ret(None, None)
-
-    # 2. Fast Cache Check: single parallel auth+reachability probe instead of serial probes
+    # 2. Fast Cache Check: reuse cached Hub or isolated standalone LS if still alive & reachable
     for cache_path in _get_cache_paths():
         if os.path.exists(cache_path):
             try:
@@ -1266,25 +1477,23 @@ def _probe_running_servers(return_meta: bool = False):
                     c = json.load(f) or {}
                 cached_port = c.get("port")
                 cached_token = c.get("csrf_token")
-                cached_fp = c.get("auth_fingerprint") or ""
-                if local_fp and cached_fp and cached_fp != local_fp:
-                    try:
-                        os.remove(cache_path)
-                    except Exception:
-                        pass
-                    continue
+                cached_scheme = c.get("scheme")
                 if cached_port and cached_token and _is_loopback_tcp_open(cached_port, timeout=0.06):
-                    live_auth = _probe_live_auth_on_server(cached_port, cached_token, timeout=0.75)
+                    eff_scheme = cached_scheme or get_server_scheme(cached_port)
+                    if cached_scheme:
+                        set_server_scheme(cached_port, cached_scheme)
+                    live_auth = _probe_live_auth_on_server(cached_port, cached_token, timeout=0.85, scheme=eff_scheme)
+                    if not live_auth.get("reachable") and not cached_scheme:
+                        alt = "http" if eff_scheme == "https" else "https"
+                        live_auth = _probe_live_auth_on_server(cached_port, cached_token, timeout=0.85, scheme=alt)
+                        if live_auth.get("reachable"):
+                            eff_scheme = alt
                     if live_auth.get("reachable"):
-                        live_email = (live_auth.get("email") or "").strip().lower()
-                        if local_email and live_email and live_email != local_email:
-                            terminate_spawned_language_server()
-                            _clear_server_caches()
-                            continue
+                        set_server_scheme(cached_port, eff_scheme)
                         return _ret(
                             cached_port,
                             cached_token,
-                            {"is_hub": bool(c.get("is_hub")), "live_auth": live_auth},
+                            {"is_hub": bool(c.get("is_hub")), "scheme": eff_scheme, "live_auth": live_auth},
                         )
                 try:
                     os.remove(cache_path)
@@ -1295,96 +1504,104 @@ def _probe_running_servers(return_meta: bool = False):
 
     # 3. Check running language_server processes via cheap name filter before reading cmdline
     candidates = []
-    for p in psutil.process_iter(['pid', 'name']):
+    for p in psutil.process_iter(["pid", "name"]):
         try:
-            name = (p.info.get('name') or '').lower()
-            if 'language_server' in name:
+            name = (p.info.get("name") or "").lower()
+            if "language_server" in name:
                 cmd_list = p.cmdline() or []
-                cmd = ' '.join(cmd_list)
-                candidates.append((0 if '--host_bridge_url' in cmd.lower() else 1, p, cmd))
+                cmd = " ".join(cmd_list)
+                cmd_low = cmd.lower()
+                is_hb = "--host_bridge_url" in cmd_low
+                is_flow = "antigravity-flow-ls" in cmd_low
+                candidates.append((0 if is_hb else (1 if is_flow else 2), p, cmd))
         except Exception:
             continue
     candidates.sort(key=lambda item: item[0])
 
     for _prio, server_proc, cmd in candidates:
         try:
-            token_match = re.search(r'--csrf_token[=\s]+([^\s"\']+)', cmd, re.IGNORECASE)
+            token_match = re.search(r"--csrf_token[=\s]+([^\s\"']+)", cmd, re.IGNORECASE)
             csrf_token = token_match.group(1) if token_match else None
             if not csrf_token:
                 continue
 
+            cmd_low = cmd.lower()
+            https_disabled = bool(re.search(r"--https_server_port[=\s]+0\b", cmd_low))
             ports = []
-            p_match = re.search(r'--https_server_port[=\s]+(\d+)', cmd)
+            scheme_map = {}
+
+            hp_match = re.search(r"--http_server_port[=\s]+(\d+)", cmd)
+            if hp_match:
+                try:
+                    hp_val = int(hp_match.group(1))
+                    if hp_val > 0:
+                        ports.append(hp_val)
+                        scheme_map[hp_val] = "http"
+                except Exception:
+                    pass
+
+            p_match = re.search(r"--https_server_port[=\s]+(\d+)", cmd)
             if p_match:
                 try:
                     p_val = int(p_match.group(1))
                     if p_val > 0:
                         ports.append(p_val)
+                        scheme_map[p_val] = "https"
                 except Exception:
                     pass
 
             try:
-                for conn in server_proc.net_connections(kind='inet'):
-                    if getattr(conn, 'status', '') == 'LISTEN' and conn.laddr:
+                for conn in server_proc.net_connections(kind="inet"):
+                    if getattr(conn, "status", "") == "LISTEN" and conn.laddr:
                         lp = int(conn.laddr.port)
                         if lp not in ports:
                             ports.append(lp)
+                            if https_disabled:
+                                scheme_map[lp] = "http"
             except Exception:
                 pass
 
-            hb_match = re.search(r'--host_bridge_url=https?://127\.0\.0\.1:(\d+)', cmd)
-            if hb_match:
-                try:
-                    hb_port = int(hb_match.group(1))
-                    for candidate in (hb_port + 1, hb_port):
-                        if candidate not in ports:
-                            ports.append(candidate)
-                except Exception:
-                    pass
-
-            for candidate in (57071, 57072, 57073, 57074, 57075, 61906, 61907):
-                if candidate not in ports:
-                    ports.append(candidate)
-
-            is_standalone = '--host_bridge_url' not in cmd.lower()
-            matched_port = _probe_first_reachable_port(ports, csrf_token, timeout=0.45)
+            is_standalone = "--host_bridge_url" not in cmd_low
+            matched_port, matched_scheme = _probe_first_reachable_port(ports, csrf_token, timeout=0.45, scheme_map=scheme_map)
             if not matched_port:
                 try:
-                    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000) if os.name == 'nt' else 0
-                    out = subprocess.check_output(['netstat', '-ano'], text=True, timeout=1.5, creationflags=flags)
+                    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
+                    out = subprocess.check_output(["netstat", "-ano"], text=True, timeout=1.5, creationflags=flags)
                     pid_str = str(server_proc.pid)
                     extra_ports = []
                     for line in out.splitlines():
-                        if pid_str in line and 'LISTENING' in line:
-                            m = re.search(r'(?:127\.0\.0\.1|0\.0\.0\.0):(\d+)', line)
+                        if pid_str in line and "LISTENING" in line:
+                            m = re.search(r"(?:127\.0\.0\.1|0\.0\.0\.0):(\d+)", line)
                             if m:
                                 p_val = int(m.group(1))
                                 if p_val not in ports and p_val not in extra_ports:
                                     extra_ports.append(p_val)
-                    matched_port = _probe_first_reachable_port(extra_ports, csrf_token, timeout=0.45)
+                                    if https_disabled:
+                                        scheme_map[p_val] = "http"
+                    matched_port, matched_scheme = _probe_first_reachable_port(extra_ports, csrf_token, timeout=0.45, scheme_map=scheme_map)
                 except Exception:
-                    matched_port = None
+                    matched_port, matched_scheme = None, None
 
             if matched_port:
-                live_auth = None
-                if is_standalone and local_email:
-                    live_auth = _probe_live_auth_on_server(matched_port, csrf_token, timeout=0.75)
-                    live_email = (live_auth.get("email") or "").strip().lower()
-                    if live_email and live_email != local_email:
-                        _kill_pid_tree_if_standalone(server_proc.pid)
-                        _clear_server_caches()
-                        continue
+                actual_scheme = matched_scheme or get_server_scheme(matched_port)
+                proc_ct = None
+                try:
+                    proc_ct = server_proc.create_time()
+                except Exception:
+                    pass
                 _save_server_cache(
                     matched_port,
                     csrf_token,
                     spawned_pid=server_proc.pid if is_standalone else None,
                     is_hub=not is_standalone,
                     auth_fingerprint=local_fp,
+                    scheme=actual_scheme,
+                    spawned_create_time=proc_ct if is_standalone else None,
                 )
                 return _ret(
                     matched_port,
                     csrf_token,
-                    {"is_hub": not is_standalone, "live_auth": live_auth},
+                    {"is_hub": not is_standalone, "scheme": actual_scheme, "live_auth": None},
                 )
         except Exception:
             continue
@@ -1393,26 +1610,36 @@ def _probe_running_servers(return_meta: bool = False):
 
 
 def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_start: bool = False) -> dict:
-    """Returns authoritative Google Antigravity sign-in & account identity state without returning stale caches."""
+    """Returns authoritative Google Antigravity sign-in & account identity state.
+    Prefers live Desktop/IDE Hub and Unified Login RPC state over legacy state.vscdb entries."""
     local_auth = get_antigravity_local_auth_state()
     if local_auth.get("vscdb_present") and local_auth.get("signed_in") is False:
-        # Verify whether a live Antigravity Desktop Hub overrides or confirms signed-out state
+        # Verify live Antigravity Desktop Hubs first (HTTP or HTTPS) — Unified Login often leaves legacy state.vscdb empty
         hub_live = None
         hub_busy_candidate = False
         for hub in _find_running_hub_servers():
-            if hub.get("is_host_bridge") and _probe_https_port(hub["port"], hub["csrf_token"], timeout=0.8):
-                cand_live = _probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=2.5)
-                if not cand_live.get("authenticated") and not cand_live.get("explicit_signed_out"):
-                    time.sleep(0.25)
-                    cand_live = _probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=2.5)
-                if cand_live.get("authenticated") and cand_live.get("email"):
-                    hub_live = cand_live
-                    break
-                if not cand_live.get("explicit_signed_out"):
-                    hub_busy_candidate = True
-                if hub_live is None:
-                    hub_live = cand_live
-        if hub_live and hub_live.get("authenticated") and hub_live.get("email"):
+            if not hub.get("is_host_bridge"):
+                continue
+            ep_list = [(hub.get("scheme"), hub["port"])] + list(hub.get("alt_endpoints") or [])
+            for cand_scheme, cand_port in ep_list:
+                if not cand_port:
+                    continue
+                if _probe_https_port(cand_port, hub["csrf_token"], timeout=0.8):
+                    eff_scheme = cand_scheme or get_server_scheme(cand_port)
+                    cand_live = _probe_live_auth_on_server(cand_port, hub["csrf_token"], timeout=2.5, scheme=eff_scheme)
+                    if not cand_live.get("authenticated") and not cand_live.get("explicit_signed_out"):
+                        time.sleep(0.25)
+                        cand_live = _probe_live_auth_on_server(cand_port, hub["csrf_token"], timeout=2.5, scheme=eff_scheme)
+                    if cand_live.get("authenticated") and (cand_live.get("email") or cand_live.get("name")):
+                        hub_live = cand_live
+                        break
+                    if not cand_live.get("explicit_signed_out"):
+                        hub_busy_candidate = True
+                    if hub_live is None:
+                        hub_live = cand_live
+            if hub_live and hub_live.get("authenticated") and (hub_live.get("email") or hub_live.get("name")):
+                break
+        if hub_live and hub_live.get("authenticated") and (hub_live.get("email") or hub_live.get("name")):
             return {
                 "installed": True,
                 "authenticated": True,
@@ -1422,6 +1649,7 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
                 "fingerprint": local_auth.get("fingerprint") or "",
                 "has_valid_auth": True,
                 "has_token": True,
+                "unified": bool(hub_live.get("unified") or hub_live.get("supports_unified_login")),
                 "is_hub_connected": True,
                 "user_status": hub_live.get("user_status") or {},
             }
@@ -1439,18 +1667,20 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
                 "is_hub_connected": True,
                 "user_status": {},
             }
-        return {
-            "installed": detect_antigravity_installation(check_running_process=False).get("installed", False),
-            "authenticated": False,
-            "logged_out": True,
-            "email": "",
-            "name": "",
-            "fingerprint": "signed_out",
-            "has_valid_auth": False,
-            "has_token": False,
-            "is_hub_connected": False,
-            "user_status": {},
-        }
+        # If no Desktop Hub is running, allow checking Unified Login via isolated standalone LS only when requested
+        if not allow_start:
+            return {
+                "installed": detect_antigravity_installation(check_running_process=False).get("installed", False),
+                "authenticated": False,
+                "logged_out": True,
+                "email": "",
+                "name": "",
+                "fingerprint": "signed_out",
+                "has_valid_auth": False,
+                "has_token": False,
+                "is_hub_connected": False,
+                "user_status": {},
+            }
 
     p, tok = (port, csrf_token) if (port and csrf_token) else discover_server(raise_on_error=False, auto_start=allow_start)
     if p and tok:
@@ -1461,14 +1691,15 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
             live = _probe_live_auth_on_server(p, tok, timeout=2.5)
         if not live.get("authenticated"):
             local_signed_in = bool(local_auth.get("vscdb_present") and local_auth.get("signed_in") is True)
+            no_legacy_vscdb = not bool(local_auth.get("vscdb_present"))
             transient_rpc = bool(
                 not live.get("reachable")
                 or str(live.get("grpc_status")) in ("timeout", "14", "4")
                 or local_auth.get("read_error")
             )
-            # Only treat backend response as signed-out when the server explicitly rejects auth OR
-            # local storage agrees it's signed out — never on transient RPC timeout / Unified Login busy blip.
-            if not live.get("explicit_signed_out") and (local_signed_in or transient_rpc):
+            # Only treat backend response as signed-out when the server explicitly rejects auth —
+            # never on transient RPC timeout / Unified Login warm-up blip / missing legacy state.vscdb.
+            if not live.get("explicit_signed_out") and (local_signed_in or no_legacy_vscdb or transient_rpc):
                 return {
                     "installed": True,
                     "authenticated": True,
@@ -1482,6 +1713,10 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
                     "is_hub_connected": True,
                     "user_status": {},
                 }
+            if live.get("explicit_signed_out"):
+                _LS_SIGNED_OUT_CACHE["ts"] = time.monotonic()
+                _LS_SIGNED_OUT_CACHE["vscdb_sig"] = _AUTH_STATE_CACHE.get("sig")
+                _LS_SIGNED_OUT_CACHE["confirmed"] = True
             return {
                 "installed": True,
                 "authenticated": False,
@@ -1494,6 +1729,7 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
                 "is_hub_connected": True,
                 "user_status": {},
             }
+        _LS_SIGNED_OUT_CACHE["confirmed"] = False
         return {
             "installed": True,
             "authenticated": True,
@@ -1503,6 +1739,7 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
             "fingerprint": local_auth.get("fingerprint") or "",
             "has_valid_auth": live.get("has_valid_auth"),
             "has_token": live.get("has_token"),
+            "unified": bool(live.get("unified") or live.get("supports_unified_login")),
             "is_hub_connected": True,
             "user_status": live.get("user_status") or {},
         }
@@ -1523,18 +1760,27 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
 
 
 def discover_server_with_meta(raise_on_error=True, auto_start=True):
-    """Discovers live Antigravity Language Server and returns (port, csrf_token, meta_dict)."""
+    """Discovers live Antigravity Language Server (Hub first, isolated standalone HTTP LS second)
+    and returns (port, csrf_token, meta_dict)."""
     local_auth = get_antigravity_local_auth_state()
     port, csrf_token, meta = _probe_running_servers(return_meta=True)
     if port and csrf_token:
         return port, csrf_token, meta
 
     if local_auth.get("vscdb_present") and local_auth.get("signed_in") is False:
-        if raise_on_error:
-            raise RuntimeError(
-                "You are signed out of Google Antigravity. Sign in inside the Antigravity app to use AI models and dictation."
-            )
-        return None, None, {}
+        # Respect recent confirmed signed-out probe to avoid respawning standalone LS while truly signed out,
+        # while still letting Unified Login users (empty legacy state.vscdb) connect cleanly once.
+        cur_sig = _AUTH_STATE_CACHE.get("sig")
+        if (
+            _LS_SIGNED_OUT_CACHE.get("confirmed")
+            and _LS_SIGNED_OUT_CACHE.get("vscdb_sig") == cur_sig
+            and (time.monotonic() - float(_LS_SIGNED_OUT_CACHE.get("ts") or 0.0)) < 60.0
+        ):
+            if raise_on_error:
+                raise RuntimeError(
+                    "You are signed out of Google Antigravity. Sign in inside the Antigravity app to use AI models and dictation."
+                )
+            return None, None, {}
 
     if auto_start:
         global _LAST_LS_SPAWN_TS
@@ -1552,10 +1798,11 @@ def discover_server_with_meta(raise_on_error=True, auto_start=True):
                 and _SPAWNED_LS_TOKEN
                 and (now_mono - _LAST_LS_SPAWN_TS) < _LS_SPAWN_COOLDOWN_SEC
             ):
+                eff_scheme = get_server_scheme(_SPAWNED_LS_PORT, default="http")
                 wait_dl = time.time() + 3.0
                 while time.time() < wait_dl and _SPAWNED_LS_PROC.poll() is None:
-                    if _is_loopback_tcp_open(_SPAWNED_LS_PORT, timeout=0.08) and _probe_https_port(_SPAWNED_LS_PORT, _SPAWNED_LS_TOKEN, timeout=0.6):
-                        return _SPAWNED_LS_PORT, _SPAWNED_LS_TOKEN, {"is_hub": False, "live_auth": None}
+                    if _is_loopback_tcp_open(_SPAWNED_LS_PORT, timeout=0.08) and _probe_https_port(_SPAWNED_LS_PORT, _SPAWNED_LS_TOKEN, timeout=0.6, scheme=eff_scheme):
+                        return _SPAWNED_LS_PORT, _SPAWNED_LS_TOKEN, {"is_hub": False, "scheme": eff_scheme, "live_auth": None}
                     time.sleep(0.15)
                 if _SPAWNED_LS_PROC.poll() is None:
                     return None, None, {}
@@ -1568,21 +1815,29 @@ def discover_server_with_meta(raise_on_error=True, auto_start=True):
             if proc and _SPAWNED_LS_PORT and _SPAWNED_LS_TOKEN:
                 port = _SPAWNED_LS_PORT
                 csrf_token = _SPAWNED_LS_TOKEN
+                eff_scheme = get_server_scheme(port, default="http")
                 start_poll = time.time()
                 while time.time() - start_poll < 8.0:
                     if proc.poll() is not None:
                         break
                     time.sleep(0.12)
-                    if _is_loopback_tcp_open(port, timeout=0.06) and _probe_https_port(port, csrf_token, timeout=0.6):
+                    if _is_loopback_tcp_open(port, timeout=0.06) and _probe_https_port(port, csrf_token, timeout=0.6, scheme=eff_scheme):
+                        proc_ct = None
+                        try:
+                            proc_ct = psutil.Process(proc.pid).create_time()
+                        except Exception:
+                            pass
                         _save_server_cache(
                             port,
                             csrf_token,
                             spawned_pid=proc.pid,
                             is_hub=False,
                             auth_fingerprint=local_auth.get("fingerprint") or "",
+                            scheme=eff_scheme,
+                            spawned_create_time=proc_ct,
                         )
-                        _log(f"[LLM Refiner] Connected to standalone language_server on port {port} in {time.time() - start_poll:.2f}s")
-                        return port, csrf_token, {"is_hub": False, "live_auth": None}
+                        _log(f"[LLM Refiner] Connected to isolated standalone language_server on {eff_scheme}://127.0.0.1:{port} in {time.time() - start_poll:.2f}s")
+                        return port, csrf_token, {"is_hub": False, "scheme": eff_scheme, "live_auth": None}
                 try:
                     if proc.poll() is None:
                         _kill_pid_tree_if_standalone(proc.pid)

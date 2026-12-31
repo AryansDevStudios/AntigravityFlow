@@ -3196,7 +3196,7 @@ ipcMain.handle('get-quota-summary', async (event, opts) => {
       try {
         const daemonRes = await callDaemonControl('/assistant/quota', {}, 10000);
         if (daemonRes && daemonRes.success) {
-          reconcileMainAuthCache(Boolean(daemonRes.loggedOut || daemonRes.authenticated === false), daemonRes.user && daemonRes.user.email);
+          reconcileMainAuthCache(Boolean(daemonRes.loggedOut === true), daemonRes.user && daemonRes.user.email);
           if (!daemonRes.loggedOut && daemonRes.authenticated !== false) {
             quotaCache = daemonRes;
             quotaCacheTime = Date.now();
@@ -3255,7 +3255,7 @@ ipcMain.handle('get-quota-summary', async (event, opts) => {
           try {
             const res = parseBackendJson(stdout);
             if (res && res.success) {
-              reconcileMainAuthCache(Boolean(res.loggedOut || res.authenticated === false), res.user && res.user.email);
+              reconcileMainAuthCache(Boolean(res.loggedOut === true), res.user && res.user.email);
               if (!res.loggedOut && res.authenticated !== false) {
                 quotaCache = res;
                 quotaCacheTime = Date.now();
@@ -3533,7 +3533,7 @@ ipcMain.handle('get-available-models', async (event, opts) => {
       // 1. In-process daemon control (< 1ms live query to Antigravity Language Server)
       try {
         const daemonRes = await callDaemonControl('/assistant/models', {}, 10000);
-        if (daemonRes && (daemonRes.loggedOut || daemonRes.authenticated === false)) {
+        if (daemonRes && daemonRes.loggedOut === true) {
           reconcileMainAuthCache(true);
           return daemonRes;
         }
@@ -3558,7 +3558,7 @@ ipcMain.handle('get-available-models', async (event, opts) => {
         });
       });
 
-      if (workerRes && (workerRes.loggedOut || workerRes.authenticated === false)) {
+      if (workerRes && workerRes.loggedOut === true) {
         reconcileMainAuthCache(true);
         return workerRes;
       }

@@ -1,3 +1,4 @@
+const net = require('net');
 const tls = require('tls');
 const crypto = require('crypto');
 
@@ -295,8 +296,10 @@ class DirectVoiceWsClient {
       this.onEvent({ type: 'error', error: `Invalid LiveTalk WebSocket URL: ${e.message}` });
       return false;
     }
+    const isPlainWs = parsed.protocol === 'ws:' || parsed.protocol === 'http:';
+    const isSecureWs = parsed.protocol === 'wss:' || parsed.protocol === 'https:';
     if (
-      (parsed.protocol !== 'wss:' && parsed.protocol !== 'https:')
+      (!isPlainWs && !isSecureWs)
       || parsed.hostname !== '127.0.0.1'
       || parsed.pathname !== '/voice/ws'
     ) {
@@ -320,31 +323,29 @@ class DirectVoiceWsClient {
     const wsKey = crypto.randomBytes(16).toString('base64');
     const expectedAccept = crypto.createHash('sha1').update(wsKey + VOICE_WS_GUID).digest('base64');
     const pathAndQuery = `${parsed.pathname}${parsed.search || ''}`;
+    const originScheme = isPlainWs ? 'http' : 'https';
 
-    const sock = tls.connect(
-      {
-        host: '127.0.0.1',
-        port,
-        rejectUnauthorized: false,
-      },
-      () => {
-        if (gen !== this._gen) return;
-        const reqLines = [
-          `GET ${pathAndQuery} HTTP/1.1`,
-          `Host: 127.0.0.1:${port}`,
-          'Upgrade: websocket',
-          'Connection: Upgrade',
-          `Origin: https://127.0.0.1:${port}`,
-          `x-codeium-csrf-token: ${String(csrfToken || '')}`,
-          'Sec-WebSocket-Version: 13',
-          `Sec-WebSocket-Key: ${wsKey}`,
-          'Sec-WebSocket-Protocol: jetski-voice-proto',
-          '',
-          '',
-        ].join('\r\n');
-        sock.write(reqLines, 'utf8');
-      }
-    );
+    const onConnected = () => {
+      if (gen !== this._gen) return;
+      const reqLines = [
+        `GET ${pathAndQuery} HTTP/1.1`,
+        `Host: 127.0.0.1:${port}`,
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        `Origin: ${originScheme}://127.0.0.1:${port}`,
+        `x-codeium-csrf-token: ${String(csrfToken || '')}`,
+        'Sec-WebSocket-Version: 13',
+        `Sec-WebSocket-Key: ${wsKey}`,
+        'Sec-WebSocket-Protocol: jetski-voice-proto',
+        '',
+        '',
+      ].join('\r\n');
+      sock.write(reqLines, 'utf8');
+    };
+
+    const sock = isPlainWs
+      ? net.connect({ host: '127.0.0.1', port }, onConnected)
+      : tls.connect({ host: '127.0.0.1', port, rejectUnauthorized: false }, onConnected);
 
     sock.setNoDelay(true);
     sock.setTimeout(25000);
