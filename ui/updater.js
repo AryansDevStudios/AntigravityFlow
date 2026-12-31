@@ -429,7 +429,7 @@ function createUpdater({
   onOpenUpdateUi,
   onShutdownForInstall,
 }) {
-  const currentVersion = (pkgMeta && pkgMeta.version) || (app && typeof app.getVersion === 'function' ? app.getVersion() : '3.1.4');
+  const currentVersion = (pkgMeta && pkgMeta.version) || (app && typeof app.getVersion === 'function' ? app.getVersion() : '3.1.5');
   const repoSlug = parseGithubRepo(pkgMeta && pkgMeta.repository);
   const userAgent = `AntigravityFlow/${currentVersion} (${process.platform}; ${process.arch})`;
   const updatesDir = path.join(app.getPath('temp'), 'AntigravityFlowUpdates');

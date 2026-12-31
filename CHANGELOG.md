@@ -2,6 +2,13 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [3.1.5] - 2027-01-01
+
+### Security
+- **Zero-Vulnerability Electron & Packaging Upgrade ([`ui/package.json`](ui/package.json), [`ui/package-lock.json`](ui/package-lock.json))**:
+  - Upgraded `electron` `33.4.11` → `~43.10.1` (final line preserving Windows `ia32` alongside `x64` and `arm64`, fixing all 45 Electron + 2 `extract-zip` advisories).
+  - Upgraded `electron-builder` `25.1.8` → `^26.18.0` and added `overrides` for `cross-spawn@^7.1.2` (`CVE-2026-137199`), `js-yaml@^4.3.3`, `semver@^7.8.6`, `minimatch@^11.0.31`, and `tar@^8.2.3` (`npm audit`: `0` vulnerabilities).
+
 ## [3.1.4] - 2026-12-31
 
 ### Added
