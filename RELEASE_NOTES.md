@@ -1,33 +1,36 @@
-## AntigravityFlow v3.1.2
+## AntigravityFlow v3.1.3
 
-**Fail-Proof & Ultra-Fast LiveTalk Desktop Engine: Crash-Free MCP Stdio, Non-Blocking Two-Phase C++ `CUIAutomation8` Scanning, Ghost/Tab-Focus Fixes, Flash Lite Default Routing & 1-Turn Recovery.**
-
----
-
-### 🛡️ Stability, Crash-Proofing & Focus Fixes
-
-- **Crash-Proof `antigravityflow_desktop` MCP Server & Clean Bridge HTTP ([`mcp_desktop.py`](mcp_desktop.py), [`daemon.py`](daemon.py), [`ui/main.js`](ui/main.js))**:
-  - Hardened `serve_stdio()`, `handle_rpc_request()`, and `_exec_tool()` with safe numeric coercion (`_safe_int`/`_safe_float`), full exception isolation, and UTF-8 surrogate scrubbing so malformed LLM arguments or Win32 titles never crash the MCP process (`exit status 1`).
-  - Eliminated stale keep-alive socket timeouts (`ConnectionAbortedError: WinError 10053` and sticky `5s` timeouts) by using per-call `Connection: close` loopback requests paired with explicit `Content-Length` + broken-pipe-safe responses in `DaemonControlHandler._send_json()`.
-  - Added `%APPDATA%\AntigravityFlow\daemon.pid` lifecycle isolation in `daemon.py` and `ui/main.js` so restarting or quitting the Electron UI never kills Antigravity IDE's running `--mcp-desktop` process.
-- **Non-Blocking Two-Phase C++ `CUIAutomation8` UIA ([`desktop_control.py`](desktop_control.py))**:
-  - Replaced heavy `TreeScope_Descendants` queries (which could stall Chromium/Brave DOM rendering and trigger `dwm.exe` Ghost Windows) with a two-phase `CUIAutomation8` (`IUIAutomation2` `TransactionTimeout=500ms`, `ConnectionTimeout=350ms`) `FindAllBuildCache(TreeScope_Children)` walk: browser tabs/toolbars scan in `~175ms` while visible web DOM elements load cleanly inside deadline without freezing the browser.
-- **Accurate Window Targeting & Input Safeguards ([`desktop_control.py`](desktop_control.py))**:
-  - Fixed `_is_antigravityflow_window()` wrongly blocking `brave.exe` or IDEs whenever an open webpage/workspace title included `"AntigravityFlow"`.
-  - Added `IsHungAppWindow` & `dwm.exe` Ghost Window deprioritization plus non-blocking focus safety in `focus_window()`, and process-name fallback (`"Brave"` -> `brave.exe`) when long page titles truncate `" - Brave"`.
-  - Added seamless schema & hotkey aliases across `mcp_desktop.py` and `desktop_control.py` (`hotkey` / list chords `["ctrl", "end"]`, `window_title` on `desktop_window`, `force=True` forwarding, `set_theme` / `brightness_status`, and shorthand sequence steps).
+**Antigravity `v2.43.1` HTTP Hub Compatibility, Isolated Non-Interfering Standalone LS, False Sign-Out Elimination, In-App Google Sign-In & Versioned API Catalog.**
 
 ---
 
-### ⚡ Speed & LiveTalk Automation Highlights (v3.1.1 + v3.1.2)
+### 🔧 Backend Compatibility & Isolation (Antigravity `v2.43.1+` & Legacy `<= v2.41.1`)
 
-- **1-Turn Miss Recovery & Compact Inline Screenshots ([`desktop_control.py`](desktop_control.py), [`mcp_desktop.py`](mcp_desktop.py))**:
-  - Compacted inline Set-of-Mark JSON payloads in `_image_to_content()` (removing redundant `image_path` when inline JPEG is attached) so screenshots stay inline without spilling to `output.txt`, and enabled automatic `fallback_inspect=True` on UIA misses.
-  - Added fuzzy/consonant-skeleton ASR matching (`"Banjare"` -> `"Banjaare"`) and leaf bounding-box preference (`(score, -area)`), `<20ms` open-window fast switching, and `24h` `startapps_cache.json` UWP resolution.
-- **Flash Lite Default Model Routing & Slim Rules ([`livetalk_service.py`](livetalk_service.py), [`ui/livetalk.html`](ui/livetalk.html))**:
-  - Prioritized Flash Lite (`MODEL_PLACEHOLDER_M198` -> `M50` -> Flash Lite / 3 Flash -> `MODEL_PLACEHOLDER_M527` fallback), streamlined workspace desktop rules, and tightened `_cascade_step_watcher` active poll interval to `0.065s`.
+- **HTTP-Only & HTTPS Hub Discovery ([`llm_refiner.py`](llm_refiner.py), [`daemon.py`](daemon.py), [`assistant_service.py`](assistant_service.py), [`batch_transcriber.py`](batch_transcriber.py), [`context_peeker.py`](context_peeker.py), [`livetalk_service.py`](livetalk_service.py), [`ui/livetalk_ws.js`](ui/livetalk_ws.js))**:
+  - Added full dual-protocol (`http://`/`ws://` and `https://`/`wss://`) loopback transport with per-port scheme tracking, matching `Origin` scheme headers on `/voice/ws`, and protocol-aware keep-alive connection pooling — fixing complete backend disconnection after Google Antigravity `v2.43.1` changed `--https_server_port=0` to disable HTTPS.
+  - Added PID-reuse-safe, fast `os.scandir` Hub discovery (`mtime >= proc.create_time() - 5s`, lightweight `(pid, name)` process snapshot, `st_mtime_ns`-sorted watcher signature), dropping cold scan latency from `~1,190ms` to `~74ms` even with thousands of leftover `hub_*.json` files.
+- **Zero-Interference Standalone Fallback ([`llm_refiner.py`](llm_refiner.py))**:
+  - Never spawns a duplicate `language_server.exe` when a native Antigravity Hub is running.
+  - When Antigravity Desktop is closed, launches an isolated fallback with `--gemini_dir <DATA_DIR>\ls_gemini --app_data_dir antigravity-flow-ls --http_server_port <ephemeral> --https_server_port 0 --exit_on_stdin_close=true`, leaving `~/.gemini/antigravity/` untouched and exiting cleanly if the daemon terminates.
 
-*(Includes all v3.1.0 CoreAudio, Display/System control, isolated New Chat, per-user installer & close-and-launch updater features.)*
+---
+
+### 🔐 Unified Login Auth Hardening & In-App Google Sign-In
+
+- **Eliminated False "Signed Out" States ([`llm_refiner.py`](llm_refiner.py), [`daemon.py`](daemon.py), [`quota_service.py`](quota_service.py), [`assistant_service.py`](assistant_service.py), [`ui/main.js`](ui/main.js), [`ui/index.html`](ui/index.html), [`ui/assistant.html`](ui/assistant.html))**:
+  - Made live Hub / Unified Login RPC state (`HasAuthToken`, `GetAuthStatus`, `GetUserStatus`) authoritative over stale or empty legacy `state.vscdb` entries — stopping the 10-second standalone kill/respawn loop and `user_cache.json` wipes.
+  - Separated stale local CSRF rejections (`gRPC 16: invalid CSRF token`) from genuine Google sign-outs, added confirmation retries + hysteresis (`>= 2` consecutive confirmed live rejections) before ever locking out, and restricted UI renderers to strict `loggedOut === true`.
+- **In-App Google Sign-In ([`llm_refiner.py`](llm_refiner.py), [`daemon.py`](daemon.py), [`ui/preload.js`](ui/preload.js), [`ui/main.js`](ui/main.js), [`ui/index.html`](ui/index.html), [`ui/assistant.html`](ui/assistant.html))**:
+  - Added direct in-app Google OAuth sign-in using Antigravity's official local `Login`, `GetLoginSession`, `SwitchLoginToAuthCode`, `SubmitLoginAuthCode`, and `CancelLogin` RPCs (HTTPS URL validation, manual auth-code fallback, cancel, and automatic refresh), with **Open App** kept only as a secondary link.
+
+---
+
+### 📚 Documentation & Tooling
+
+- Regenerated [`docs/API_CATALOG.md`](docs/API_CATALOG.md) for **Antigravity `v2.43.1`** (`42` RPC services, `1167` methods, `7813` messages, `1618` enums) with version metadata, HTTP Hub notes, Unified Login schemas, and preserved Section 4 MCP/daemon routes.
+- Added `--versioned` / `--overwrite` flags to [`tools/dump_api_catalog.py`](tools/dump_api_catalog.py) and committed snapshot [`docs/API_CATALOG_v2.43.1.md`](docs/API_CATALOG_v2.43.1.md).
+
+*(Includes all v3.1.2 crash-proof MCP stdio, non-blocking `CUIAutomation8` UIA, and Flash Lite LiveTalk improvements.)*
 
 ---
 
@@ -35,7 +38,7 @@
 
 Each installer below is an **all-in-one standalone installer & updater** bundling the Electron UI, native daemon, stdio MCP desktop engine, Edge TTS voices, and Antigravity bridges (no Python installation required):
 
-- **[AntigravityFlow-Installer-3.1.2-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.2/AntigravityFlow-Installer-3.1.2-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
-- **[AntigravityFlow-Setup-3.1.2-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.2/AntigravityFlow-Setup-3.1.2-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
-- **[AntigravityFlow-Setup-3.1.2-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.2/AntigravityFlow-Setup-3.1.2-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
-- **[AntigravityFlow-Setup-3.1.2-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.2/AntigravityFlow-Setup-3.1.2-x32.exe)**: Windows 32-bit (x86 PCs)
+- **[AntigravityFlow-Installer-3.1.3-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.3/AntigravityFlow-Installer-3.1.3-x64.exe)**: Standard 1-click Installer (Windows 64-bit)
+- **[AntigravityFlow-Setup-3.1.3-x64.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.3/AntigravityFlow-Setup-3.1.3-x64.exe)**: Windows 64-bit (Intel Core / AMD Ryzen)
+- **[AntigravityFlow-Setup-3.1.3-arm.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.3/AntigravityFlow-Setup-3.1.3-arm.exe)**: Windows ARM (Qualcomm Snapdragon X / Surface Copilot+ PCs)
+- **[AntigravityFlow-Setup-3.1.3-x32.exe](https://github.com/AryansDevStudios/AntigravityFlow/releases/download/v3.1.3/AntigravityFlow-Setup-3.1.3-x32.exe)**: Windows 32-bit (x86 PCs)

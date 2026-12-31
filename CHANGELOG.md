@@ -2,6 +2,22 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [3.1.3] - 2026-12-31
+
+### Added
+- **In-App Google Sign-In ([`llm_refiner.py`](llm_refiner.py), [`daemon.py`](daemon.py), [`ui/preload.js`](ui/preload.js), [`ui/main.js`](ui/main.js), [`ui/index.html`](ui/index.html), [`ui/assistant.html`](ui/assistant.html))**:
+  - Implemented direct in-app Google OAuth sign-in via Antigravity's official local `Login`, `GetLoginSession`, `SwitchLoginToAuthCode`, `SubmitLoginAuthCode`, and `CancelLogin` RPCs (with HTTPS URL allowlist validation, manual auth-code paste fallback, cancel, and automatic refresh), replacing **Open Antigravity** as the primary signed-out action.
+- **Versioned API Catalog Snapshots ([`tools/dump_api_catalog.py`](tools/dump_api_catalog.py), [`docs/API_CATALOG.md`](docs/API_CATALOG.md), [`docs/API_CATALOG_v2.43.1.md`](docs/API_CATALOG_v2.43.1.md))**:
+  - Added Antigravity/AntigravityFlow version headers, `--versioned` / `--overwrite` flags, `v2.43.1` HTTP Hub & Unified Login schemas, and preserved Section 4 MCP + `/auth/login/*` daemon routes (`42` services / `1167` RPCs).
+
+### Fixed
+- **Antigravity `v2.43.1+` HTTP-Only Hub & Non-Interfering Standalone Isolation ([`llm_refiner.py`](llm_refiner.py), [`daemon.py`](daemon.py), [`assistant_service.py`](assistant_service.py), [`batch_transcriber.py`](batch_transcriber.py), [`context_peeker.py`](context_peeker.py), [`livetalk_service.py`](livetalk_service.py), [`ui/livetalk_ws.js`](ui/livetalk_ws.js))**:
+  - Supported both `http://`/`ws://` (`v2.43.1+` when `--https_server_port=0` disables HTTPS) and `https://`/`wss://` (`<= v2.41.1`) loopback endpoints with matching `Origin` scheme headers and scheme-keyed connection pooling.
+  - Added PID-reuse-safe `os.scandir` Hub discovery (`mtime >= proc.create_time() - 5s`), lightweight `(pid, name)` process snapshots, and `st_mtime_ns`-sorted watcher signatures (`~1,190ms` -> `~74ms` cold even with ~4,000 leftover `hub_*.json` files).
+  - Isolated fallback standalone `language_server.exe` launches to `--gemini_dir <DATA_DIR>\ls_gemini --app_data_dir antigravity-flow-ls --http_server_port <ephemeral> --https_server_port 0 --exit_on_stdin_close=true`.
+- **Unified Login Authority & False Sign-Out Elimination ([`llm_refiner.py`](llm_refiner.py), [`daemon.py`](daemon.py), [`quota_service.py`](quota_service.py), [`assistant_service.py`](assistant_service.py), [`ui/main.js`](ui/main.js), [`ui/index.html`](ui/index.html), [`ui/assistant.html`](ui/assistant.html))**:
+  - Prioritized live Hub / Unified Login RPC auth over stale/empty legacy `state.vscdb`, separated `invalid CSRF token` (`gRPC 16`) from genuine sign-out, added confirmation retries + hysteresis (`>= 2` consecutive live confirmations), stopped destructive `clear_user_profile()` calls on transient/offline states, and enforced strict `loggedOut === true` checks in renderers and IPC.
+
 ## [3.1.2] - 2026-12-26
 
 ### Fixed & Improved
