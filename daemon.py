@@ -1641,6 +1641,18 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     }
                     self._send_json(200, status_payload)
                     return
+                elif req_path == "/auth/login/status":
+                    llm_mod = _ensure_symbol("llm_refiner")
+                    res = llm_mod.get_antigravity_login_status()
+                    if res.get("phase") == "success":
+                        daemon_instance._consecutive_signed_out = 0
+                        daemon_instance._auth_logged_out = False
+                        try:
+                            daemon_instance.ensure_connected(auto_start=False)
+                        except Exception:
+                            pass
+                    self._send_json(200, res)
+                    return
                 elif req_path == "/antigravity-status":
                     ag_info = get_antigravity_status(refresh=True)
                     self._send_json(200, {"success": True, **ag_info})
@@ -2071,6 +2083,33 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     self.send_header('Content-Type', 'application/json')
                     self.end_headers()
                     self.wfile.write(json.dumps(res, ensure_ascii=False).encode('utf-8'))
+                    return
+                elif req_path == "/auth/login/start":
+                    llm_mod = _ensure_symbol("llm_refiner")
+                    res = llm_mod.start_antigravity_login(use_auth_code=bool(data.get("use_auth_code", False)))
+                    if res.get("phase") == "success":
+                        daemon_instance._consecutive_signed_out = 0
+                        daemon_instance._auth_logged_out = False
+                        try:
+                            daemon_instance.ensure_connected(auto_start=False)
+                        except Exception:
+                            pass
+                    self._send_json(200, res)
+                    return
+                elif req_path == "/auth/login/auth-code-mode":
+                    llm_mod = _ensure_symbol("llm_refiner")
+                    res = llm_mod.switch_antigravity_login_to_auth_code()
+                    self._send_json(200, res)
+                    return
+                elif req_path == "/auth/login/code":
+                    llm_mod = _ensure_symbol("llm_refiner")
+                    res = llm_mod.submit_antigravity_login_auth_code(data.get("code", ""))
+                    self._send_json(200, res)
+                    return
+                elif req_path == "/auth/login/cancel":
+                    llm_mod = _ensure_symbol("llm_refiner")
+                    res = llm_mod.cancel_antigravity_login()
+                    self._send_json(200, res)
                     return
                 elif req_path == "/assistant/refine":
                     import assistant_service
@@ -4002,8 +4041,8 @@ class DictationDaemon:
                             sent_ui = _post_ui_bridge({
                                 "action": "show-notification",
                                 "title": "Antigravity Sign-In Required",
-                                "body": "You are signed out of Google Antigravity. Click here to open Antigravity and sign in.",
-                                "onClickAction": "open-antigravity",
+                                "body": "You are signed out of Google Antigravity. Click here to sign in from AntigravityFlow.",
+                                "onClickAction": "start-login",
                             }, timeout=0.45)
                             if not sent_ui and self.tray_icon and getattr(self.tray_icon, "HAS_NOTIFICATION", False):
                                 try:

@@ -48,7 +48,8 @@ for btn_id in [
     "btn-stab-history", "card-history-storage",
     "cfg-dictation-retention-days", "cfg-dictation-max-count",
     "cfg-conversation-retention-days", "cfg-conversation-max-count",
-    "cfg-audio-retention-days", "btn-delete-recordings", "btn-delete-chat-media", "btn-apply-retention-now"
+    "cfg-audio-retention-days", "btn-delete-recordings", "btn-delete-chat-media", "btn-apply-retention-now",
+    "btn-ag-auth-signin", "ag-auth-code-input"
 ]:
     assert f'id="{btn_id}"' in html, f"Missing element #{btn_id}"
     print(f"[OK] Found element #{btn_id}")
@@ -68,7 +69,8 @@ for asst_id in [
     "btn-voice-finish", "btn-voice-cancel", "btn-prompt-mic", "btn-asst-scroll-latest",
     "ptab-btn-dictation", "ptab-dictation", "policy-tts-voice",
     "policy-secret-redaction", "policy-screen-res",
-    "policy-tts-service", "policy-dictation-hindi-mode", "asst-powered-ag", "btn-open-livetalk"
+    "policy-tts-service", "policy-dictation-hindi-mode", "asst-powered-ag", "btn-open-livetalk",
+    "btn-asst-ag-signin", "asst-ag-code-input"
 ]:
     assert f'id="{asst_id}"' in asst_html, f"Missing assistant element #{asst_id}"
 assert 'no-drag flex items-center gap-1.5 min-w-0 flex-1' not in asst_html, "Found no-drag blocking middle header bar in assistant.html"

@@ -31,6 +31,11 @@ contextBridge.exposeInMainWorld('api', {
   getDaemonStatus: () => ipcRenderer.invoke('get-daemon-status'),
   getAntigravityStatus: (opts) => ipcRenderer.invoke('get-antigravity-status', opts),
   openAntigravityApp: () => ipcRenderer.invoke('open-antigravity-app'),
+  startAntigravityLogin: (opts) => ipcRenderer.invoke('antigravity-login-start', opts),
+  getAntigravityLoginStatus: () => ipcRenderer.invoke('antigravity-login-status'),
+  switchAntigravityLoginToCode: () => ipcRenderer.invoke('antigravity-login-code-mode'),
+  submitAntigravityLoginCode: (code) => ipcRenderer.invoke('antigravity-login-submit-code', code),
+  cancelAntigravityLogin: () => ipcRenderer.invoke('antigravity-login-cancel'),
   openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url),
   openArtifactFile: (target) => ipcRenderer.invoke('open-artifact-file', target),
   openArtifactExternal: (target) => ipcRenderer.invoke('open-artifact-external', target),
@@ -134,6 +139,7 @@ contextBridge.exposeInMainWorld('api', {
   onUpdateStatus: (callback) => ipcRenderer.on('update-status', (_, state) => callback(state)),
   onOpenUpdateView: (callback) => ipcRenderer.on('open-update-view', (_, state) => callback(state)),
   onOpenDashboardView: (callback) => ipcRenderer.on('open-dashboard-view', (_, view) => callback(view)),
+  onStartAntigravityLogin: (callback) => ipcRenderer.on('start-antigravity-login', () => callback()),
 
   // LiveTalk Real-Time Voice & Desktop Control
   openLiveTalk: (opts) => ipcRenderer.invoke('open-livetalk', opts),

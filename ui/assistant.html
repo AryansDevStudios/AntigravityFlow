@@ -1291,6 +1291,20 @@
           <span>Re-check</span>
         </button>
       </div>
+      <div id="asst-ag-signin-row" class="hidden flex flex-col gap-1.5">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button id="btn-asst-ag-signin" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[9.5px] font-semibold shrink-0 cursor-pointer transition">
+            <span>Sign In with Google</span>
+          </button>
+          <button id="btn-asst-ag-open-url" type="button" class="hidden inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[9px] font-medium shrink-0 cursor-pointer transition" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);">Open Link</button>
+          <button id="btn-asst-ag-code-mode" type="button" class="hidden px-2 py-1 rounded-md border text-[9px] font-medium shrink-0 cursor-pointer transition" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);">Use Code</button>
+          <button id="btn-asst-ag-cancel" type="button" class="hidden px-2 py-1 rounded-md border text-[9px] font-medium shrink-0 cursor-pointer transition" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);">Cancel</button>
+        </div>
+        <div id="asst-ag-code-wrap" class="hidden flex items-center gap-1.5">
+          <input id="asst-ag-code-input" type="text" autocomplete="off" spellcheck="false" placeholder="Paste Google auth code..." class="flex-1 min-w-0 px-2 py-1 rounded-md border text-[9.5px] font-mono focus:outline-none" style="background: var(--ctrl-bg); border-color: var(--ctrl-border); color: var(--text-main);">
+          <button id="btn-asst-ag-code-submit" type="button" class="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] font-semibold shrink-0 cursor-pointer transition">Submit</button>
+        </div>
+      </div>
       <div id="asst-ag-download-row" class="flex items-center justify-between gap-2 flex-wrap">
         <a id="link-asst-ag-site" href="https://antigravity.google/download" target="_blank" class="ag-banner-link text-[9.5px] font-mono text-amber-400 hover:underline truncate">https://antigravity.google/download</a>
         <button id="btn-asst-ag-download" type="button" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[9.5px] font-semibold shrink-0 cursor-pointer transition">
@@ -2796,8 +2810,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
                </div>`
             : (signedOutAg
               ? `<div class="mt-2 flex items-center gap-2 flex-wrap">
-                   <button type="button" onclick="window.api?.openAntigravityApp?.()" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-semibold cursor-pointer transition">${uiIcon('external-link', 'w-3 h-3')}<span>Open Antigravity</span></button>
-                   <button type="button" onclick="refreshAssistantAntigravityStatus(true)" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 text-[10px] font-semibold cursor-pointer transition">${uiIcon('refresh', 'w-3 h-3')}<span>Re-check Sign-In</span></button>
+                   <button type="button" onclick="startAssistantSignIn()" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-semibold cursor-pointer transition"><span>Sign In with Google</span></button>
+                   <button type="button" onclick="refreshAssistantAntigravityStatus(true)" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 text-[10px] font-semibold cursor-pointer transition">${uiIcon('refresh', 'w-3 h-3')}<span>Re-check</span></button>
                  </div>`
               : '');
           textContainerEl.innerHTML = `
@@ -4822,6 +4836,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const heading = document.getElementById('asst-ag-banner-heading');
       const bodyTxt = document.getElementById('asst-ag-banner-text');
       const dlRow = document.getElementById('asst-ag-download-row');
+      const signInRow = document.getElementById('asst-ag-signin-row');
       const siteLink = document.getElementById('link-asst-ag-site');
       if (siteLink) {
         siteLink.href = downloadUrl;
@@ -4832,10 +4847,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           heading.textContent = 'Google Antigravity Required:';
           bodyTxt.textContent = 'Antigravity is not installed on your system. AntigravityFlow requires Google Antigravity to work.';
           dlRow.classList.remove('hidden');
+          if (signInRow) signInRow.classList.add('hidden');
         } else if (loggedOut) {
           heading.textContent = 'Antigravity Sign-In Required:';
-          bodyTxt.textContent = 'You are signed out of Google Antigravity. Open Antigravity and sign in so AI models can work.';
+          bodyTxt.textContent = 'You are signed out of Google Antigravity. Sign in directly here to use AI models.';
           dlRow.classList.add('hidden');
+          if (signInRow) signInRow.classList.remove('hidden');
+        } else {
+          if (signInRow) signInRow.classList.add('hidden');
+          stopAssistantLoginPoll();
         }
       }
       if (banner) {
@@ -4849,6 +4869,120 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         loadAvailableModels(true);
       }
     }
+
+    let assistantLoginPollTimer = null;
+    let assistantLoginAuthUrl = '';
+
+    function stopAssistantLoginPoll() {
+      if (assistantLoginPollTimer) {
+        clearInterval(assistantLoginPollTimer);
+        assistantLoginPollTimer = null;
+      }
+    }
+
+    function applyAssistantLoginState(st) {
+      const btn = document.getElementById('btn-asst-ag-signin');
+      const btnUrl = document.getElementById('btn-asst-ag-open-url');
+      const btnCode = document.getElementById('btn-asst-ag-code-mode');
+      const btnCancel = document.getElementById('btn-asst-ag-cancel');
+      const codeWrap = document.getElementById('asst-ag-code-wrap');
+      const bodyTxt = document.getElementById('asst-ag-banner-text');
+      const phase = String((st && st.phase) || 'idle');
+      if (st && st.authUrl) assistantLoginAuthUrl = String(st.authUrl);
+
+      if (phase === 'starting' || phase === 'waiting_browser' || phase === 'auth_code') {
+        if (btn) { btn.disabled = true; btn.textContent = phase === 'starting' ? 'Starting...' : 'Waiting...'; }
+        if (btnUrl) btnUrl.classList.toggle('hidden', !assistantLoginAuthUrl);
+        if (btnCode) btnCode.classList.toggle('hidden', phase === 'auth_code');
+        if (btnCancel) btnCancel.classList.remove('hidden');
+        if (codeWrap) codeWrap.classList.toggle('hidden', phase !== 'auth_code');
+        if (bodyTxt) {
+          bodyTxt.textContent = phase === 'auth_code'
+            ? 'Paste the Google authorization code below.'
+            : 'Complete sign-in in your browser. This updates automatically.';
+        }
+      } else {
+        if (btn) { btn.disabled = false; btn.textContent = 'Sign In with Google'; }
+        if (btnUrl) btnUrl.classList.add('hidden');
+        if (btnCode) btnCode.classList.add('hidden');
+        if (btnCancel) btnCancel.classList.add('hidden');
+        if (codeWrap) codeWrap.classList.add('hidden');
+        if (phase === 'error' && bodyTxt && st && st.error) {
+          bodyTxt.textContent = st.error;
+        }
+      }
+    }
+
+    async function startAssistantSignIn() {
+      const banner = document.getElementById('asst-antigravity-banner');
+      const signInRow = document.getElementById('asst-ag-signin-row');
+      if (banner) banner.classList.remove('hidden');
+      if (signInRow) signInRow.classList.remove('hidden');
+      if (!window.api || !window.api.startAntigravityLogin) {
+        window.api?.openAntigravityApp?.();
+        return;
+      }
+      assistantLoginAuthUrl = '';
+      applyAssistantLoginState({ phase: 'starting' });
+      const res = await window.api.startAntigravityLogin({});
+      applyAssistantLoginState(res);
+      if (res && res.phase === 'success') {
+        stopAssistantLoginPoll();
+        liveAssistantModelsLoaded = false;
+        await refreshAssistantAntigravityStatus(true);
+        return;
+      }
+      if (res && res.active) {
+        stopAssistantLoginPoll();
+        assistantLoginPollTimer = setInterval(async () => {
+          try {
+            const st = await window.api.getAntigravityLoginStatus();
+            applyAssistantLoginState(st);
+            if (st && st.phase === 'success') {
+              stopAssistantLoginPoll();
+              liveAssistantModelsLoaded = false;
+              await refreshAssistantAntigravityStatus(true);
+            } else if (!st || !st.active) {
+              stopAssistantLoginPoll();
+            }
+          } catch (_) {}
+        }, 1000);
+      }
+    }
+
+    document.getElementById('btn-asst-ag-signin')?.addEventListener('click', startAssistantSignIn);
+    document.getElementById('btn-asst-ag-open-url')?.addEventListener('click', () => {
+      if (assistantLoginAuthUrl) window.api?.openExternalUrl?.(assistantLoginAuthUrl);
+    });
+    document.getElementById('btn-asst-ag-code-mode')?.addEventListener('click', async () => {
+      const st = await window.api?.switchAntigravityLoginToCode?.();
+      applyAssistantLoginState(st);
+      document.getElementById('asst-ag-code-input')?.focus();
+    });
+    document.getElementById('btn-asst-ag-code-submit')?.addEventListener('click', async () => {
+      const inp = document.getElementById('asst-ag-code-input');
+      const code = inp ? inp.value.trim() : '';
+      if (!code) return;
+      const st = await window.api?.submitAntigravityLoginCode?.(code);
+      if (st && st.accepted && inp) inp.value = '';
+      applyAssistantLoginState(st);
+      if (st && st.phase === 'success') {
+        stopAssistantLoginPoll();
+        liveAssistantModelsLoaded = false;
+        await refreshAssistantAntigravityStatus(true);
+      }
+    });
+    document.getElementById('asst-ag-code-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('btn-asst-ag-code-submit')?.click();
+      }
+    });
+    document.getElementById('btn-asst-ag-cancel')?.addEventListener('click', async () => {
+      stopAssistantLoginPoll();
+      const st = await window.api?.cancelAntigravityLogin?.();
+      applyAssistantLoginState(st || { phase: 'idle' });
+    });
 
     document.getElementById('btn-asst-ag-download')?.addEventListener('click', () => {
       const url = document.getElementById('link-asst-ag-site')?.href || 'https://antigravity.google/download';

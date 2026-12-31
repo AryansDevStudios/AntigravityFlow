@@ -43,6 +43,22 @@ _LAST_LS_SPAWN_TS = 0.0
 _LS_SPAWN_COOLDOWN_SEC = 10.0
 _LS_SIGNED_OUT_CACHE = {"ts": 0.0, "vscdb_sig": None, "hub_sig": None, "confirmed": False}
 
+# Official LanguageServerService in-app Google OAuth login session tracker
+_LOGIN_LOCK = threading.Lock()
+_LOGIN_STATE = {
+    "active": False,
+    "phase": "idle",  # idle | starting | waiting_browser | auth_code | success | error | canceled
+    "auth_url": "",
+    "mode": "",
+    "error": "",
+    "email": "",
+    "name": "",
+    "port": None,
+    "scheme": "http",
+    "csrf_token": "",
+    "gen": 0,
+}
+
 # Registry mapping local loopback port -> "http" or "https"
 _PORT_SCHEMES_LOCK = threading.Lock()
 _PORT_SCHEMES = {}
@@ -1247,6 +1263,306 @@ def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5,
     }
 
 
+def _is_safe_oauth_url(url: str) -> bool:
+    """Allows only valid HTTPS OAuth authorization URLs with no control characters."""
+    raw = str(url or "").strip()
+    if not raw or any(ch in raw for ch in ("\r", "\n", "\t", " ")):
+        return False
+    try:
+        from urllib.parse import urlparse
+        parsed = urlparse(raw)
+        return parsed.scheme == "https" and bool(parsed.netloc) and len(raw) <= 4096
+    except Exception:
+        return False
+
+
+def _public_login_state_locked() -> dict:
+    """Returns non-secret login session status safe for HTTP/IPC/renderer exposure."""
+    return {
+        "success": _LOGIN_STATE["phase"] not in ("error",),
+        "active": bool(_LOGIN_STATE["active"]),
+        "phase": str(_LOGIN_STATE["phase"] or "idle"),
+        "authUrl": str(_LOGIN_STATE["auth_url"] or ""),
+        "mode": str(_LOGIN_STATE["mode"] or ""),
+        "error": str(_LOGIN_STATE["error"] or ""),
+        "email": str(_LOGIN_STATE["email"] or ""),
+        "name": str(_LOGIN_STATE["name"] or ""),
+    }
+
+
+def _mode_enum_to_str(raw_mode) -> str:
+    m = str(raw_mode or "").strip().upper()
+    if m in ("2", "LOGIN_SESSION_MODE_AUTH_CODE", "AUTH_CODE"):
+        return "auth_code"
+    if m in ("1", "LOGIN_SESSION_MODE_LOOPBACK", "LOOPBACK"):
+        return "loopback"
+    return ""
+
+
+def _clear_signed_out_cache():
+    _LS_SIGNED_OUT_CACHE["confirmed"] = False
+    _LS_SIGNED_OUT_CACHE["ts"] = 0.0
+    _LS_SIGNED_OUT_CACHE["vscdb_sig"] = None
+    _LS_SIGNED_OUT_CACHE["hub_sig"] = None
+
+
+def start_antigravity_login(use_auth_code: bool = False) -> dict:
+    """Starts Antigravity's official local OAuth Login RPC (no Antigravity UI launch required).
+    Works whether Antigravity Desktop is open (Hub) or closed (isolated standalone LS)."""
+    with _LOGIN_LOCK:
+        if _LOGIN_STATE["active"] and _LOGIN_STATE["phase"] in ("starting", "waiting_browser", "auth_code"):
+            return _public_login_state_locked()
+        _LOGIN_STATE["gen"] += 1
+        gen = _LOGIN_STATE["gen"]
+        _LOGIN_STATE.update({
+            "active": True,
+            "phase": "starting",
+            "auth_url": "",
+            "mode": "",
+            "error": "",
+            "email": "",
+            "name": "",
+            "port": None,
+            "scheme": "http",
+            "csrf_token": "",
+        })
+
+    _clear_signed_out_cache()
+    port, csrf_token, meta = discover_server_with_meta(
+        raise_on_error=False,
+        auto_start=True,
+        ignore_signed_out_cache=True,
+    )
+    if not port or not csrf_token:
+        ag_info = detect_antigravity_installation(check_running_process=False)
+        err_msg = (
+            f"Google Antigravity is required before signing in. Install it from {ANTIGRAVITY_DOWNLOAD_URL}."
+            if not ag_info.get("installed")
+            else "Could not start Antigravity's local sign-in service. Please try again."
+        )
+        with _LOGIN_LOCK:
+            if _LOGIN_STATE["gen"] == gen:
+                _LOGIN_STATE["active"] = False
+                _LOGIN_STATE["phase"] = "error"
+                _LOGIN_STATE["error"] = err_msg
+            return _public_login_state_locked()
+
+    eff_scheme = (meta or {}).get("scheme") or get_server_scheme(port)
+    set_server_scheme(port, eff_scheme)
+
+    # Check if server already has an active authenticated session
+    pre_auth = _probe_live_auth_on_server(port, csrf_token, timeout=1.5, scheme=eff_scheme)
+    if pre_auth.get("authenticated") and (pre_auth.get("email") or pre_auth.get("name")):
+        with _LOGIN_LOCK:
+            if _LOGIN_STATE["gen"] == gen:
+                _LOGIN_STATE.update({
+                    "active": False,
+                    "phase": "success",
+                    "email": pre_auth.get("email") or "",
+                    "name": pre_auth.get("name") or "",
+                    "error": "",
+                })
+            return _public_login_state_locked()
+
+    # Check Unified Login capability via HasAuthToken
+    supports_unified = bool(pre_auth.get("supports_unified_login"))
+    if not supports_unified:
+        ok_ht, _gs_ht, ht_data = _post_grpc_json(port, csrf_token, "HasAuthToken", {}, timeout=1.5, scheme=eff_scheme)
+        if ok_ht and isinstance(ht_data, dict):
+            supports_unified = bool(ht_data.get("supportsUnifiedLogin", False))
+
+    with _LOGIN_LOCK:
+        if _LOGIN_STATE["gen"] != gen:
+            return _public_login_state_locked()
+        _LOGIN_STATE["port"] = int(port)
+        _LOGIN_STATE["scheme"] = eff_scheme
+        _LOGIN_STATE["csrf_token"] = str(csrf_token)
+
+    login_payload = {"unified": True} if supports_unified else {}
+
+    def _login_worker():
+        try:
+            ok_l, gs_l, data_l = _post_grpc_json(port, csrf_token, "Login", login_payload, timeout=300.0, scheme=eff_scheme)
+            gm_l = str(getattr(_TLS_LOCAL, "last_grpc_message", "") or "")
+        except Exception as exc:
+            ok_l, gs_l, data_l, gm_l = False, "error", {}, str(exc)
+
+        with _LOGIN_LOCK:
+            if _LOGIN_STATE["gen"] != gen:
+                return
+
+        auth_res = (data_l.get("authResult") or {}) if isinstance(data_l, dict) else {}
+        valid = bool(ok_l and (auth_res.get("hasValidAuth") is not False))
+        if valid:
+            _clear_signed_out_cache()
+            post_auth = _probe_live_auth_on_server(port, csrf_token, timeout=3.0, scheme=eff_scheme)
+            if not post_auth.get("authenticated") and auth_res.get("hasValidAuth") is True:
+                time.sleep(0.35)
+                post_auth = _probe_live_auth_on_server(port, csrf_token, timeout=3.0, scheme=eff_scheme)
+            with _LOGIN_LOCK:
+                if _LOGIN_STATE["gen"] == gen:
+                    _LOGIN_STATE.update({
+                        "active": False,
+                        "phase": "success",
+                        "email": post_auth.get("email") or "",
+                        "name": post_auth.get("name") or "",
+                        "error": "",
+                    })
+            return
+
+        with _LOGIN_LOCK:
+            if _LOGIN_STATE["gen"] == gen and _LOGIN_STATE["phase"] != "canceled":
+                _LOGIN_STATE["active"] = False
+                _LOGIN_STATE["phase"] = "error"
+                _LOGIN_STATE["error"] = gm_l or f"Sign-in was not completed (status={gs_l})."
+
+    threading.Thread(target=_login_worker, daemon=True, name="AntigravityLogin").start()
+
+    # Poll GetLoginSession briefly so the caller immediately gets the official Google OAuth URL
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        with _LOGIN_LOCK:
+            if _LOGIN_STATE["gen"] != gen or not _LOGIN_STATE["active"]:
+                return _public_login_state_locked()
+        ok_s, _gs_s, sess_data = _post_grpc_json(port, csrf_token, "GetLoginSession", {}, timeout=1.2, scheme=eff_scheme)
+        if ok_s and isinstance(sess_data, dict):
+            raw_url = str(sess_data.get("authUrl") or "").strip()
+            safe_url = raw_url if _is_safe_oauth_url(raw_url) else ""
+            mode_str = _mode_enum_to_str(sess_data.get("mode"))
+            if sess_data.get("active") or safe_url:
+                with _LOGIN_LOCK:
+                    if _LOGIN_STATE["gen"] == gen and _LOGIN_STATE["active"]:
+                        if safe_url:
+                            _LOGIN_STATE["auth_url"] = safe_url
+                        if mode_str:
+                            _LOGIN_STATE["mode"] = mode_str
+                        _LOGIN_STATE["phase"] = "auth_code" if mode_str == "auth_code" else "waiting_browser"
+                if safe_url:
+                    break
+        time.sleep(0.18)
+
+    if use_auth_code:
+        return switch_antigravity_login_to_auth_code()
+
+    with _LOGIN_LOCK:
+        return _public_login_state_locked()
+
+
+def get_antigravity_login_status() -> dict:
+    """Polls active in-app login state (updates authUrl/mode from GetLoginSession if still waiting)."""
+    with _LOGIN_LOCK:
+        snap_active = bool(_LOGIN_STATE["active"])
+        snap_gen = int(_LOGIN_STATE["gen"])
+        snap_port = _LOGIN_STATE["port"]
+        snap_scheme = _LOGIN_STATE["scheme"]
+        snap_tok = _LOGIN_STATE["csrf_token"]
+        if not snap_active or not snap_port or not snap_tok:
+            return _public_login_state_locked()
+
+    ok_s, _gs_s, sess_data = _post_grpc_json(snap_port, snap_tok, "GetLoginSession", {}, timeout=1.0, scheme=snap_scheme)
+    if ok_s and isinstance(sess_data, dict):
+        raw_url = str(sess_data.get("authUrl") or "").strip()
+        safe_url = raw_url if _is_safe_oauth_url(raw_url) else ""
+        mode_str = _mode_enum_to_str(sess_data.get("mode"))
+        with _LOGIN_LOCK:
+            if _LOGIN_STATE["gen"] == snap_gen and _LOGIN_STATE["active"]:
+                if safe_url:
+                    _LOGIN_STATE["auth_url"] = safe_url
+                if mode_str:
+                    _LOGIN_STATE["mode"] = mode_str
+                    if mode_str == "auth_code":
+                        _LOGIN_STATE["phase"] = "auth_code"
+                    elif _LOGIN_STATE["phase"] == "starting":
+                        _LOGIN_STATE["phase"] = "waiting_browser"
+                elif safe_url and _LOGIN_STATE["phase"] == "starting":
+                    _LOGIN_STATE["phase"] = "waiting_browser"
+            return _public_login_state_locked()
+
+    with _LOGIN_LOCK:
+        return _public_login_state_locked()
+
+
+def switch_antigravity_login_to_auth_code() -> dict:
+    """Switches an active loopback OAuth session to manual auth-code paste mode."""
+    with _LOGIN_LOCK:
+        gen = int(_LOGIN_STATE["gen"])
+        port = _LOGIN_STATE["port"]
+        scheme = _LOGIN_STATE["scheme"]
+        tok = _LOGIN_STATE["csrf_token"]
+        active = bool(_LOGIN_STATE["active"])
+        if not active or not port or not tok:
+            return _public_login_state_locked()
+
+    ok, _gs, data = _post_grpc_json(port, tok, "SwitchLoginToAuthCode", {"openBrowser": False}, timeout=3.0, scheme=scheme)
+    gm = str(getattr(_TLS_LOCAL, "last_grpc_message", "") or "")
+    with _LOGIN_LOCK:
+        if _LOGIN_STATE["gen"] != gen:
+            return _public_login_state_locked()
+        if ok and isinstance(data, dict):
+            raw_url = str(data.get("authUrl") or "").strip()
+            if _is_safe_oauth_url(raw_url):
+                _LOGIN_STATE["auth_url"] = raw_url
+            _LOGIN_STATE["mode"] = "auth_code"
+            _LOGIN_STATE["phase"] = "auth_code"
+            _LOGIN_STATE["error"] = ""
+        else:
+            res = _public_login_state_locked()
+            res["success"] = False
+            res["error"] = gm or "Could not switch to auth code mode."
+            return res
+        return _public_login_state_locked()
+
+
+def submit_antigravity_login_auth_code(code: str) -> dict:
+    """Submits a pasted OAuth authorization code to the active LanguageServerService login session."""
+    clean_code = str(code or "").strip()
+    if not clean_code or len(clean_code) > 4096:
+        return {"success": False, "accepted": False, "error": "Please paste a valid authorization code."}
+    with _LOGIN_LOCK:
+        port = _LOGIN_STATE["port"]
+        scheme = _LOGIN_STATE["scheme"]
+        tok = _LOGIN_STATE["csrf_token"]
+        active = bool(_LOGIN_STATE["active"])
+        if not active or not port or not tok:
+            return {"success": False, "accepted": False, "error": "No active sign-in session. Click Sign In first."}
+
+    ok, _gs, data = _post_grpc_json(port, tok, "SubmitLoginAuthCode", {"code": clean_code}, timeout=10.0, scheme=scheme)
+    gm = str(getattr(_TLS_LOCAL, "last_grpc_message", "") or "")
+    accepted = bool(ok and isinstance(data, dict) and data.get("accepted"))
+    retry_err = str((data or {}).get("retryError") or "") if isinstance(data, dict) else ""
+    with _LOGIN_LOCK:
+        state = _public_login_state_locked()
+    state["accepted"] = accepted
+    if not accepted:
+        state["success"] = False
+        state["error"] = retry_err or gm or "Authorization code was not accepted. Try again."
+    return state
+
+
+def cancel_antigravity_login() -> dict:
+    """Cancels an in-progress Antigravity OAuth login session cleanly."""
+    with _LOGIN_LOCK:
+        port = _LOGIN_STATE["port"]
+        scheme = _LOGIN_STATE["scheme"]
+        tok = _LOGIN_STATE["csrf_token"]
+        _LOGIN_STATE["gen"] += 1
+        _LOGIN_STATE["active"] = False
+        _LOGIN_STATE["phase"] = "canceled"
+        _LOGIN_STATE["auth_url"] = ""
+        _LOGIN_STATE["mode"] = ""
+        _LOGIN_STATE["error"] = ""
+        _LOGIN_STATE["port"] = None
+        _LOGIN_STATE["csrf_token"] = ""
+        res = _public_login_state_locked()
+
+    if port and tok:
+        try:
+            _post_grpc_json(port, tok, "CancelLogin", {}, timeout=2.0, scheme=scheme)
+        except Exception:
+            pass
+    return res
+
+
 def launch_antigravity_app() -> dict:
     """Opens Google Antigravity desktop app cleanly, falling back to protocol URI or download website."""
     info = detect_antigravity_installation(check_running_process=False)
@@ -1832,7 +2148,7 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
     }
 
 
-def discover_server_with_meta(raise_on_error=True, auto_start=True):
+def discover_server_with_meta(raise_on_error=True, auto_start=True, ignore_signed_out_cache=False):
     """Discovers live Antigravity Language Server (Hub first, isolated standalone HTTP LS second)
     and returns (port, csrf_token, meta_dict)."""
     local_auth = get_antigravity_local_auth_state()
@@ -1840,7 +2156,7 @@ def discover_server_with_meta(raise_on_error=True, auto_start=True):
     if port and csrf_token:
         return port, csrf_token, meta
 
-    if local_auth.get("vscdb_present") and local_auth.get("signed_in") is False:
+    if not ignore_signed_out_cache and local_auth.get("vscdb_present") and local_auth.get("signed_in") is False:
         # Respect recent confirmed signed-out probe briefly to avoid respawning standalone LS while truly signed out,
         # automatically invalidating as soon as either state.vscdb or hub_*.json changes.
         cur_sig = _AUTH_STATE_CACHE.get("sig")

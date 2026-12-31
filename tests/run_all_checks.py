@@ -3203,6 +3203,117 @@ def test_http_only_hub_pid_reuse_isolation_and_unified_auth():
     print("[PASS] HTTP-Only Hub (2.43+), PID-Reuse Guard, Isolated Standalone LS & Unified Login Auth")
 
 
+def test_in_app_antigravity_login_flow():
+    """Verifies official LanguageServerService in-app OAuth Login RPC wiring, URL safety, code mode, and UI/IPC."""
+    import llm_refiner
+
+    # 1. Strict HTTPS OAuth URL validation
+    assert llm_refiner._is_safe_oauth_url("https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&state=xyz") is True
+    for bad_url in (
+        "",
+        "http://accounts.google.com/o/oauth2/auth",
+        "javascript:alert(1)",
+        "file:///C:/Windows/System32/calc.exe",
+        "https://accounts.google.com/a\r\nInjected: 1",
+    ):
+        assert llm_refiner._is_safe_oauth_url(bad_url) is False, f"Rejected URL failed: {bad_url!r}"
+
+    # 2. Full login lifecycle over mocked LanguageServerService RPCs
+    calls = []
+    login_evt = threading.Event()
+    orig_disc = llm_refiner.discover_server_with_meta
+    orig_post = llm_refiner._post_grpc_json
+    orig_probe = llm_refiner._probe_live_auth_on_server
+    orig_sleep = llm_refiner.time.sleep
+    try:
+        llm_refiner.time.sleep = lambda _s: None
+        llm_refiner.discover_server_with_meta = lambda **kw: (63458, "secret-csrf", {"scheme": "http", "is_hub": True})
+
+        def _fake_rpc(port, tok, method, payload=None, timeout=1.5, scheme=None):
+            calls.append((method, dict(payload or {})))
+            if method == "HasAuthToken":
+                return True, "0", {"hasToken": False, "supportsUnifiedLogin": True}
+            if method == "Login":
+                login_evt.wait(timeout=2.0)
+                return True, "0", {"authResult": {"hasValidAuth": True, "unified": True}}
+            if method == "GetLoginSession":
+                return True, "0", {
+                    "active": True,
+                    "authUrl": "https://accounts.google.com/o/oauth2/v2/auth?state=test",
+                    "mode": "LOGIN_SESSION_MODE_LOOPBACK",
+                }
+            if method == "SwitchLoginToAuthCode":
+                return True, "0", {
+                    "active": True,
+                    "authUrl": "https://accounts.google.com/o/oauth2/v2/auth?state=code",
+                    "mode": "LOGIN_SESSION_MODE_AUTH_CODE",
+                }
+            if method == "SubmitLoginAuthCode":
+                return True, "0", {"accepted": True}
+            if method == "CancelLogin":
+                login_evt.set()
+                return True, "0", {}
+            return False, "unimplemented", {}
+
+        probe_count = {"n": 0}
+        def _fake_probe(port, tok, timeout=1.5, scheme=None):
+            probe_count["n"] += 1
+            if probe_count["n"] == 1:
+                return {"reachable": True, "authenticated": False, "explicit_signed_out": True, "supports_unified_login": True}
+            return {"reachable": True, "authenticated": True, "explicit_signed_out": False, "email": "signedin@example.com", "name": "Signed In"}
+
+        llm_refiner._post_grpc_json = _fake_rpc
+        llm_refiner._probe_live_auth_on_server = _fake_probe
+
+        st_start = llm_refiner.start_antigravity_login()
+        assert st_start["active"] is True and st_start["phase"] == "waiting_browser", st_start
+        assert st_start["authUrl"].startswith("https://accounts.google.com/"), st_start
+        assert "csrf_token" not in st_start and "port" not in st_start, st_start
+        assert any(m == "Login" and p.get("unified") is True for m, p in calls), calls
+
+        st_code = llm_refiner.switch_antigravity_login_to_auth_code()
+        assert st_code["mode"] == "auth_code" and st_code["phase"] == "auth_code", st_code
+        assert any(m == "SwitchLoginToAuthCode" and p.get("openBrowser") is False for m, p in calls), calls
+
+        sub = llm_refiner.submit_antigravity_login_auth_code("4/fake-code-123")
+        assert sub["accepted"] is True and any(m == "SubmitLoginAuthCode" for m, _ in calls), sub
+
+        # Complete login worker
+        login_evt.set()
+        dl = time.monotonic() + 2.0
+        while time.monotonic() < dl:
+            st_cur = llm_refiner.get_antigravity_login_status()
+            if not st_cur["active"]:
+                break
+            orig_sleep(0.02)
+        st_done = llm_refiner.get_antigravity_login_status()
+        assert st_done["phase"] == "success" and st_done["email"] == "signedin@example.com", st_done
+
+        st_cancel = llm_refiner.cancel_antigravity_login()
+        assert st_cancel["phase"] == "canceled" and st_cancel["active"] is False
+    finally:
+        llm_refiner.discover_server_with_meta = orig_disc
+        llm_refiner._post_grpc_json = orig_post
+        llm_refiner._probe_live_auth_on_server = orig_probe
+        llm_refiner.time.sleep = orig_sleep
+        login_evt.set()
+
+    # 3. Verify daemon endpoints, IPC bridge, and UI sign-in buttons exist
+    daemon_src = open(os.path.join(ROOT_DIR, "daemon.py"), encoding="utf-8").read()
+    for ep in ("/auth/login/start", "/auth/login/status", "/auth/login/auth-code-mode", "/auth/login/code", "/auth/login/cancel"):
+        assert ep in daemon_src, f"Missing daemon endpoint {ep}"
+    preload_src = open(os.path.join(ROOT_DIR, "ui", "preload.js"), encoding="utf-8").read()
+    for fn in ("startAntigravityLogin", "getAntigravityLoginStatus", "switchAntigravityLoginToCode", "submitAntigravityLoginCode", "cancelAntigravityLogin", "onStartAntigravityLogin"):
+        assert fn in preload_src, f"Missing preload API {fn}"
+    main_src = open(os.path.join(ROOT_DIR, "ui", "main.js"), encoding="utf-8").read()
+    assert "isSafeHttpsOAuthUrl" in main_src and "antigravity-login-start" in main_src
+    idx_src = open(os.path.join(ROOT_DIR, "ui", "index.html"), encoding="utf-8").read()
+    asst_src = open(os.path.join(ROOT_DIR, "ui", "assistant.html"), encoding="utf-8").read()
+    assert 'id="btn-ag-auth-signin"' in idx_src and 'id="ag-auth-code-input"' in idx_src
+    assert 'id="btn-asst-ag-signin"' in asst_src and 'id="asst-ag-code-input"' in asst_src
+    print("[PASS] In-App Antigravity OAuth Login Flow (Loopback + Auth Code + Cancel + UI/IPC)")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -3232,6 +3343,7 @@ def main():
     test_installer_daemon_lifecycle_and_runtime_guards()
     test_livetalk_sound_taskbar_and_chat_isolation()
     test_http_only_hub_pid_reuse_isolation_and_unified_auth()
+    test_in_app_antigravity_login_flow()
     print("\nAll automated security & architecture checks PASSED!")
 
 

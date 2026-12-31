@@ -2377,7 +2377,20 @@ function startAssistantBridgeServer() {
                 });
                 const clickAction = String(data.onClickAction || '');
                 n.on('click', () => {
-                  if (clickAction === 'open-antigravity') {
+                  if (clickAction === 'start-login') {
+                    showMainWindow();
+                    if (mainWindow && !mainWindow.isDestroyed()) {
+                      const dispatch = () => {
+                        try {
+                          if (mainWindow && !mainWindow.isDestroyed()) {
+                            mainWindow.webContents.send('start-antigravity-login');
+                          }
+                        } catch (_) {}
+                      };
+                      if (!mainWindow.webContents.isLoading()) dispatch();
+                      else mainWindow.webContents.once('did-finish-load', dispatch);
+                    }
+                  } else if (clickAction === 'open-antigravity') {
                     launchAntigravityDesktopApp();
                   } else if (clickAction === 'open-download') {
                     shell.openExternal(ANTIGRAVITY_DOWNLOAD_URL);
@@ -3919,6 +3932,91 @@ async function launchAntigravityDesktopApp() {
 
 ipcMain.handle('open-antigravity-app', async () => {
   return launchAntigravityDesktopApp();
+});
+
+function isSafeHttpsOAuthUrl(rawUrl) {
+  try {
+    const s = String(rawUrl || '').trim();
+    if (!s || /[\r\n\t ]/.test(s) || s.length > 4096) return false;
+    const u = new URL(s);
+    return u.protocol === 'https:' && Boolean(u.hostname);
+  } catch (_) {
+    return false;
+  }
+}
+
+ipcMain.handle('antigravity-login-start', async (event, opts) => {
+  try {
+    await waitForDaemonReady(15000);
+    const payload = { use_auth_code: Boolean(opts && opts.useAuthCode) };
+    const res = await callDaemonControl('/auth/login/start', payload, 15000);
+    if (res && res.phase === 'success') {
+      reconcileMainAuthCache(false, res.email);
+      quotaCache = null;
+      quotaCacheTime = 0;
+      modelsCache = null;
+      modelsCacheTime = 0;
+    } else if (res && res.authUrl && isSafeHttpsOAuthUrl(res.authUrl) && !(opts && opts.skipOpenBrowser)) {
+      try {
+        await shell.openExternal(res.authUrl);
+      } catch (_) {}
+    }
+    return res || { success: false, phase: 'error', error: 'Failed to start sign-in.' };
+  } catch (err) {
+    return { success: false, phase: 'error', error: err.message || 'Sign-in service unavailable.' };
+  }
+});
+
+ipcMain.handle('antigravity-login-status', async () => {
+  try {
+    const res = await callDaemonControlGet('/auth/login/status', 3500);
+    if (res && res.phase === 'success') {
+      reconcileMainAuthCache(false, res.email);
+      quotaCache = null;
+      quotaCacheTime = 0;
+      modelsCache = null;
+      modelsCacheTime = 0;
+    }
+    return res || { success: false, active: false, phase: 'idle' };
+  } catch (err) {
+    return { success: false, active: false, phase: 'idle', error: err.message };
+  }
+});
+
+ipcMain.handle('antigravity-login-code-mode', async () => {
+  try {
+    const res = await callDaemonControl('/auth/login/auth-code-mode', {}, 6000);
+    return res || { success: false, error: 'Could not switch to auth code mode.' };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('antigravity-login-submit-code', async (event, rawCode) => {
+  try {
+    const code = String(rawCode || '').trim();
+    if (!code) return { success: false, accepted: false, error: 'Paste the authorization code first.' };
+    const res = await callDaemonControl('/auth/login/code', { code }, 15000);
+    if (res && res.phase === 'success') {
+      reconcileMainAuthCache(false, res.email);
+      quotaCache = null;
+      quotaCacheTime = 0;
+      modelsCache = null;
+      modelsCacheTime = 0;
+    }
+    return res || { success: false, accepted: false, error: 'Code submission failed.' };
+  } catch (err) {
+    return { success: false, accepted: false, error: err.message };
+  }
+});
+
+ipcMain.handle('antigravity-login-cancel', async () => {
+  try {
+    const res = await callDaemonControl('/auth/login/cancel', {}, 4000);
+    return res || { success: true, active: false, phase: 'canceled' };
+  } catch (err) {
+    return { success: false, active: false, phase: 'idle', error: err.message };
+  }
 });
 
 async function callDaemonOrCli(daemonEndpoint, cliSubcmd, params = {}, timeoutMs = 30000) {
