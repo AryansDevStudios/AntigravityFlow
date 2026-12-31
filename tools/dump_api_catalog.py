@@ -291,18 +291,31 @@ def _detect_flow_version() -> str:
         return "unknown"
 
 
-def dump_catalog(ls_path: str = "", out_file: str = OUT_FILE, version_override: str = "") -> int:
+def dump_catalog(
+    ls_path: str = "",
+    out_file: str = OUT_FILE,
+    version_override: str = "",
+    versioned: bool = False,
+    overwrite: bool = False,
+) -> int:
     ls_path = ls_path or _find_ls_binary()
     if not ls_path or not os.path.isfile(ls_path):
         print(f"ERROR: Could not find language_server executable.")
         return 1
+
+    ag_version = (version_override or _detect_antigravity_version(ls_path)).strip().lstrip("v")
+    if versioned:
+        safe_ver = re.sub(r"[^0-9A-Za-z._-]+", "_", ag_version) or "unknown"
+        out_file = os.path.join(ROOT_DIR, "docs", f"API_CATALOG_v{safe_ver}.md")
+        if os.path.exists(out_file) and not overwrite:
+            print(f"SKIP: {out_file} already exists (use --overwrite to regenerate).")
+            return 0
 
     with open(ls_path, "rb") as f:
         data = f.read()
 
     services, messages, enums = extract_proto_descriptors(data)
     total_methods = sum(len(info["methods"]) for info in services.values())
-    ag_version = (version_override or _detect_antigravity_version(ls_path)).strip().lstrip("v")
     flow_version = _detect_flow_version()
     print(f"Extracted {len(services)} RPC services ({total_methods} methods), {len(messages)} messages, {len(enums)} enums from {ls_path} (Antigravity v{ag_version})")
 
@@ -497,5 +510,15 @@ if __name__ == "__main__":
     parser.add_argument("ls_path", nargs="?", default="", help="Optional path to language_server.exe")
     parser.add_argument("--out", default=OUT_FILE, help="Output markdown path")
     parser.add_argument("--version", default="", help="Override detected Antigravity version")
+    parser.add_argument("--versioned", action="store_true", help="Write docs/API_CATALOG_v<version>.md without overwriting existing version files")
+    parser.add_argument("--overwrite", action="store_true", help="Allow overwriting an existing file when --versioned is set")
     args = parser.parse_args()
-    raise SystemExit(dump_catalog(args.ls_path, out_file=args.out, version_override=args.version))
+    raise SystemExit(
+        dump_catalog(
+            args.ls_path,
+            out_file=args.out,
+            version_override=args.version,
+            versioned=args.versioned,
+            overwrite=args.overwrite,
+        )
+    )
