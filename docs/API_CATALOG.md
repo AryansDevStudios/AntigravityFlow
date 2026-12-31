@@ -1,6 +1,11 @@
 # Google Antigravity Local & Upstream API Catalog
 
-> **Auto-extracted cleanly** from installed protobuf `FileDescriptorProto` tables inside `language_server.exe` (228.3 MB) and verified against the local Antigravity runtime (`2026-12-25`).
+> **Auto-extracted cleanly** from installed protobuf `FileDescriptorProto` tables inside `language_server.exe` (244.2 MB) for **Google Antigravity `v2.43.1`** (generated `2026-12-31`, AntigravityFlow `v3.1.2`).
+
+- **Antigravity Version**: `v2.43.1`
+- **AntigravityFlow Version**: `v3.1.2`
+- **Catalog Date**: `2026-12-31`
+- **Source Binary**: `language_server.exe` (244.2 MB)
 
 Unlike raw string/regex dumps (which concatenate adjacent Go `.rodata` string literals), this catalog decodes the compiled protobuf descriptors directly and includes both **local Connect-RPC / WebSocket endpoints** and **upstream Google Cloud / Gemini proxy services**.
 
@@ -10,10 +15,15 @@ Unlike raw string/regex dumps (which concatenate adjacent Go `.rodata` string li
 
 | Transport | Endpoint Pattern | Auth / Subprotocol | Purpose & Runtime Status (External Desktop Builds) |
 |---|---|---|---|
-| **Connect-RPC / gRPC-Web JSON** | `POST https://127.0.0.1:<port>/<Service>/<Method>` | `X-Codeium-Csrf-Token`, `X-Grpc-Web: 1`, `Content-Type: application/grpc-web+json` | Core local API for AI chat (`GetModelResponse`, `StreamModelResponse`), Cascades (`StartCascade`, `SendUserCascadeMessage`), STT dictation (`StreamAudioTranscription`, `SendAudioChunk`, `EndAudioSession`), auth (`GetAuthStatus`, `GetUserStatus`, `HasAuthToken`), quotas (`RetrieveUserQuotaSummary`), models (`ListAvailableModels`), and feature flags (`GetMendelFlags`). |
-| **Voice Call Health (HTTP JSON)** | `GET https://127.0.0.1:<port>/voice/health` | Same loopback TLS server | Verified returning `200 OK`: `{"addr":"rap","ready":true,"state":"ready"}`. Confirms Voice Relay (`enable-voice-relay`) readiness. |
-| **Real-Time Live Voice Call (WebSocket)** | `wss://127.0.0.1:<port>/voice/ws?conversation_id=<cid>&plan_model=<int>&sample_rate=16000&voice=<name>` | `Sec-WebSocket-Protocol: jetski-voice-proto`, loopback `Origin: https://127.0.0.1:<port>` | **Live in external builds (`101 Switching Protocols`)**. Full-duplex binary protobuf frames (`VoiceClientMessage` up / `VoiceServerMessage` down). Uploads 16 kHz mono int16 PCM mic audio; streams 24 kHz mono int16 PCM Talker audio (`voice_audio`), captions (`voice_transcript`, `user_speech`), and barge-in cancellation (`clear_audio`). |
+| **Connect-RPC / gRPC-Web JSON** | `POST http://127.0.0.1:<httpPort>/<Service>/<Method>` (`v2.43+` default when `--https_server_port 0` disables HTTPS) or `https://127.0.0.1:<httpsPort>/...` (`<= v2.41.1`) | `X-Codeium-Csrf-Token`, `X-Grpc-Web: 1`, `Content-Type: application/grpc-web+json` | Core local API for AI chat (`GetModelResponse`, `StreamModelResponse`), Cascades (`StartCascade`, `SendUserCascadeMessage`), STT dictation (`StreamAudioTranscription`, `SendAudioChunk`, `EndAudioSession`), auth/login (`GetAuthStatus`, `GetUserStatus`, `HasAuthToken`, `Login`, `GetLoginSession`, `SwitchLoginToAuthCode`, `SubmitLoginAuthCode`, `CancelLogin`), quotas (`RetrieveUserQuotaSummary`), models (`GetAvailableModels`), and feature flags (`GetMendelFlags`). |
+| **Voice Call Health (HTTP JSON)** | `GET http(s)://127.0.0.1:<port>/voice/health` | Same loopback Hub server | Verified returning `200 OK`: `{"addr":"rap","ready":true,"state":"ready"}`. Confirms Voice Relay (`enable-voice-relay`) readiness. |
+| **Real-Time Live Voice Call (WebSocket)** | `ws(s)://127.0.0.1:<port>/voice/ws?conversation_id=<cid>&plan_model=<int>&sample_rate=16000&voice=<name>` | `Sec-WebSocket-Protocol: jetski-voice-proto`, matching loopback `Origin: http://127.0.0.1:<port>` (for `ws://`) or `https://127.0.0.1:<port>` (for `wss://`) | **Live in external builds (`101 Switching Protocols`)**. Full-duplex binary protobuf frames (`VoiceClientMessage` up / `VoiceServerMessage` down). Uploads 16 kHz mono int16 PCM mic audio; streams 24 kHz mono int16 PCM Talker audio (`voice_audio`), captions (`voice_transcript`, `user_speech`), and barge-in cancellation (`clear_audio`). Note: `Origin` scheme must match (`Origin: https://...` returns `403 Forbidden` on `v2.43+` HTTP-only Hubs). |
 | **Narration / Standalone TTS (Connect-RPC)** | `POST .../LanguageServerService/StartNarration` (+ `SendNarrationTurn`, `EndNarration`) | Same Connect-RPC headers | **Google-internal stub in external builds** (`rpcs_narration_stub.go`). Calling `StartNarration` on Antigravity Desktop returns HTTP `200` with `grpc-status: 12` (`unimplemented: narration is not available in external builds`). |
+
+### 1.1 Antigravity `v2.43.1` Hub Discovery & Transport Changes
+- `--https_server_port=0` now **disables HTTPS** (previously picked a random port). Antigravity Desktop launches its native Hub with `--https_server_port 0 --http_server_port 0 --host_bridge_url=http://127.0.0.1:<bridge> --read_host_bridge_token_from_stdin` and writes `hub_<httpPort>.json` containing `"httpsPort": 0, "httpPort": <port>`.
+- Companion clients must read **both** `httpPort` and `httpsPort` from `hub_*.json`, verify `mtime >= proc.create_time() - 5s` (to avoid Windows PID reuse), and match the `Origin` header scheme on `/voice/ws`.
+- Unified Login (`HasAuthToken.unified = true`, `GetAuthStatus.authResult.unified = true`) is authoritative over legacy `state.vscdb` `ItemTable["antigravityAuthStatus"]`.
 
 ---
 
@@ -36,7 +46,7 @@ Unlike raw string/regex dumps (which concatenate adjacent Go `.rodata` string li
 - **Local `language_server.exe` <-> Google Upstream (`JetskiRemoteAgentProxyService/StreamVoice` + `tunnel`)**:
   - `language_server.exe` (`voice.rapRelay`) relays `VoiceClientMessage`/`VoiceServerMessage` bidirectionally to upstream **`google.gca.aicode.v1main.JetskiRemoteAgentProxyService/StreamVoice`** (alongside live transcription via `StreamAudioTranscription` / `audiotranscribe`).
   - Upstream **Talker** (real-time conversational Gemini audio model) talks to **Thinker** (Cascade workspace agent) via **reverse RPC tunneling** (`VoiceServerMessage.language_server_call` -> `LanguageServerCall` methods `STREAM_AGENT_STATE_UPDATES`, `SEND_USER_CASCADE_MESSAGE`, `CANCEL_CASCADE_INVOCATION`, `HANDLE_CASCADE_USER_INTERACTION`, `GET_CASCADE_MODEL_CONFIG_DATA` -> local LS executes and replies via `VoiceClientMessage.language_server_reply`).
-  - **Reuse in AntigravityFlow**: Technically **feasible** for a *Live Voice Call* conversation feature by creating/reusing a `conversation_id` (`StartCascade`) and connecting a WebSocket client to `wss://127.0.0.1:<port>/voice/ws` with `Sec-WebSocket-Protocol: jetski-voice-proto` and loopback `Origin`. It is **not** a drop-in replacement for stateless single-utterance TTS (`StartNarration`), because `/voice/ws` runs an interactive conversational Talker agent bound to a Cascade trajectory.
+  - **Reuse in AntigravityFlow**: Live Voice Call connects via `ws://127.0.0.1:<httpPort>/voice/ws` (`Origin: http://...`) on `v2.43+` HTTP-only Hubs or `wss://127.0.0.1:<httpsPort>/voice/ws` (`Origin: https://...`) on legacy HTTPS Hubs, with `Sec-WebSocket-Protocol: jetski-voice-proto`. It is **not** a drop-in replacement for stateless single-utterance TTS (`StartNarration`), because `/voice/ws` runs an interactive conversational Talker agent bound to a Cascade trajectory.
 
 ### 2.4 Key Decoded Voice, Narration & Audio Message Schemas
 
@@ -52,6 +62,7 @@ message exa.language_server_pb.StartAudioTranscriptionRequest {
   repeated .exa.language_server_pb.AudioTranscriptionContext context = 7;
   repeated string language_codes = 8;
   optional bool language_codes_explicit = 9;
+  optional int32 attempt = 10;
   optional int32 silence_duration_ms = 11;
 }
 ```
@@ -195,6 +206,7 @@ message exa.remote_agent_proxy_pb.VoiceClientMessage.Setup {
   optional bool hosted_on_proxy = 16;
   optional string agent_name = 20;
   optional string persona_instructions = 21;
+  optional bool business_hybrid = 22;
 }
 ```
 
@@ -212,6 +224,7 @@ message exa.remote_agent_proxy_pb.VoiceServerMessage {
   optional .exa.remote_agent_proxy_pb.VoiceServerMessage.ClearAudio clear_audio = 9; // oneof kind
   optional .exa.remote_agent_proxy_pb.VoiceServerMessage.AudioTiming audio_timing = 10; // oneof kind
   optional .exa.remote_agent_proxy_pb.AskQuestionProgress ask_question_progress = 11; // oneof kind
+  optional .exa.remote_agent_proxy_pb.VoiceServerMessage.AgentVoiceConversation agent_voice_conversation = 13; // oneof kind
   optional int64 ack_mic_seq = 12;
 }
 ```
@@ -248,15 +261,84 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 
 **`exa.remote_agent_proxy_pb.Voice` Enum**: `VOICE_UNSPECIFIED=0`, `VOICE_FOLA=1`, `VOICE_ARLO=2`, `VOICE_CLEO=3`, `VOICE_FINN=4`, `VOICE_GERO=5`, `VOICE_LORA=6`, `VOICE_NENO=7`, `VOICE_OLIN=8`, `VOICE_TARI=9`, `VOICE_ZEPHYR=10`
 
+### 2.5 Key Decoded Unified Login & OAuth Schemas
+
+#### `exa.language_server_pb.LoginRequest`
+```protobuf
+message exa.language_server_pb.LoginRequest {
+  optional bool is_gcp_tos = 1;
+  repeated string additional_scopes = 2;
+  optional bool enable_business_login = 3;
+  optional .exa.language_server_pb.WifLoginInfo wif_login_info = 4; // oneof _wif_login_info
+  optional bool unified = 5;
+}
+```
+
+#### `exa.language_server_pb.LoginResponse`
+```protobuf
+message exa.language_server_pb.LoginResponse {
+  optional .exa.language_server_pb.AuthResult auth_result = 1;
+}
+```
+
+#### `exa.language_server_pb.GetLoginSessionResponse`
+```protobuf
+message exa.language_server_pb.GetLoginSessionResponse {
+  optional bool active = 1;
+  optional string auth_url = 2;
+  optional .exa.language_server_pb.LoginSessionMode mode = 3;
+}
+```
+
+#### `exa.language_server_pb.SwitchLoginToAuthCodeRequest`
+```protobuf
+message exa.language_server_pb.SwitchLoginToAuthCodeRequest {
+  optional bool open_browser = 1;
+}
+```
+
+#### `exa.language_server_pb.SwitchLoginToAuthCodeResponse`
+```protobuf
+message exa.language_server_pb.SwitchLoginToAuthCodeResponse {
+  optional bool active = 1;
+  optional string auth_url = 2;
+  optional .exa.language_server_pb.LoginSessionMode mode = 3;
+}
+```
+
+#### `exa.language_server_pb.SubmitLoginAuthCodeRequest`
+```protobuf
+message exa.language_server_pb.SubmitLoginAuthCodeRequest {
+  optional string code = 1;
+}
+```
+
+#### `exa.language_server_pb.SubmitLoginAuthCodeResponse`
+```protobuf
+message exa.language_server_pb.SubmitLoginAuthCodeResponse {
+  optional bool accepted = 1;
+  optional string retry_error = 2;
+}
+```
+
+#### `exa.language_server_pb.CancelLoginRequest`
+```protobuf
+message exa.language_server_pb.CancelLoginRequest {
+}
+```
+
+**`exa.language_server_pb.LoginSessionMode` Enum**: `LOGIN_SESSION_MODE_UNSPECIFIED=0`, `LOGIN_SESSION_MODE_LOOPBACK=1`, `LOGIN_SESSION_MODE_AUTH_CODE=2`
+
 ---
 
-## 3. Complete Extracted Service & RPC Index (38 Services, 1123 RPCs)
+## 3. Complete Extracted Service & RPC Index (42 Services, 1167 RPCs)
 
-### `exa.language_server_pb.LanguageServerService` (415 methods)
+### `exa.language_server_pb.LanguageServerService` (435 methods)
 - Source descriptor: `third_party/jetski/language_server_pb/language_server.proto`
 
 - `AcknowledgeCascadeCodeEdit(.exa.language_server_pb.AcknowledgeCascadeCodeEditRequest) -> (.exa.language_server_pb.AcknowledgeCascadeCodeEditResponse)`
 - `AcknowledgeCodeActionStep(.exa.language_server_pb.AcknowledgeCodeActionStepRequest) -> (.exa.language_server_pb.AcknowledgeCodeActionStepResponse)`
+- `AddCustomMarketplace(.exa.language_server_pb.AddCustomMarketplaceRequest) -> (.exa.language_server_pb.AddCustomMarketplaceResponse)`
 - `AddEnvironmentToProject(.exa.language_server_pb.AddEnvironmentToProjectRequest) -> (.exa.language_server_pb.AddEnvironmentToProjectResponse)`
 - `AddTrackedWorkspace(.exa.language_server_pb.AddTrackedWorkspaceRequest) -> (.exa.language_server_pb.AddTrackedWorkspaceResponse)`
 - `AppendAgentRemoteSessionMessage(.exa.language_server_pb.AppendAgentRemoteSessionMessageRequest) -> (.exa.language_server_pb.AppendAgentRemoteSessionMessageResponse)`
@@ -322,8 +404,10 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `DisableAgent(.exa.language_server_pb.DisableAgentRequest) -> (.exa.language_server_pb.DisableAgentResponse)`
 - `DiscardFileChanges(.exa.language_server_pb.DiscardFileChangesRequest) -> (.exa.language_server_pb.DiscardFileChangesResponse)`
 - `DisconnectMcpOAuth(.exa.language_server_pb.DisconnectMcpOAuthRequest) -> (.exa.language_server_pb.DisconnectMcpOAuthResponse)`
+- `DisconnectRemoteControlSession(.exa.language_server_pb.DisconnectRemoteControlSessionRequest) -> (.exa.language_server_pb.DisconnectRemoteControlSessionResponse)`
 - `DisconnectRemotePlugin(.exa.language_server_pb.DisconnectRemotePluginRequest) -> (.exa.language_server_pb.DisconnectRemotePluginResponse)`
 - `DismissMarketplacePluginUpdates(.exa.language_server_pb.DismissMarketplacePluginUpdatesRequest) -> (.exa.language_server_pb.DismissMarketplacePluginUpdatesResponse)`
+- `DismissNuxEvent(.exa.language_server_pb.DismissNuxEventRequest) -> (.exa.language_server_pb.DismissNuxEventResponse)`
 - `DownloadBuildWithGooglePlugin(.exa.language_server_pb.DownloadBuildWithGooglePluginRequest) -> (.exa.language_server_pb.DownloadBuildWithGooglePluginResponse)`
 - `DumpFlightRecorder(.exa.language_server_pb.DumpFlightRecorderRequest) -> (.exa.language_server_pb.DumpFlightRecorderResponse)`
 - `DumpPprof(.exa.language_server_pb.DumpPprofRequest) -> (.exa.language_server_pb.DumpPprofResponse)`
@@ -403,6 +487,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `GetInputCompletion(.exa.language_server_pb.GetInputCompletionRequest) -> (.exa.language_server_pb.GetInputCompletionResponse)`
 - `GetJJWorktrees(.exa.language_server_pb.GetJJWorktreesRequest) -> (.exa.language_server_pb.GetJJWorktreesResponse)`
 - `GetLoadCodeAssist(.exa.language_server_pb.GetLoadCodeAssistRequest) -> (.exa.language_server_pb.GetLoadCodeAssistResponse)`
+- `GetLocalMachineBridgeStatus(.exa.language_server_pb.GetLocalMachineBridgeStatusRequest) -> (.exa.language_server_pb.GetLocalMachineBridgeStatusResponse)`
 - `GetLocalUserInfo(.exa.language_server_pb.GetLocalUserInfoRequest) -> (.exa.language_server_pb.GetLocalUserInfoResponse)`
 - `GetLoginSession(.exa.language_server_pb.GetLoginSessionRequest) -> (.exa.language_server_pb.GetLoginSessionResponse)`
 - `GetMarketplaceBundles(.exa.language_server_pb.GetMarketplaceBundlesRequest) -> (.exa.language_server_pb.GetMarketplaceBundlesResponse)`
@@ -435,6 +520,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `GetSlashCommands(.exa.language_server_pb.GetSlashCommandsRequest) -> (.exa.language_server_pb.GetSlashCommandsResponse)`
 - `GetStandaloneDir(.exa.language_server_pb.GetStandaloneDirRequest) -> (.exa.language_server_pb.GetStandaloneDirResponse)`
 - `GetStatus(.exa.language_server_pb.GetStatusRequest) -> (.exa.language_server_pb.GetStatusResponse)`
+- `GetSuggestedUserInput(.exa.language_server_pb.GetSuggestedUserInputRequest) -> (.exa.language_server_pb.GetSuggestedUserInputResponse)`
 - `GetTokenBase(.exa.language_server_pb.GetTokenBaseRequest) -> (.exa.language_server_pb.GetTokenBaseResponse)`
 - `GetTrajectoryFileDiffs(.exa.language_server_pb.GetTrajectoryFileDiffsRequest) -> (.exa.language_server_pb.GetTrajectoryFileDiffsResponse)`
 - `GetTrajectoryTurns(.exa.language_server_pb.GetTrajectoryTurnsRequest) -> (.exa.language_server_pb.GetTrajectoryTurnsResponse)`
@@ -501,10 +587,12 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `ListBackgroundTasks(.exa.language_server_pb.ListBackgroundTasksRequest) -> (.exa.language_server_pb.ListBackgroundTasksResponse)`
 - `ListContextProviders(.exa.language_server_pb.ListContextProvidersRequest) -> (.exa.language_server_pb.ListContextProvidersResponse)`
 - `ListConversationSidecars(.exa.language_server_pb.ListConversationSidecarsRequest) -> (.exa.language_server_pb.ListConversationSidecarsResponse)`
+- `ListCustomMarketplaces(.exa.language_server_pb.ListCustomMarketplacesRequest) -> (.exa.language_server_pb.ListCustomMarketplacesResponse)`
 - `ListCustomizationPathsByFile(.exa.language_server_pb.ListCustomizationPathsByFileRequest) -> (.exa.language_server_pb.ListCustomizationPathsByFileResponse)`
 - `ListEnvironments(.exa.language_server_pb.ListEnvironmentsRequest) -> (.exa.language_server_pb.ListEnvironmentsResponse)`
 - `ListGobRepos(.exa.language_server_pb.ListGobReposRequest) -> (.exa.language_server_pb.ListGobReposResponse)`
 - `ListLicenses(.exa.language_server_pb.ListLicensesRequest) -> (.exa.language_server_pb.ListLicensesResponse)`
+- `ListLocalMachines(.exa.language_server_pb.ListLocalMachinesRequest) -> (.exa.language_server_pb.ListLocalMachinesResponse)`
 - `ListMcpPrompts(.exa.language_server_pb.ListMcpPromptsRequest) -> (.exa.language_server_pb.ListMcpPromptsResponse)`
 - `ListMcpResources(.exa.language_server_pb.ListMcpResourcesRequest) -> (.exa.language_server_pb.ListMcpResourcesResponse)`
 - `ListNativeMemories(.exa.language_server_pb.ListNativeMemoriesRequest) -> (.exa.language_server_pb.ListNativeMemoriesResponse)`
@@ -530,9 +618,13 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `ManageConversationSidecar(.exa.language_server_pb.ManageConversationSidecarRequest) -> (.exa.language_server_pb.ManageConversationSidecarResponse)`
 - `ManageSidecar(.exa.language_server_pb.ManageSidecarRequest) -> (.exa.language_server_pb.ManageSidecarResponse)`
 - `MergeAgentRemoteTopics(.exa.language_server_pb.MergeAgentRemoteTopicsRequest) -> (.exa.language_server_pb.MergeAgentRemoteTopicsResponse)`
+- `MigrateAgentToPool(.exa.language_server_pb.MigrateAgentToPoolRequest) -> (.exa.language_server_pb.MigrateAgentToPoolResponse)`
+- `MintRemoteControlPairingSecret(.exa.language_server_pb.MintRemoteControlPairingSecretRequest) -> (.exa.language_server_pb.MintRemoteControlPairingSecretResponse)`
 - `OpenRiftWorkspace(.exa.language_server_pb.OpenRiftWorkspaceRequest) -> (.exa.language_server_pb.OpenRiftWorkspaceResponse)`
 - `OpenUrl(.exa.language_server_pb.OpenUrlRequest) -> (.exa.language_server_pb.OpenUrlResponse)`
+- `PauseRemoteControl(.exa.language_server_pb.PauseRemoteControlRequest) -> (.exa.language_server_pb.PauseRemoteControlResponse)`
 - `PreviewAgentRemoteTopicRoute(.exa.language_server_pb.PreviewAgentRemoteTopicRouteRequest) -> (.exa.language_server_pb.PreviewAgentRemoteTopicRouteResponse)`
+- `ProbeMcpServerAuth(.exa.language_server_pb.ProbeMcpServerAuthRequest) -> (.exa.language_server_pb.ProbeMcpServerAuthResponse)`
 - `ProjectUpdatesStream(.exa.language_server_pb.ProjectUpdatesStreamRequest) -> (stream .exa.language_server_pb.ProjectUpdatesStreamResponse)`
 - `ProvideCompletionFeedback(.exa.language_server_pb.ProvideCompletionFeedbackRequest) -> (.exa.language_server_pb.ProvideCompletionFeedbackResponse)`
 - `PutNativeMemory(.exa.language_server_pb.PutNativeMemoryRequest) -> (.exa.language_server_pb.PutNativeMemoryResponse)`
@@ -552,6 +644,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `RefreshMcpServers(.exa.language_server_pb.RefreshMcpServersRequest) -> (.exa.language_server_pb.RefreshMcpServersResponse)`
 - `RegisterGdmUser(.exa.language_server_pb.RegisterGdmUserRequest) -> (.exa.language_server_pb.RegisterGdmUserResponse)`
 - `RegisterInteraction(.exa.language_server_pb.RegisterInteractionRequest) -> (.exa.language_server_pb.RegisterInteractionResponse)`
+- `RemoveCustomMarketplace(.exa.language_server_pb.RemoveCustomMarketplaceRequest) -> (.exa.language_server_pb.RemoveCustomMarketplaceResponse)`
 - `RemoveTrackedWorkspace(.exa.language_server_pb.RemoveTrackedWorkspaceRequest) -> (.exa.language_server_pb.RemoveTrackedWorkspaceResponse)`
 - `RenewTriggerCredentials(.exa.language_server_pb.RenewTriggerCredentialsRequest) -> (.exa.language_server_pb.RenewTriggerCredentialsResponse)`
 - `RepoAmend(.exa.language_server_pb.RepoAmendRequest) -> (.exa.language_server_pb.RepoAmendResponse)`
@@ -565,12 +658,14 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `ResolveCommandPlugin(.exa.language_server_pb.ResolveCommandPluginRequest) -> (.exa.language_server_pb.ResolveCommandPluginResponse)`
 - `ResolveContextUri(.exa.language_server_pb.ResolveContextUriRequest) -> (.exa.language_server_pb.ResolveContextUriResponse)`
 - `ResolveFolder(.exa.language_server_pb.ResolveFolderRequest) -> (.exa.language_server_pb.ResolveFolderResponse)`
+- `ResolveRemoteControlPairing(.exa.language_server_pb.ResolveRemoteControlPairingRequest) -> (.exa.language_server_pb.ResolveRemoteControlPairingResponse)`
 - `ResolveSidecarConfig(.exa.language_server_pb.ResolveSidecarConfigRequest) -> (.exa.language_server_pb.ResolveSidecarConfigResponse)`
 - `ResolveWorkspaceUrlPreview(.exa.language_server_pb.ResolveWorkspaceUrlPreviewRequest) -> (.exa.language_server_pb.ResolveWorkspaceUrlPreviewResponse)`
 - `Restart(.exa.language_server_pb.RestartRequest) -> (.exa.language_server_pb.RestartResponse)`
 - `RetrieveUserQuotaSummary(.exa.language_server_pb.RetrieveUserQuotaSummaryRequest) -> (.exa.language_server_pb.RetrieveUserQuotaSummaryResponse)`
 - `RevertToCascadeStep(.exa.language_server_pb.RevertToCascadeStepRequest) -> (.exa.language_server_pb.RevertToCascadeStepResponse)`
 - `RevokePluginPermissionGrant(.exa.language_server_pb.RevokePluginPermissionGrantRequest) -> (.exa.language_server_pb.RevokePluginPermissionGrantResponse)`
+- `RotateRemoteControlHostIdentity(.exa.language_server_pb.RotateRemoteControlHostIdentityRequest) -> (.exa.language_server_pb.RotateRemoteControlHostIdentityResponse)`
 - `RunCommand(.exa.language_server_pb.RunCommandRequest) -> (.exa.language_server_pb.RunCommandResponse)`
 - `RunTrigger(.exa.language_server_pb.RunTriggerRequest) -> (.exa.language_server_pb.RunTriggerResponse)`
 - `SaveMediaAsArtifact(.exa.language_server_pb.SaveMediaAsArtifactRequest) -> (.exa.language_server_pb.SaveMediaAsArtifactResponse)`
@@ -603,6 +698,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `SetDefaultPluginAuthAccount(.exa.language_server_pb.SetDefaultPluginAuthAccountRequest) -> (.exa.language_server_pb.SetDefaultPluginAuthAccountResponse)`
 - `SetDefaultRemotePlugin(.exa.language_server_pb.SetDefaultRemotePluginRequest) -> (.exa.language_server_pb.SetDefaultRemotePluginResponse)`
 - `SetGeminiApiKey(.exa.language_server_pb.SetGeminiApiKeyRequest) -> (.exa.language_server_pb.SetGeminiApiKeyResponse)`
+- `SetLocalMachineBridgeConnected(.exa.language_server_pb.SetLocalMachineBridgeConnectedRequest) -> (.exa.language_server_pb.SetLocalMachineBridgeConnectedResponse)`
 - `SetMendelFlagOverrides(.exa.language_server_pb.SetMendelFlagOverridesRequest) -> (.exa.language_server_pb.SetMendelFlagOverridesResponse)`
 - `SetPluginAuthAccountLabel(.exa.language_server_pb.SetPluginAuthAccountLabelRequest) -> (.exa.language_server_pb.SetPluginAuthAccountLabelResponse)`
 - `SetProjectArchived(.exa.language_server_pb.SetProjectArchivedRequest) -> (.exa.language_server_pb.SetProjectArchivedResponse)`
@@ -633,15 +729,20 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `StreamTerminalOutput(.exa.language_server_pb.StreamTerminalOutputRequest) -> (stream .exa.language_server_pb.StreamTerminalOutputResponse)`
 - `StreamTerminalShellCommand(stream .exa.codeium_common_pb.TerminalShellCommandStreamChunk) -> (.exa.language_server_pb.StreamTerminalShellCommandResponse)`
 - `SubmitLoginAuthCode(.exa.language_server_pb.SubmitLoginAuthCodeRequest) -> (.exa.language_server_pb.SubmitLoginAuthCodeResponse)`
+- `SubscribeRemoteControlPendingPairings(.exa.language_server_pb.SubscribeRemoteControlPendingPairingsRequest) -> (stream .exa.language_server_pb.SubscribeRemoteControlPendingPairingsResponse)`
+- `SubscribeRemoteControlSessions(.exa.language_server_pb.SubscribeRemoteControlSessionsRequest) -> (stream .exa.language_server_pb.SubscribeRemoteControlSessionsResponse)`
 - `SubscribeToAgentBrowserRequests(.exa.language_server_pb.SubscribeToAgentBrowserRequestsRequest) -> (stream .exa.language_server_pb.SubscribeToAgentBrowserRequestsResponse)`
 - `SubscribeToMcpServerStates(.exa.language_server_pb.SubscribeToMcpServerStatesRequest) -> (stream .exa.language_server_pb.SubscribeToMcpServerStatesResponse)`
+- `SubscribeToNuxes(.exa.language_server_pb.SubscribeToNuxesRequest) -> (stream .exa.language_server_pb.SubscribeToNuxesResponse)`
 - `SubscribeToPlugins(.exa.language_server_pb.SubscribeToPluginsRequest) -> (stream .exa.language_server_pb.SubscribeToPluginsResponse)`
 - `SubscribeToRemoteControlLocations(.exa.language_server_pb.SubscribeToRemoteControlLocationsRequest) -> (stream .exa.language_server_pb.SubscribeToRemoteControlLocationsResponse)`
 - `SubscribeToSidecars(.exa.language_server_pb.SubscribeToSidecarsRequest) -> (stream .exa.language_server_pb.SubscribeToSidecarsResponse)`
 - `SwitchLoginToAuthCode(.exa.language_server_pb.SwitchLoginToAuthCodeRequest) -> (.exa.language_server_pb.SwitchLoginToAuthCodeResponse)`
 - `SyncAgentEnvironment(.exa.language_server_pb.SyncAgentEnvironmentRequest) -> (.exa.language_server_pb.SyncAgentEnvironmentResponse)`
+- `SyncCustomMarketplace(.exa.language_server_pb.SyncCustomMarketplaceRequest) -> (.exa.language_server_pb.SyncCustomMarketplaceResponse)`
 - `ToggleMcpServer(.exa.language_server_pb.ToggleMcpServerRequest) -> (.exa.language_server_pb.ToggleMcpServerResponse)`
 - `UnmergeAgentRemoteTopic(.exa.language_server_pb.UnmergeAgentRemoteTopicRequest) -> (.exa.language_server_pb.UnmergeAgentRemoteTopicResponse)`
+- `UnpairRemoteControlDevice(.exa.language_server_pb.UnpairRemoteControlDeviceRequest) -> (.exa.language_server_pb.UnpairRemoteControlDeviceResponse)`
 - `UpdateAgent(.exa.language_server_pb.UpdateAgentRequest) -> (.exa.language_server_pb.UpdateAgentResponse)`
 - `UpdateAgentBrowserSubscription(.exa.language_server_pb.UpdateAgentBrowserSubscriptionRequest) -> (.exa.language_server_pb.UpdateAgentBrowserSubscriptionResponse)`
 - `UpdateAgentConfig(.exa.language_server_pb.UpdateAgentConfigRequest) -> (.exa.language_server_pb.UpdateAgentConfigResponse)`
@@ -671,7 +772,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `WriteAgentFile(.exa.language_server_pb.WriteAgentFileRequest) -> (.exa.language_server_pb.WriteAgentFileResponse)`
 - `WriteFile(.exa.language_server_pb.WriteFileRequest) -> (.exa.language_server_pb.WriteFileResponse)`
 
-### `google.gca.aicode.v1main.JetskiRemoteAgentProxyService` (219 methods)
+### `google.gca.aicode.v1main.JetskiRemoteAgentProxyService` (237 methods)
 - Source descriptor: `google/gca/aicode/v1main/remote_agent_proxy.proto`
 
 - `AckAgentCoordinationMention(.google.gca.aicode.v1main.AckAgentCoordinationMentionRequest) -> (.google.gca.aicode.v1main.AckAgentCoordinationMentionResponse)`
@@ -683,9 +784,13 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `CancelAgentRemoteSessionMessage(.google.gca.aicode.v1main.CancelAgentRemoteSessionMessageRequest) -> (.google.gca.aicode.v1main.CancelAgentRemoteSessionMessageResponse)`
 - `CancelAgentTurn(.google.gca.aicode.v1main.CancelAgentTurnRequest) -> (.google.gca.aicode.v1main.CancelAgentTurnResponse)`
 - `CancelCascade(.google.gca.aicode.v1main.CancelCascadeRequest) -> (.google.gca.aicode.v1main.CancelCascadeResponse)`
+- `ClaimAgentEventHydrations(.google.gca.aicode.v1main.ClaimAgentEventHydrationsRequest) -> (.google.gca.aicode.v1main.ClaimAgentEventHydrationsResponse)`
 - `ClaimAgentOutboundDeliveries(.google.gca.aicode.v1main.ClaimAgentOutboundDeliveriesRequest) -> (.google.gca.aicode.v1main.ClaimAgentOutboundDeliveriesResponse)`
+- `ClaimTaskLease(.google.gca.aicode.v1main.ClaimTaskLeaseRequest) -> (.google.gca.aicode.v1main.ClaimTaskLeaseResponse)`
 - `ClaimWatcherLease(.google.gca.aicode.v1main.ClaimWatcherLeaseRequest) -> (.google.gca.aicode.v1main.ClaimWatcherLeaseResponse)`
 - `CloseTerminal(.google.gca.aicode.v1main.CloseTerminalRequest) -> (.google.gca.aicode.v1main.CloseTerminalResponse)`
+- `CompleteAgentEventHydrations(.google.gca.aicode.v1main.CompleteAgentEventHydrationsRequest) -> (.google.gca.aicode.v1main.CompleteAgentEventHydrationsResponse)`
+- `ConnectLocalMachine(stream .google.gca.aicode.v1main.ConnectLocalMachineRequest) -> (stream .google.gca.aicode.v1main.ConnectLocalMachineResponse)`
 - `ConnectSandboxWebRtc(.google.gca.aicode.v1main.ConnectSandboxWebRtcRequest) -> (.google.gca.aicode.v1main.ConnectSandboxWebRtcResponse)`
 - `CreateAgent(.google.gca.aicode.v1main.CreateAgentRequest) -> (.google.gca.aicode.v1main.CreateAgentResponse)`
 - `CreateAgentDirectory(.google.gca.aicode.v1main.CreateAgentDirectoryRequest) -> (.google.gca.aicode.v1main.CreateAgentDirectoryResponse)`
@@ -714,7 +819,9 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `DeliverPendingAgentRemoteSessionMessages(.google.gca.aicode.v1main.DeliverPendingAgentRemoteSessionMessagesRequest) -> (.google.gca.aicode.v1main.DeliverPendingAgentRemoteSessionMessagesResponse)`
 - `DeliverPendingEvents(.google.gca.aicode.v1main.DeliverPendingEventsRequest) -> (.google.gca.aicode.v1main.DeliverPendingEventsResponse)`
 - `DisableAgent(.google.gca.aicode.v1main.DisableAgentRequest) -> (.google.gca.aicode.v1main.DisableAgentResponse)`
+- `DiscardAgentTriggerEvents(.google.gca.aicode.v1main.DiscardAgentTriggerEventsRequest) -> (.google.gca.aicode.v1main.DiscardAgentTriggerEventsResponse)`
 - `DisconnectPlugin(.google.gca.aicode.v1main.DisconnectPluginRequest) -> (.google.gca.aicode.v1main.DisconnectPluginResponse)`
+- `DownloadFile(.google.gca.aicode.v1main.DownloadFileRequest) -> (.google.gca.aicode.v1main.DownloadFileResponse)`
 - `EliminateBattleModeArm(.google.gca.aicode.v1main.EliminateBattleModeArmRequest) -> (.google.gca.aicode.v1main.EliminateBattleModeArmResponse)`
 - `EnableAgent(.google.gca.aicode.v1main.EnableAgentRequest) -> (.google.gca.aicode.v1main.EnableAgentResponse)`
 - `EndBattleMode(.google.gca.aicode.v1main.EndBattleModeRequest) -> (.google.gca.aicode.v1main.EndBattleModeResponse)`
@@ -728,6 +835,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `GenerateText(.google.gca.aicode.v1main.GenerateTextRequest) -> (.google.gca.aicode.v1main.GenerateTextResponse)`
 - `GetAgent(.google.gca.aicode.v1main.GetAgentRequest) -> (.google.gca.aicode.v1main.GetAgentResponse)`
 - `GetAgentConfig(.google.gca.aicode.v1main.GetAgentConfigRequest) -> (.google.gca.aicode.v1main.GetAgentConfigResponse)`
+- `GetAgentFeatureFlags(.google.gca.aicode.v1main.GetAgentFeatureFlagsRequest) -> (.google.gca.aicode.v1main.GetAgentFeatureFlagsResponse)`
 - `GetAgentMemory(.google.gca.aicode.v1main.GetAgentMemoryRequest) -> (.google.gca.aicode.v1main.GetAgentMemoryResponse)`
 - `GetAgentRemoteSession(.google.gca.aicode.v1main.GetAgentRemoteSessionRequest) -> (.google.gca.aicode.v1main.GetAgentRemoteSessionResponse)`
 - `GetAgentRemoteSessionAttachment(.google.gca.aicode.v1main.GetAgentRemoteSessionAttachmentRequest) -> (.google.gca.aicode.v1main.GetAgentRemoteSessionAttachmentResponse)`
@@ -748,7 +856,9 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `GetOperation(.google.longrunning.GetOperationRequest) -> (.google.longrunning.Operation)`
 - `GetPermissionSettings(.google.gca.aicode.v1main.GetPermissionSettingsRequest) -> (.google.gca.aicode.v1main.GetPermissionSettingsResponse)`
 - `GetPluginDetails(.google.gca.aicode.v1main.GetPluginDetailsRequest) -> (.google.gca.aicode.v1main.GetPluginDetailsResponse)`
+- `GetPortableUserSettings(.google.gca.aicode.v1main.GetPortableUserSettingsRequest) -> (.google.gca.aicode.v1main.GetPortableUserSettingsResponse)`
 - `GetSwarmOverview(.google.gca.aicode.v1main.GetSwarmOverviewRequest) -> (.google.gca.aicode.v1main.GetSwarmOverviewResponse)`
+- `GetTrajectoryFileDiffs(.google.gca.aicode.v1main.GetTrajectoryFileDiffsRequest) -> (.google.gca.aicode.v1main.GetTrajectoryFileDiffsResponse)`
 - `GetTurnDiff(.google.gca.aicode.v1main.GetTurnDiffRequest) -> (.google.gca.aicode.v1main.GetTurnDiffResponse)`
 - `GetUserAccountSettings(.google.gca.aicode.v1main.GetUserAccountSettingsRequest) -> (.google.gca.aicode.v1main.GetUserAccountSettingsResponse)`
 - `GetUserDataDeletionStatus(.google.gca.aicode.v1main.GetUserDataDeletionStatusRequest) -> (.google.gca.aicode.v1main.GetUserDataDeletionStatusResponse)`
@@ -788,8 +898,10 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `ListCustomizations(.google.gca.aicode.v1main.ListCustomizationsRequest) -> (.google.gca.aicode.v1main.ListCustomizationsResponse)`
 - `ListEnvironmentSidecars(.google.gca.aicode.v1main.ListEnvironmentSidecarsRequest) -> (.google.gca.aicode.v1main.ListEnvironmentSidecarsResponse)`
 - `ListEnvironments(.google.gca.aicode.v1main.ListEnvironmentsRequest) -> (.google.gca.aicode.v1main.ListEnvironmentsResponse)`
+- `ListFollowedAgentThreads(.google.gca.aicode.v1main.ListFollowedAgentThreadsRequest) -> (.google.gca.aicode.v1main.ListFollowedAgentThreadsResponse)`
 - `ListIdentities(.google.gca.aicode.v1main.ListIdentitiesRequest) -> (.google.gca.aicode.v1main.ListIdentitiesResponse)`
 - `ListInstalledPlugins(.google.gca.aicode.v1main.ListInstalledPluginsRequest) -> (.google.gca.aicode.v1main.ListInstalledPluginsResponse)`
+- `ListLocalMachines(.google.gca.aicode.v1main.ListLocalMachinesRequest) -> (.google.gca.aicode.v1main.ListLocalMachinesResponse)`
 - `ListMcpServerTools(.google.gca.aicode.v1main.ListMcpServerToolsRequest) -> (.google.gca.aicode.v1main.ListMcpServerToolsResponse)`
 - `ListPluginInstallations(.google.gca.aicode.v1main.ListPluginInstallationsRequest) -> (.google.gca.aicode.v1main.ListPluginInstallationsResponse)`
 - `ListPlugins(.google.gca.aicode.v1main.ListPluginsRequest) -> (.google.gca.aicode.v1main.ListPluginsResponse)`
@@ -810,6 +922,8 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `ManageAgentMembership(.google.gca.aicode.v1main.ManageAgentMembershipRequest) -> (.google.gca.aicode.v1main.ManageAgentMembershipResponse)`
 - `ManageConversationSidecar(.google.gca.aicode.v1main.ManageConversationSidecarRequest) -> (.google.gca.aicode.v1main.ManageConversationSidecarResponse)`
 - `MergeAgentRemoteTopics(.google.gca.aicode.v1main.MergeAgentRemoteTopicsRequest) -> (.google.gca.aicode.v1main.MergeAgentRemoteTopicsResponse)`
+- `MigrateAgentToPool(.google.gca.aicode.v1main.MigrateAgentToPoolRequest) -> (.google.gca.aicode.v1main.MigrateAgentToPoolResponse)`
+- `NotifyAgentRemoteSessionFollowers(.google.gca.aicode.v1main.NotifyAgentRemoteSessionFollowersRequest) -> (.google.gca.aicode.v1main.NotifyAgentRemoteSessionFollowersResponse)`
 - `NotifyAgentRemoteSessionParent(.google.gca.aicode.v1main.NotifyAgentRemoteSessionParentRequest) -> (.google.gca.aicode.v1main.NotifyAgentRemoteSessionParentResponse)`
 - `PreviewAgentRemoteTopicRoute(.google.gca.aicode.v1main.PreviewAgentRemoteTopicRouteRequest) -> (.google.gca.aicode.v1main.PreviewAgentRemoteTopicRouteResponse)`
 - `ReadAgentFile(.google.gca.aicode.v1main.ReadAgentFileRequest) -> (.google.gca.aicode.v1main.ReadAgentFileResponse)`
@@ -818,6 +932,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `ReadProjectResource(.google.gca.aicode.v1main.ReadProjectResourceRequest) -> (.google.gca.aicode.v1main.ReadProjectResourceResponse)`
 - `RefreshWorkspaceWatch(.google.gca.aicode.v1main.RefreshWorkspaceWatchRequest) -> (.google.gca.aicode.v1main.RefreshWorkspaceWatchResponse)`
 - `RegenerateAgentAvatar(.google.gca.aicode.v1main.RegenerateAgentAvatarRequest) -> (.google.gca.aicode.v1main.RegenerateAgentAvatarResponse)`
+- `ReleaseTaskLease(.google.gca.aicode.v1main.ReleaseTaskLeaseRequest) -> (.google.gca.aicode.v1main.ReleaseTaskLeaseResponse)`
 - `ReleaseWatcherLease(.google.gca.aicode.v1main.ReleaseWatcherLeaseRequest) -> (.google.gca.aicode.v1main.ReleaseWatcherLeaseResponse)`
 - `RemovePermissionGrants(.google.gca.aicode.v1main.RemovePermissionGrantsRequest) -> (.google.gca.aicode.v1main.RemovePermissionGrantsResponse)`
 - `RenewTriggerCredentials(.google.gca.aicode.v1main.RenewTriggerCredentialsRequest) -> (.google.gca.aicode.v1main.RenewTriggerCredentialsResponse)`
@@ -831,6 +946,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `RequestAgentQuota(.google.gca.aicode.v1main.RequestAgentQuotaRequest) -> (.google.gca.aicode.v1main.RequestAgentQuotaResponse)`
 - `ResolveAgentConversationTopic(.google.gca.aicode.v1main.ResolveAgentConversationTopicRequest) -> (.google.gca.aicode.v1main.ResolveAgentConversationTopicResponse)`
 - `ResolveAgentTopicMergeSuggestion(.google.gca.aicode.v1main.ResolveAgentTopicMergeSuggestionRequest) -> (.google.gca.aicode.v1main.ResolveAgentTopicMergeSuggestionResponse)`
+- `ResolveWorkspaceLinks(.google.gca.aicode.v1main.ResolveWorkspaceLinksRequest) -> (.google.gca.aicode.v1main.ResolveWorkspaceLinksResponse)`
 - `RevertCascadeToStep(.google.gca.aicode.v1main.RevertCascadeToStepRequest) -> (.google.gca.aicode.v1main.RevertCascadeToStepResponse)`
 - `RunTrigger(.google.gca.aicode.v1main.RunTriggerRequest) -> (.google.gca.aicode.v1main.RunTriggerResponse)`
 - `RunVersionControlAction(.google.gca.aicode.v1main.RunVersionControlActionRequest) -> (.google.gca.aicode.v1main.RunVersionControlActionResponse)`
@@ -846,6 +962,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `SendAgentOutboundRecoveryWake(.google.gca.aicode.v1main.SendAgentOutboundRecoveryWakeRequest) -> (.google.gca.aicode.v1main.SendAgentOutboundRecoveryWakeResponse)`
 - `SendTerminalInput(.google.gca.aicode.v1main.SendTerminalInputRequest) -> (.google.gca.aicode.v1main.SendTerminalInputResponse)`
 - `SendUserCascadeMessage(.google.gca.aicode.v1main.SendUserCascadeMessageRequest) -> (.google.gca.aicode.v1main.SendUserCascadeMessageResponse)`
+- `SetAgentRemoteSessionFollower(.google.gca.aicode.v1main.SetAgentRemoteSessionFollowerRequest) -> (.google.gca.aicode.v1main.SetAgentRemoteSessionFollowerResponse)`
 - `SetAgentRemoteSessionMessageReaction(.google.gca.aicode.v1main.SetAgentRemoteSessionMessageReactionRequest) -> (.google.gca.aicode.v1main.SetAgentRemoteSessionMessageReactionResponse)`
 - `SetAgentTriggerPaused(.google.gca.aicode.v1main.SetAgentTriggerPausedRequest) -> (.google.gca.aicode.v1main.SetAgentTriggerPausedResponse)`
 - `SetAgentWorkspacePermissions(.google.gca.aicode.v1main.SetAgentWorkspacePermissionsRequest) -> (.google.gca.aicode.v1main.SetAgentWorkspacePermissionsResponse)`
@@ -855,6 +972,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `SetCustomizationEnabled(.google.gca.aicode.v1main.SetCustomizationEnabledRequest) -> (.google.gca.aicode.v1main.SetCustomizationEnabledResponse)`
 - `SetPermissionPreset(.google.gca.aicode.v1main.SetPermissionPresetRequest) -> (.google.gca.aicode.v1main.SetPermissionPresetResponse)`
 - `SetPluginDefaultAccount(.google.gca.aicode.v1main.SetPluginDefaultAccountRequest) -> (.google.gca.aicode.v1main.SetPluginDefaultAccountResponse)`
+- `SetPluginSidecarArguments(.google.gca.aicode.v1main.SetPluginSidecarArgumentsRequest) -> (.google.gca.aicode.v1main.SetPluginSidecarArgumentsResponse)`
 - `SetRemoteControlCache(.google.gca.aicode.v1main.SetRemoteControlCacheRequest) -> (.google.gca.aicode.v1main.SetRemoteControlCacheResponse)`
 - `SetUserAccountSettings(.google.gca.aicode.v1main.SetUserAccountSettingsRequest) -> (.google.gca.aicode.v1main.SetUserAccountSettingsResponse)`
 - `StartBattleMode(.google.gca.aicode.v1main.StartBattleModeRequest) -> (.google.gca.aicode.v1main.StartBattleModeResponse)`
@@ -883,6 +1001,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `UpdateAgentRemoteSessionViewerState(.google.gca.aicode.v1main.UpdateAgentRemoteSessionViewerStateRequest) -> (.google.gca.aicode.v1main.UpdateAgentRemoteSessionViewerStateResponse)`
 - `UpdateClientStorageItems(.google.gca.aicode.v1main.UpdateClientStorageItemsRequest) -> (.google.gca.aicode.v1main.UpdateClientStorageItemsResponse)`
 - `UpdatePermissionSettings(.google.gca.aicode.v1main.UpdatePermissionSettingsRequest) -> (.google.gca.aicode.v1main.UpdatePermissionSettingsResponse)`
+- `UpdatePortableUserSettings(.google.gca.aicode.v1main.UpdatePortableUserSettingsRequest) -> (.google.gca.aicode.v1main.UpdatePortableUserSettingsResponse)`
 - `UpdateProject(.google.gca.aicode.v1main.UpdateProjectRequest) -> (.google.gca.aicode.v1main.UpdateProjectResponse)`
 - `UpdateProjectResources(.google.gca.aicode.v1main.UpdateProjectResourcesRequest) -> (.google.gca.aicode.v1main.UpdateProjectResourcesResponse)`
 - `UpdateTrigger(.google.gca.aicode.v1main.UpdateTriggerRequest) -> (.google.gca.aicode.v1main.UpdateTriggerResponse)`
@@ -1302,6 +1421,38 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `GetOAuthToken(.exa.host_bridge_pb.GetOAuthTokenRequest) -> (.exa.host_bridge_pb.GetOAuthTokenResponse)`
 - `GetUpdateStatus(.exa.host_bridge_pb.GetUpdateStatusRequest) -> (.exa.host_bridge_pb.GetUpdateStatusResponse)`
 
+### `exa.opensearch_clients_pb.CodeIndexService` (4 methods)
+- Source descriptor: `third_party/jetski/opensearch_clients_pb/opensearch_clients.proto`
+
+- `GraphSearch(.exa.opensearch_clients_pb.GraphSearchRequest) -> (.exa.opensearch_clients_pb.GraphSearchResponse)`
+- `HybridSearch(.exa.opensearch_clients_pb.HybridSearchRequest) -> (.exa.opensearch_clients_pb.HybridSearchResponse)`
+- `OpenSearchAddRepository(.exa.opensearch_clients_pb.OpenSearchAddRepositoryRequest) -> (.exa.opensearch_clients_pb.OpenSearchAddRepositoryResponse)`
+- `OpenSearchGetIndex(.exa.opensearch_clients_pb.OpenSearchGetIndexRequest) -> (.exa.opensearch_clients_pb.OpenSearchGetIndexResponse)`
+
+### `exa.opensearch_clients_pb.KnowledgeBaseService` (20 methods)
+- Source descriptor: `third_party/jetski/opensearch_clients_pb/opensearch_clients.proto`
+
+- `AddGithubUsers(.exa.opensearch_clients_pb.AddGithubUsersRequest) -> (.exa.opensearch_clients_pb.AddGithubUsersResponse)`
+- `AddUsers(.exa.opensearch_clients_pb.AddUsersRequest) -> (.exa.opensearch_clients_pb.AddUsersResponse)`
+- `CancelKnowledgeBaseJobs(.exa.opensearch_clients_pb.CancelKnowledgeBaseJobsRequest) -> (.exa.opensearch_clients_pb.CancelKnowledgeBaseJobsResponse)`
+- `ConnectKnowledgeBaseAccount(.exa.opensearch_clients_pb.ConnectKnowledgeBaseAccountRequest) -> (.exa.opensearch_clients_pb.ConnectKnowledgeBaseAccountResponse)`
+- `DeleteKnowledgeBaseConnection(.exa.opensearch_clients_pb.DeleteKnowledgeBaseConnectionRequest) -> (.exa.opensearch_clients_pb.DeleteKnowledgeBaseConnectionResponse)`
+- `ForwardSlackPayload(.exa.opensearch_clients_pb.ForwardSlackPayloadRequest) -> (.exa.opensearch_clients_pb.ForwardSlackPayloadResponse)`
+- `GetConnectorInternalConfig(.exa.opensearch_clients_pb.GetConnectorInternalConfigRequest) -> (.exa.opensearch_clients_pb.GetConnectorInternalConfigResponse)`
+- `GetKnowledgeBaseConnectorState(.exa.opensearch_clients_pb.GetKnowledgeBaseConnectorStateRequest) -> (.exa.opensearch_clients_pb.GetKnowledgeBaseConnectorStateResponse)`
+- `GetKnowledgeBaseItemsFromScopeItems(.exa.opensearch_clients_pb.GetKnowledgeBaseItemsFromScopeItemsRequest) -> (.exa.opensearch_clients_pb.GetKnowledgeBaseItemsFromScopeItemsResponse)`
+- `GetKnowledgeBaseJobStates(.exa.opensearch_clients_pb.GetKnowledgeBaseJobStatesRequest) -> (.exa.opensearch_clients_pb.GetKnowledgeBaseJobStatesResponse)`
+- `GetKnowledgeBaseScopeItems(.exa.opensearch_clients_pb.GetKnowledgeBaseScopeItemsRequest) -> (.exa.opensearch_clients_pb.GetKnowledgeBaseScopeItemsResponse)`
+- `GetKnowledgeBaseWebhookUrl(.exa.opensearch_clients_pb.GetKnowledgeBaseWebhookUrlRequest) -> (.exa.opensearch_clients_pb.GetKnowledgeBaseWebhookUrlResponse)`
+- `IngestGithubData(.exa.opensearch_clients_pb.IngestGithubDataRequest) -> (.exa.opensearch_clients_pb.IngestGithubDataResponse)`
+- `IngestGoogleDriveData(.exa.opensearch_clients_pb.IngestGoogleDriveDataRequest) -> (.exa.opensearch_clients_pb.IngestGoogleDriveDataResponse)`
+- `IngestJiraData(.exa.opensearch_clients_pb.IngestJiraDataRequest) -> (.exa.opensearch_clients_pb.IngestJiraDataResponse)`
+- `IngestJiraPayload(.exa.opensearch_clients_pb.IngestJiraPayloadRequest) -> (.exa.opensearch_clients_pb.IngestJiraPayloadResponse)`
+- `IngestSlackData(.exa.opensearch_clients_pb.IngestSlackDataRequest) -> (.exa.opensearch_clients_pb.IngestSlackDataResponse)`
+- `IngestSlackPayload(.exa.opensearch_clients_pb.IngestSlackPayloadRequest) -> (.exa.opensearch_clients_pb.IngestSlackPayloadResponse)`
+- `KnowledgeBaseSearch(.exa.opensearch_clients_pb.KnowledgeBaseSearchRequest) -> (.exa.opensearch_clients_pb.KnowledgeBaseSearchResponse)`
+- `UpdateConnectorConfig(.exa.opensearch_clients_pb.UpdateConnectorConfigRequest) -> (.exa.opensearch_clients_pb.UpdateConnectorConfigResponse)`
+
 ### `exa.plugin_context_pb.ContextProviderService` (3 methods)
 - Source descriptor: `third_party/jetski/plugin_context_pb/plugin_context.proto`
 
@@ -1319,43 +1470,15 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `GetActorInteraction(.genai.GetActorInteractionRequest) -> (.genai.ActorInteraction)`
 - `StreamActorInteraction(.genai.StreamActorInteractionRequest) -> (stream .genai.StreamActorInteractionResponse)`
 
-### `google.cloud.aiplatform.master.PredictionService` (34 methods)
-- Source descriptor: `google/cloud/aiplatform/master/prediction_service.proto`
+### `google.cloud.aiplatform.v1beta1.AgentService` (6 methods)
+- Source descriptor: `google/cloud/aiplatform/v1beta1/agent_service.proto`
 
-- `AsyncGenerateContent(.google.cloud.aiplatform.master.AsyncGenerateContentRequest) -> (.google.longrunning.Operation)`
-- `BatchEmbedContents(.google.cloud.aiplatform.master.BatchEmbedContentsRequest) -> (.google.cloud.aiplatform.master.BatchEmbedContentsResponse)`
-- `ChatCompletions(.google.cloud.aiplatform.master.ChatCompletionsRequest) -> (stream .google.api.HttpBody)`
-- `CompleteCode(.google.cloud.aiplatform.master.CompleteCodeRequest) -> (.google.cloud.aiplatform.master.CompleteCodeResponse)`
-- `CountTokens(.google.cloud.aiplatform.master.CountTokensRequest) -> (.google.cloud.aiplatform.master.CountTokensResponse)`
-- `DeleteResponse(.google.cloud.aiplatform.master.DeleteResponseRequest) -> (.google.api.HttpBody)`
-- `DetectContent(.google.cloud.aiplatform.master.DetectContentRequest) -> (.google.cloud.aiplatform.master.DetectContentResponse)`
-- `DirectPredict(.google.cloud.aiplatform.master.DirectPredictRequest) -> (.google.cloud.aiplatform.master.DirectPredictResponse)`
-- `DirectRawPredict(.google.cloud.aiplatform.master.DirectRawPredictRequest) -> (.google.cloud.aiplatform.master.DirectRawPredictResponse)`
-- `EmbedContent(.google.cloud.aiplatform.master.EmbedContentRequest) -> (.google.cloud.aiplatform.master.EmbedContentResponse)`
-- `Explain(.google.cloud.aiplatform.master.ExplainRequest) -> (.google.cloud.aiplatform.master.ExplainResponse)`
-- `FetchPredictOperation(.google.cloud.aiplatform.master.FetchPredictOperationRequest) -> (.google.longrunning.Operation)`
-- `GenerateContent(.google.cloud.aiplatform.master.GenerateContentRequest) -> (.google.cloud.aiplatform.master.GenerateContentResponse)`
-- `GetMaasModel(.google.cloud.aiplatform.master.GetMaasModelRequest) -> (.google.api.HttpBody)`
-- `GetResponse(.google.cloud.aiplatform.master.GetResponseRequest) -> (.google.api.HttpBody)`
-- `Invoke(.google.cloud.aiplatform.master.InvokeRequest) -> (stream .google.api.HttpBody)`
-- `InvokeApi(.google.cloud.aiplatform.master.InvokeApiRequest) -> (stream .google.api.HttpBody)`
-- `ListMaasModels(.google.cloud.aiplatform.master.ListMaasModelsRequest) -> (.google.api.HttpBody)`
-- `Predict(.google.cloud.aiplatform.master.PredictRequest) -> (.google.cloud.aiplatform.master.PredictResponse)`
-- `PredictLongRunning(.google.cloud.aiplatform.master.PredictLongRunningRequest) -> (.google.longrunning.Operation)`
-- `RawPredict(.google.cloud.aiplatform.master.RawPredictRequest) -> (.google.api.HttpBody)`
-- `RawPredictLongRunning(.google.cloud.aiplatform.master.RawPredictLongRunningRequest) -> (.google.longrunning.Operation)`
-- `ServerStreamingPredict(.google.cloud.aiplatform.master.StreamingPredictRequest) -> (stream .google.cloud.aiplatform.master.StreamingPredictResponse)`
-- `SpeechStreamingRecognize(stream .google.cloud.aiplatform.master.SpeechStreamingRecognizeRequest) -> (stream .google.cloud.aiplatform.master.SpeechStreamingRecognizeResponse)`
-- `StreamAsyncGenerateContent(.google.cloud.aiplatform.master.StreamAsyncGenerateContentRequest) -> (stream .google.cloud.aiplatform.master.AsyncGenerateContentResponse)`
-- `StreamDirectPredict(stream .google.cloud.aiplatform.master.StreamDirectPredictRequest) -> (stream .google.cloud.aiplatform.master.StreamDirectPredictResponse)`
-- `StreamDirectRawPredict(stream .google.cloud.aiplatform.master.StreamDirectRawPredictRequest) -> (stream .google.cloud.aiplatform.master.StreamDirectRawPredictResponse)`
-- `StreamGenerateContent(.google.cloud.aiplatform.master.GenerateContentRequest) -> (stream .google.cloud.aiplatform.master.GenerateContentResponse)`
-- `StreamInvoke(stream .google.cloud.aiplatform.master.StreamInvokeRequest) -> (stream .google.cloud.aiplatform.master.StreamInvokeResponse)`
-- `StreamPublisherInvoke(stream .google.cloud.aiplatform.master.StreamPublisherInvokeRequest) -> (stream .google.api.HttpBody)`
-- `StreamRawPredict(.google.cloud.aiplatform.master.StreamRawPredictRequest) -> (stream .google.api.HttpBody)`
-- `StreamingPredict(stream .google.cloud.aiplatform.master.StreamingPredictRequest) -> (stream .google.cloud.aiplatform.master.StreamingPredictResponse)`
-- `StreamingRawPredict(stream .google.cloud.aiplatform.master.StreamingRawPredictRequest) -> (stream .google.cloud.aiplatform.master.StreamingRawPredictResponse)`
-- `TestGrpcPredict(.google.cloud.aiplatform.master.TestGrpcPredictRequest) -> (.google.cloud.aiplatform.master.TestGrpcPredictResponse)`
+- `CreateAgent(.google.cloud.aiplatform.v1beta1.CreateAgentRequest) -> (.google.longrunning.Operation)`
+- `DeleteAgent(.google.cloud.aiplatform.v1beta1.DeleteAgentRequest) -> (.google.longrunning.Operation)`
+- `GetAgent(.google.cloud.aiplatform.v1beta1.GetAgentRequest) -> (.google.cloud.aiplatform.v1beta1.Agent)`
+- `ListAgents(.google.cloud.aiplatform.v1beta1.ListAgentsRequest) -> (.google.cloud.aiplatform.v1beta1.ListAgentsResponse)`
+- `SearchAgents(.google.cloud.aiplatform.v1beta1.SearchAgentsRequest) -> (.google.cloud.aiplatform.v1beta1.SearchAgentsResponse)`
+- `UpdateAgent(.google.cloud.aiplatform.v1beta1.UpdateAgentRequest) -> (.google.longrunning.Operation)`
 
 ### `google.cloud.aiplatform.v1beta1.PredictionService` (27 methods)
 - Source descriptor: `google/cloud/aiplatform/v1beta1/prediction_service.proto`
@@ -1393,7 +1516,7 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 
 - `AcquireEnvironmentControl(.google.cloud.aiplatform.v1beta1.AcquireEnvironmentControlRequest) -> (.google.cloud.aiplatform.v1beta1.EnvironmentControl)`
 - `CallMcpTool(.google.cloud.aiplatform.v1beta1.CallMcpToolRequest) -> (.google.cloud.aiplatform.v1beta1.CallMcpToolResponse)`
-- `CancelTask(.google.cloud.aiplatform.v1beta1.CancelTaskRequest) -> (.google.cloud.aiplatform.v1beta1.Task)`
+- `CancelTask(.google.cloud.aiplatform.v1beta1.CancelTaskRequest) -> (.google.longrunning.Operation)`
 - `CancelTaskLro(.google.cloud.aiplatform.v1beta1.CancelTaskRequest) -> (.google.longrunning.Operation)`
 - `CreateTask(.google.cloud.aiplatform.v1beta1.CreateTaskRequest) -> (.google.cloud.aiplatform.v1beta1.Task)`
 - `CreateTaskBidiStream(stream .google.cloud.aiplatform.v1beta1.TaskClientEventBatch) -> (stream .google.cloud.aiplatform.v1beta1.TaskServerEventBatch)`
@@ -1472,6 +1595,15 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 
 - `Get(.google.corp.host.archboard.v1.GetRequest) -> (.google.corp.host.archboard.v1.GetResponse)`
 
+### `google.gca.aicode.v1main.ManagementService` (5 methods)
+- Source descriptor: `google/gca/aicode/v1main/management_service.proto`
+
+- `FetchConfig(.google.gca.aicode.v1main.FetchConfigRequest) -> (.google.gca.aicode.v1main.FetchConfigResponse)`
+- `FetchLicenses(.google.gca.aicode.v1main.FetchLicensesRequest) -> (.google.gca.aicode.v1main.FetchLicensesResponse)`
+- `GetUserInfo(.google.gca.aicode.v1main.GetUserInfoRequest) -> (.google.gca.aicode.v1main.UserInfo)`
+- `GetUserSettings(.google.gca.aicode.v1main.GetUserSettingsRequest) -> (.google.gca.aicode.v1main.UserSettings)`
+- `UpdateUserSettings(.google.gca.aicode.v1main.UpdateUserSettingsRequest) -> (.google.gca.aicode.v1main.UserSettings)`
+
 ### `google.gca.aicode.v1main.PredictionService` (5 methods)
 - Source descriptor: `google/gca/aicode/v1main/prediction_service.proto`
 
@@ -1517,6 +1649,15 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 - `ListOperations(.google.longrunning.ListOperationsRequest) -> (.google.longrunning.ListOperationsResponse)`
 - `WaitOperation(.google.longrunning.WaitOperationRequest) -> (.google.longrunning.Operation)`
 
+### `jetski.product.v1.ConversationGroupService` (5 methods)
+- Source descriptor: `third_party/jetski/product_api_pb/v1/conversation_group_service.proto`
+
+- `CreateConversationGroup(.jetski.product.v1.CreateConversationGroupRequest) -> (.jetski.product.v1.CreateConversationGroupResponse)`
+- `DeleteConversationGroup(.jetski.product.v1.DeleteConversationGroupRequest) -> (.jetski.product.v1.DeleteConversationGroupResponse)`
+- `GetConversationGroup(.jetski.product.v1.GetConversationGroupRequest) -> (.jetski.product.v1.ConversationGroup)`
+- `ListConversationGroups(.jetski.product.v1.ListConversationGroupsRequest) -> (.jetski.product.v1.ListConversationGroupsResponse)`
+- `UpdateConversationGroup(.jetski.product.v1.UpdateConversationGroupRequest) -> (.jetski.product.v1.ConversationGroup)`
+
 ### `s2a.proto.S2AService` (1 methods)
 - Source descriptor: `security/zatar/s2a/proto/s2a.proto`
 
@@ -1529,11 +1670,11 @@ message exa.remote_agent_proxy_pb.LanguageServerReply {
 
 ---
 
-## 3. AntigravityFlow Companion MCP & Daemon Local Control API (v3.1.0)
+## 4. AntigravityFlow Companion MCP & Daemon Local Control API (v3.1.2)
 
-In addition to upstream Antigravity Language Server RPCs (`StartCascade`, `SendUserCascadeMessage`, `GetCascadeTrajectorySteps`, `UpdateConversationAnnotations`, `HandleCascadeUserInteraction`, `RefreshMcpServers`), AntigravityFlow v3.1.0 exposes its own authenticated local bridges (`127.0.0.1:48198` with `X-AntigravityFlow-Token`) and stdio MCP server (`daemon.py --mcp-desktop`):
+In addition to upstream Antigravity Language Server RPCs (`StartCascade`, `SendUserCascadeMessage`, `GetCascadeTrajectorySteps`, `UpdateConversationAnnotations`, `HandleCascadeUserInteraction`, `RefreshMcpServers`, `Login`, `GetLoginSession`, `SwitchLoginToAuthCode`, `SubmitLoginAuthCode`, `CancelLogin`), AntigravityFlow `v3.1.2` exposes its own authenticated local bridges (`127.0.0.1:48198` with `X-AntigravityFlow-Token`) and stdio MCP server (`daemon.py --mcp-desktop`):
 
-### 3.1 `antigravityflow_desktop` Stdio MCP Tools (`mcp_desktop.py`)
+### 4.1 `antigravityflow_desktop` Stdio MCP Tools (`mcp_desktop.py`)
 
 | Tool | Purpose | Key Capabilities |
 |---|---|---|
@@ -1548,7 +1689,8 @@ In addition to upstream Antigravity Language Server RPCs (`StartCascade`, `SendU
 | `desktop_camera` | Smart webcam snapshot | Probes physical webcams via `camera_probe.html`, skipping black/shuttered sensors and returning inline JPEG. |
 | `desktop_livetalk` | LiveTalk session control | `end_call`, `new_chat`, `mute`, `unmute`. |
 
-### 3.2 Daemon `/livetalk/*` & `/desktop/*` HTTP Control Routes (`daemon.py`)
+### 4.2 Daemon `/auth/login/*`, `/livetalk/*` & `/desktop/*` HTTP Control Routes (`daemon.py`)
 
+- `POST /auth/login/start`, `GET /auth/login/status`, `POST /auth/login/auth-code-mode`, `POST /auth/login/code`, `POST /auth/login/cancel`.
 - `POST /livetalk/start`, `/livetalk/stop`, `/livetalk/toggle`, `/livetalk/mute`, `/livetalk/speaker-mute`, `/livetalk/speed`, `/livetalk/voice`, `/livetalk/model`, `/livetalk/policy`, `/livetalk/text`, `/livetalk/new-chat`, `/livetalk/approval`, `/livetalk/client-state`, `GET /livetalk/status`, `GET /livetalk/stream` (NDJSON).
 - `GET /desktop/windows`, `GET /desktop/clipboard`, `POST /desktop/inspect`, `/desktop/launch`, `/desktop/act`, `/desktop/seq` (with PowerShell 5.1 `{"value":[...]}` unwrap), `/desktop/sound`, `/desktop/system`, `/desktop/camera`, `/desktop/clipboard`, `/desktop/livetalk`.

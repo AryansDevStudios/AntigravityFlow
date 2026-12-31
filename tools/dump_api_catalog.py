@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import collections
 import datetime
+import json
 import os
 import re
 import sys
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
 OUT_FILE = os.path.join(ROOT_DIR, "docs", "API_CATALOG.md")
 
 TYPE_NAMES = {
@@ -251,7 +254,44 @@ def _format_msg_block(fq_name: str, fields: list[dict]) -> list[str]:
     return lines
 
 
-def dump_catalog(ls_path: str = "", out_file: str = OUT_FILE) -> int:
+def _detect_antigravity_version(ls_path: str) -> str:
+    """Detects the Antigravity version associated with ls_path (falls back to llm_refiner helper)."""
+    try:
+        import llm_refiner
+        ver = llm_refiner._get_installed_antigravity_version()
+        if ver:
+            return str(ver).strip().lstrip("v")
+    except Exception:
+        pass
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(ls_path)))
+        for rel in (
+            os.path.join("resources", "app", "product.json"),
+            os.path.join("resources", "app", "package.json"),
+        ):
+            jp = os.path.join(root, rel)
+            if os.path.isfile(jp):
+                with open(jp, "r", encoding="utf-8") as f:
+                    pj = json.load(f) or {}
+                ver = pj.get("ideVersion") or pj.get("version")
+                if ver:
+                    return str(ver).strip().lstrip("v")
+    except Exception:
+        pass
+    return "unknown"
+
+
+def _detect_flow_version() -> str:
+    """Reads AntigravityFlow version from ui/package.json."""
+    pkg = os.path.join(ROOT_DIR, "ui", "package.json")
+    try:
+        with open(pkg, "r", encoding="utf-8") as f:
+            return str((json.load(f) or {}).get("version") or "unknown").strip().lstrip("v")
+    except Exception:
+        return "unknown"
+
+
+def dump_catalog(ls_path: str = "", out_file: str = OUT_FILE, version_override: str = "") -> int:
     ls_path = ls_path or _find_ls_binary()
     if not ls_path or not os.path.isfile(ls_path):
         print(f"ERROR: Could not find language_server executable.")
@@ -262,7 +302,9 @@ def dump_catalog(ls_path: str = "", out_file: str = OUT_FILE) -> int:
 
     services, messages, enums = extract_proto_descriptors(data)
     total_methods = sum(len(info["methods"]) for info in services.values())
-    print(f"Extracted {len(services)} RPC services ({total_methods} methods), {len(messages)} messages, {len(enums)} enums from {ls_path}")
+    ag_version = (version_override or _detect_antigravity_version(ls_path)).strip().lstrip("v")
+    flow_version = _detect_flow_version()
+    print(f"Extracted {len(services)} RPC services ({total_methods} methods), {len(messages)} messages, {len(enums)} enums from {ls_path} (Antigravity v{ag_version})")
 
     ls_size_mb = os.path.getsize(ls_path) / (1024 * 1024)
     gen_date = datetime.date.today().isoformat()
@@ -270,7 +312,12 @@ def dump_catalog(ls_path: str = "", out_file: str = OUT_FILE) -> int:
     lines = [
         "# Google Antigravity Local & Upstream API Catalog",
         "",
-        f"> **Auto-extracted cleanly** from installed protobuf `FileDescriptorProto` tables inside `{os.path.basename(ls_path)}` ({ls_size_mb:.1f} MB) and verified against the local Antigravity runtime (`{gen_date}`).",
+        f"> **Auto-extracted cleanly** from installed protobuf `FileDescriptorProto` tables inside `{os.path.basename(ls_path)}` ({ls_size_mb:.1f} MB) for **Google Antigravity `v{ag_version}`** (generated `{gen_date}`, AntigravityFlow `v{flow_version}`).",
+        "",
+        f"- **Antigravity Version**: `v{ag_version}`",
+        f"- **AntigravityFlow Version**: `v{flow_version}`",
+        f"- **Catalog Date**: `{gen_date}`",
+        f"- **Source Binary**: `{os.path.basename(ls_path)}` ({ls_size_mb:.1f} MB)",
         "",
         "Unlike raw string/regex dumps (which concatenate adjacent Go `.rodata` string literals), this catalog decodes the compiled protobuf descriptors directly and includes both **local Connect-RPC / WebSocket endpoints** and **upstream Google Cloud / Gemini proxy services**.",
         "",
@@ -280,10 +327,15 @@ def dump_catalog(ls_path: str = "", out_file: str = OUT_FILE) -> int:
         "",
         "| Transport | Endpoint Pattern | Auth / Subprotocol | Purpose & Runtime Status (External Desktop Builds) |",
         "|---|---|---|---|",
-        "| **Connect-RPC / gRPC-Web JSON** | `POST https://127.0.0.1:<port>/<Service>/<Method>` | `X-Codeium-Csrf-Token`, `X-Grpc-Web: 1`, `Content-Type: application/grpc-web+json` | Core local API for AI chat (`GetModelResponse`, `StreamModelResponse`), Cascades (`StartCascade`, `SendUserCascadeMessage`), STT dictation (`StreamAudioTranscription`, `SendAudioChunk`, `EndAudioSession`), auth (`GetAuthStatus`, `GetUserStatus`, `HasAuthToken`), quotas (`RetrieveUserQuotaSummary`), models (`ListAvailableModels`), and feature flags (`GetMendelFlags`). |",
-        "| **Voice Call Health (HTTP JSON)** | `GET https://127.0.0.1:<port>/voice/health` | Same loopback TLS server | Verified returning `200 OK`: `{\"addr\":\"rap\",\"ready\":true,\"state\":\"ready\"}`. Confirms Voice Relay (`enable-voice-relay`) readiness. |",
-        "| **Real-Time Live Voice Call (WebSocket)** | `wss://127.0.0.1:<port>/voice/ws?conversation_id=<cid>&plan_model=<int>&sample_rate=16000&voice=<name>` | `Sec-WebSocket-Protocol: jetski-voice-proto`, loopback `Origin: https://127.0.0.1:<port>` | **Live in external builds (`101 Switching Protocols`)**. Full-duplex binary protobuf frames (`VoiceClientMessage` up / `VoiceServerMessage` down). Uploads 16 kHz mono int16 PCM mic audio; streams 24 kHz mono int16 PCM Talker audio (`voice_audio`), captions (`voice_transcript`, `user_speech`), and barge-in cancellation (`clear_audio`). |",
+        "| **Connect-RPC / gRPC-Web JSON** | `POST http://127.0.0.1:<httpPort>/<Service>/<Method>` (`v2.43+` default when `--https_server_port 0` disables HTTPS) or `https://127.0.0.1:<httpsPort>/...` (`<= v2.41.1`) | `X-Codeium-Csrf-Token`, `X-Grpc-Web: 1`, `Content-Type: application/grpc-web+json` | Core local API for AI chat (`GetModelResponse`, `StreamModelResponse`), Cascades (`StartCascade`, `SendUserCascadeMessage`), STT dictation (`StreamAudioTranscription`, `SendAudioChunk`, `EndAudioSession`), auth/login (`GetAuthStatus`, `GetUserStatus`, `HasAuthToken`, `Login`, `GetLoginSession`, `SwitchLoginToAuthCode`, `SubmitLoginAuthCode`, `CancelLogin`), quotas (`RetrieveUserQuotaSummary`), models (`GetAvailableModels`), and feature flags (`GetMendelFlags`). |",
+        "| **Voice Call Health (HTTP JSON)** | `GET http(s)://127.0.0.1:<port>/voice/health` | Same loopback Hub server | Verified returning `200 OK`: `{\"addr\":\"rap\",\"ready\":true,\"state\":\"ready\"}`. Confirms Voice Relay (`enable-voice-relay`) readiness. |",
+        "| **Real-Time Live Voice Call (WebSocket)** | `ws(s)://127.0.0.1:<port>/voice/ws?conversation_id=<cid>&plan_model=<int>&sample_rate=16000&voice=<name>` | `Sec-WebSocket-Protocol: jetski-voice-proto`, matching loopback `Origin: http://127.0.0.1:<port>` (for `ws://`) or `https://127.0.0.1:<port>` (for `wss://`) | **Live in external builds (`101 Switching Protocols`)**. Full-duplex binary protobuf frames (`VoiceClientMessage` up / `VoiceServerMessage` down). Uploads 16 kHz mono int16 PCM mic audio; streams 24 kHz mono int16 PCM Talker audio (`voice_audio`), captions (`voice_transcript`, `user_speech`), and barge-in cancellation (`clear_audio`). Note: `Origin` scheme must match (`Origin: https://...` returns `403 Forbidden` on `v2.43+` HTTP-only Hubs). |",
         "| **Narration / Standalone TTS (Connect-RPC)** | `POST .../LanguageServerService/StartNarration` (+ `SendNarrationTurn`, `EndNarration`) | Same Connect-RPC headers | **Google-internal stub in external builds** (`rpcs_narration_stub.go`). Calling `StartNarration` on Antigravity Desktop returns HTTP `200` with `grpc-status: 12` (`unimplemented: narration is not available in external builds`). |",
+        "",
+        "### 1.1 Antigravity `v2.43.1` Hub Discovery & Transport Changes",
+        "- `--https_server_port=0` now **disables HTTPS** (previously picked a random port). Antigravity Desktop launches its native Hub with `--https_server_port 0 --http_server_port 0 --host_bridge_url=http://127.0.0.1:<bridge> --read_host_bridge_token_from_stdin` and writes `hub_<httpPort>.json` containing `\"httpsPort\": 0, \"httpPort\": <port>`.",
+        "- Companion clients must read **both** `httpPort` and `httpsPort` from `hub_*.json`, verify `mtime >= proc.create_time() - 5s` (to avoid Windows PID reuse), and match the `Origin` header scheme on `/voice/ws`.",
+        "- Unified Login (`HasAuthToken.unified = true`, `GetAuthStatus.authResult.unified = true`) is authoritative over legacy `state.vscdb` `ItemTable[\"antigravityAuthStatus\"]`.",
         "",
         "---",
         "",
@@ -306,7 +358,7 @@ def dump_catalog(ls_path: str = "", out_file: str = OUT_FILE) -> int:
         "- **Local `language_server.exe` <-> Google Upstream (`JetskiRemoteAgentProxyService/StreamVoice` + `tunnel`)**:",
         "  - `language_server.exe` (`voice.rapRelay`) relays `VoiceClientMessage`/`VoiceServerMessage` bidirectionally to upstream **`google.gca.aicode.v1main.JetskiRemoteAgentProxyService/StreamVoice`** (alongside live transcription via `StreamAudioTranscription` / `audiotranscribe`).",
         "  - Upstream **Talker** (real-time conversational Gemini audio model) talks to **Thinker** (Cascade workspace agent) via **reverse RPC tunneling** (`VoiceServerMessage.language_server_call` -> `LanguageServerCall` methods `STREAM_AGENT_STATE_UPDATES`, `SEND_USER_CASCADE_MESSAGE`, `CANCEL_CASCADE_INVOCATION`, `HANDLE_CASCADE_USER_INTERACTION`, `GET_CASCADE_MODEL_CONFIG_DATA` -> local LS executes and replies via `VoiceClientMessage.language_server_reply`).",
-        "  - **Reuse in AntigravityFlow**: Technically **feasible** for a *Live Voice Call* conversation feature by creating/reusing a `conversation_id` (`StartCascade`) and connecting a WebSocket client to `wss://127.0.0.1:<port>/voice/ws` with `Sec-WebSocket-Protocol: jetski-voice-proto` and loopback `Origin`. It is **not** a drop-in replacement for stateless single-utterance TTS (`StartNarration`), because `/voice/ws` runs an interactive conversational Talker agent bound to a Cascade trajectory.",
+        "  - **Reuse in AntigravityFlow**: Live Voice Call connects via `ws://127.0.0.1:<httpPort>/voice/ws` (`Origin: http://...`) on `v2.43+` HTTP-only Hubs or `wss://127.0.0.1:<httpsPort>/voice/ws` (`Origin: https://...`) on legacy HTTPS Hubs, with `Sec-WebSocket-Protocol: jetski-voice-proto`. It is **not** a drop-in replacement for stateless single-utterance TTS (`StartNarration`), because `/voice/ws` runs an interactive conversational Talker agent bound to a Cascade trajectory.",
         "",
     ]
 
@@ -345,6 +397,29 @@ def dump_catalog(ls_path: str = "", out_file: str = OUT_FILE) -> int:
         lines.append(f"**`exa.remote_agent_proxy_pb.Voice` Enum**: {enum_vals}")
         lines.append("")
 
+    auth_msgs = [
+        ("exa.language_server_pb.LoginRequest", "exa.language_server_pb.LoginRequest"),
+        ("exa.language_server_pb.LoginResponse", "exa.language_server_pb.LoginResponse"),
+        ("exa.language_server_pb.GetLoginSessionResponse", "exa.language_server_pb.GetLoginSessionResponse"),
+        ("exa.language_server_pb.SwitchLoginToAuthCodeRequest", "exa.language_server_pb.SwitchLoginToAuthCodeRequest"),
+        ("exa.language_server_pb.SwitchLoginToAuthCodeResponse", "exa.language_server_pb.SwitchLoginToAuthCodeResponse"),
+        ("exa.language_server_pb.SubmitLoginAuthCodeRequest", "exa.language_server_pb.SubmitLoginAuthCodeRequest"),
+        ("exa.language_server_pb.SubmitLoginAuthCodeResponse", "exa.language_server_pb.SubmitLoginAuthCodeResponse"),
+        ("exa.language_server_pb.CancelLoginRequest", "exa.language_server_pb.CancelLoginRequest"),
+    ]
+    present_auth = [(title, messages[fq]) for title, fq in auth_msgs if fq in messages]
+    if present_auth:
+        lines.append("### 2.5 Key Decoded Unified Login & OAuth Schemas")
+        lines.append("")
+        for title, flds in present_auth:
+            lines.append(f"#### `{title}`")
+            lines.extend(_format_msg_block(title, flds))
+            lines.append("")
+    if "exa.language_server_pb.LoginSessionMode" in enums:
+        lm_vals = ", ".join(f"`{n}={v}`" for n, v in enums["exa.language_server_pb.LoginSessionMode"])
+        lines.append(f"**`exa.language_server_pb.LoginSessionMode` Enum**: {lm_vals}")
+        lines.append("")
+
     lines.extend([
         "---",
         "",
@@ -378,6 +453,36 @@ def dump_catalog(ls_path: str = "", out_file: str = OUT_FILE) -> int:
             lines.append(f"- {_fmt_signature(rpc)}")
         lines.append("")
 
+    lines.extend([
+        "---",
+        "",
+        f"## 4. AntigravityFlow Companion MCP & Daemon Local Control API (v{flow_version})",
+        "",
+        f"In addition to upstream Antigravity Language Server RPCs (`StartCascade`, `SendUserCascadeMessage`, `GetCascadeTrajectorySteps`, `UpdateConversationAnnotations`, `HandleCascadeUserInteraction`, `RefreshMcpServers`, `Login`, `GetLoginSession`, `SwitchLoginToAuthCode`, `SubmitLoginAuthCode`, `CancelLogin`), AntigravityFlow `v{flow_version}` exposes its own authenticated local bridges (`127.0.0.1:48198` with `X-AntigravityFlow-Token`) and stdio MCP server (`daemon.py --mcp-desktop`):",
+        "",
+        "### 4.1 `antigravityflow_desktop` Stdio MCP Tools (`mcp_desktop.py`)",
+        "",
+        "| Tool | Purpose | Key Capabilities |",
+        "|---|---|---|",
+        "| `desktop_inspect` | Visual screen capture | Zero-copy RAM GDI capture (`WDA_EXCLUDEFROMCAPTURE` hides LiveTalk), `0..1000` cyan grid, up to 120 numbered Set-of-Mark boxes, optional `window_only` crop preserving global coordinates, inline JPEG `ImageContent`. |",
+        "| `desktop_click` | Zero-screenshot or coordinate click | Deadline-safe single-pass UIA lookup by `name` / `control_type` / `window_title` (including Taskbar & Quick Settings), or `mark_id` / normalized `(x, y)`; supports compound `text`, `press_enter`, and `inspect_after` in 1 turn. |",
+        "| `desktop_type` | Safe Unicode input | Types or pastes UTF-16/Hinglish text into external apps with automatic Z-order external focus handoff; optional `target_name` clicks input field first in 1 turn. |",
+        "| `desktop_sound` | Windows CoreAudio & Mixer | Controls output speakers & input microphones (`flow=\"output|input|both\"`), volume/mute, endpoint switching (`Speakers`/`Headphones`), per-app Volume Mixer (`list_apps`, `app_volume`, `app_mute`, `app_unmute`), and Sound Settings/Quick Settings. |",
+        "| `desktop_system` | Windows OS & Display control | Controls monitor brightness (`WmiMonitorBrightness`), Dark/Light theme, OS panels (`quick_settings`, `sound`, `display`, `bluetooth`, `wifi`, `mixer`, `task_manager`), window snapping, and power states. |",
+        "| `desktop_seq` | Multi-step atomic workflows | Chains `launch`, `focus`, `close_window`, `elements`, `inspect`, `click`, `drag_drop`, `select_and_copy`, `scroll`, `paste`, `hotkey`, `sound`, `system`, `media`, `wait`, and `end_call`. |",
+        "| `desktop_launch` | Detached process launcher | Opens Win32 apps, UWP/Store apps (`Get-StartApps`), `ms-settings:` pages, or URLs detached outside job objects and focuses them. |",
+        "| `desktop_window` | Window, UIA & media ops | `list`, `focus`, `close` (targeted `WM_CLOSE`; `Alt+F4` supports `force=True`), `elements`, `hotkey`, `scroll`, `media`, `sound`, and `clipboard_read`. |",
+        "| `desktop_camera` | Smart webcam snapshot | Probes physical webcams via `camera_probe.html`, skipping black/shuttered sensors and returning inline JPEG. |",
+        "| `desktop_livetalk` | LiveTalk session control | `end_call`, `new_chat`, `mute`, `unmute`. |",
+        "",
+        "### 4.2 Daemon `/auth/login/*`, `/livetalk/*` & `/desktop/*` HTTP Control Routes (`daemon.py`)",
+        "",
+        "- `POST /auth/login/start`, `GET /auth/login/status`, `POST /auth/login/auth-code-mode`, `POST /auth/login/code`, `POST /auth/login/cancel`.",
+        "- `POST /livetalk/start`, `/livetalk/stop`, `/livetalk/toggle`, `/livetalk/mute`, `/livetalk/speaker-mute`, `/livetalk/speed`, `/livetalk/voice`, `/livetalk/model`, `/livetalk/policy`, `/livetalk/text`, `/livetalk/new-chat`, `/livetalk/approval`, `/livetalk/client-state`, `GET /livetalk/status`, `GET /livetalk/stream` (NDJSON).",
+        "- `GET /desktop/windows`, `GET /desktop/clipboard`, `POST /desktop/inspect`, `/desktop/launch`, `/desktop/act`, `/desktop/seq` (with PowerShell 5.1 `{\"value\":[...]}` unwrap), `/desktop/sound`, `/desktop/system`, `/desktop/camera`, `/desktop/clipboard`, `/desktop/livetalk`.",
+        "",
+    ])
+
     os.makedirs(os.path.dirname(out_file), exist_ok=True)
     with open(out_file, "w", encoding="utf-8") as f:
         f.write("\n".join(lines).rstrip() + "\n")
@@ -387,5 +492,10 @@ def dump_catalog(ls_path: str = "", out_file: str = OUT_FILE) -> int:
 
 
 if __name__ == "__main__":
-    target = sys.argv[1] if len(sys.argv) > 1 else ""
-    raise SystemExit(dump_catalog(target))
+    import argparse
+    parser = argparse.ArgumentParser(description="Extract Antigravity API catalog into docs/API_CATALOG.md")
+    parser.add_argument("ls_path", nargs="?", default="", help="Optional path to language_server.exe")
+    parser.add_argument("--out", default=OUT_FILE, help="Output markdown path")
+    parser.add_argument("--version", default="", help="Override detected Antigravity version")
+    args = parser.parse_args()
+    raise SystemExit(dump_catalog(args.ls_path, out_file=args.out, version_override=args.version))
