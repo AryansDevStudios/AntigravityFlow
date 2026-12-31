@@ -2,6 +2,17 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [3.1.4] - 2026-12-31
+
+### Added
+- **Standalone Landing Page ([`docs/index.html`](docs/index.html), [`docs/assets/icon.png`](docs/assets/icon.png))**:
+  - Added a zero-dependency responsive landing page with persisted dark/light theme, interactive 3-tab showcase (Voice Dictation, LiveTalk, Desktop MCP), feature bento grid, shortcut deck, security strip, 3-architecture download cards, and copyable PowerShell quick-start.
+
+### Fixed
+- **Silent Auto-Install Default & Detached PowerShell Helper ([`ui/updater.js`](ui/updater.js), [`ui/index.html`](ui/index.html), [`tests/run_all_checks.py`](tests/run_all_checks.py))**:
+  - Restored `installUpdate()` default to `{ interactive: false, silent: true, relaunch: true }` and switched primary **Restart & Install** buttons back to `triggerInstallUpdate(true)` (with `#btn-install-update-wizard` kept as **Installer Window** fallback).
+  - Fixed Windows silent exit of `apply_update.ps1` by replacing direct `spawn('powershell.exe', ..., { detached: true })` with a short-lived non-detached hidden `powershell.exe -EncodedCommand "Start-Process ..."` launcher with Win32-safe argument quoting (`spawnSync` for `maybeInstallOnQuit()`), passing `@("/S", "--updated")` to NSIS, and logging errors in `apply_update.ps1`.
+
 ## [3.1.3] - 2026-12-31
 
 ### Added
