@@ -3119,6 +3119,87 @@ def test_http_only_hub_pid_reuse_isolation_and_unified_auth():
     assert "parsed.protocol === 'ws:'" in ws_js and "const originScheme = isPlainWs ? 'http' : 'https';" in ws_js
     main_js = open(os.path.join(ROOT_DIR, "ui", "main.js"), encoding="utf-8").read()
     assert "daemonRes.loggedOut === true" in main_js and "workerRes.loggedOut === true" in main_js
+
+    # 7. False sign-out hardening:
+    #    - gRPC 16 with "invalid CSRF token" is csrf_rejected, NOT explicit_signed_out or logged_out
+    #    - Single transient explicit_signed_out blip followed by healthy auth stays logged in
+    #    - Legacy state.vscdb signed_in=False with no live server never declares logged_out or wipes cache
+    orig_grpc_post = llm_refiner._grpc_web_post
+    orig_local_s = llm_refiner.get_antigravity_local_auth_state
+    orig_hubs_s = llm_refiner._find_running_hub_servers
+    orig_disc_s = llm_refiner.discover_server
+    orig_live_s = llm_refiner._probe_live_auth_on_server
+    orig_sleep_s = llm_refiner.time.sleep
+    orig_q_sleep = quota_service.time.sleep
+    orig_clear_s = db.clear_user_profile
+    orig_cached_s = quota_service._cached_quota_response
+    cleared_s = []
+    try:
+        llm_refiner.time.sleep = lambda _s: None
+        quota_service.time.sleep = lambda _s: None
+        db.clear_user_profile = lambda: cleared_s.append(True)
+        quota_service._cached_quota_response = lambda **kw: None
+
+        # 7a. Invalid CSRF token -> csrf_rejected=True, explicit_signed_out=False
+        llm_refiner._grpc_web_post = lambda *a, **kw: (200, "16", "unauthenticated: invalid CSRF token", b"")
+        csrf_res = llm_refiner._probe_live_auth_on_server(63458, "stale-tok", timeout=0.5)
+        assert csrf_res["csrf_rejected"] is True and csrf_res["explicit_signed_out"] is False, csrf_res
+
+        # 7b. Single transient explicit_signed_out blip recovers on confirmation retry
+        seq = [
+            {"reachable": True, "authenticated": False, "explicit_signed_out": True, "csrf_rejected": False, "has_valid_auth": False, "has_token": False},
+            {"reachable": True, "authenticated": True, "explicit_signed_out": False, "csrf_rejected": False, "has_valid_auth": True, "has_token": True, "email": "stay@example.com", "name": "Stay"},
+        ]
+        llm_refiner.get_antigravity_local_auth_state = lambda: {"vscdb_present": True, "signed_in": True, "email": "stay@example.com", "name": "Stay", "fingerprint": "fp"}
+        llm_refiner.discover_server = lambda **kw: (63458, "tok")
+        llm_refiner._probe_live_auth_on_server = lambda *a, **kw: seq.pop(0)
+        st_rec = llm_refiner.get_antigravity_auth_status()
+        assert st_rec["logged_out"] is False and st_rec["authenticated"] is True and not cleared_s, st_rec
+
+        # 7c. Legacy state.vscdb signed_in=False with no live Hub/LS -> NOT logged_out, cache untouched
+        llm_refiner._find_running_hub_servers = lambda: []
+        llm_refiner.discover_server = lambda **kw: (None, None)
+        llm_refiner.get_antigravity_local_auth_state = lambda: {"vscdb_present": True, "signed_in": False, "email": "", "name": "", "fingerprint": "signed_out"}
+        st_offline = llm_refiner.get_antigravity_auth_status(allow_start=False)
+        assert st_offline["logged_out"] is False and not cleared_s, st_offline
+
+        d_fake._connected_is_unified = False
+        d_fake._connected_is_hub = False
+        d_fake.port = None
+        d_fake.csrf_token = None
+        assert d_fake.reconcile_auth_state({"vscdb_present": True, "signed_in": False, "fingerprint": "signed_out"}) is True
+        assert d_fake._auth_logged_out is False and not cleared_s
+
+        # 7d. quota_service confirmation retry absorbs single transient explicit_signed_out blip
+        q_seq = [
+            {"reachable": True, "authenticated": False, "explicit_signed_out": True, "csrf_rejected": False, "user_status": {}},
+            {"reachable": True, "authenticated": True, "explicit_signed_out": False, "csrf_rejected": False, "user_status": {"email": "stay@example.com", "name": "Stay"}},
+        ]
+        orig_auth_q2 = llm_refiner.get_antigravity_auth_status
+        try:
+            llm_refiner.get_antigravity_auth_status = lambda **kw: {"installed": True, "authenticated": True, "logged_out": False, "email": "stay@example.com", "name": "Stay"}
+            llm_refiner.discover_server = lambda **kw: (63458, "tok")
+            llm_refiner._probe_live_auth_on_server = lambda *a, **kw: q_seq.pop(0)
+            q_rec = quota_service.get_quota_summary()
+            assert q_rec.get("loggedOut") is False and not cleared_s, (q_rec, cleared_s)
+        finally:
+            llm_refiner.get_antigravity_auth_status = orig_auth_q2
+
+        # 7e. Renderers only trigger signed-out UI on explicit loggedOut === true
+        idx_html = open(os.path.join(ROOT_DIR, "ui", "index.html"), encoding="utf-8").read()
+        asst_html = open(os.path.join(ROOT_DIR, "ui", "assistant.html"), encoding="utf-8").read()
+        assert "if (q.loggedOut === true)" in idx_html and "if (res && res.loggedOut === true)" in asst_html
+    finally:
+        llm_refiner._grpc_web_post = orig_grpc_post
+        llm_refiner.get_antigravity_local_auth_state = orig_local_s
+        llm_refiner._find_running_hub_servers = orig_hubs_s
+        llm_refiner.discover_server = orig_disc_s
+        llm_refiner._probe_live_auth_on_server = orig_live_s
+        llm_refiner.time.sleep = orig_sleep_s
+        quota_service.time.sleep = orig_q_sleep
+        db.clear_user_profile = orig_clear_s
+        quota_service._cached_quota_response = orig_cached_s
+
     print("[PASS] HTTP-Only Hub (2.43+), PID-Reuse Guard, Isolated Standalone LS & Unified Login Auth")
 
 

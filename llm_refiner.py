@@ -41,7 +41,7 @@ _SPAWNED_LS_TOKEN = None
 _LS_START_LOCK = threading.Lock()
 _LAST_LS_SPAWN_TS = 0.0
 _LS_SPAWN_COOLDOWN_SEC = 10.0
-_LS_SIGNED_OUT_CACHE = {"ts": 0.0, "vscdb_sig": None, "confirmed": False}
+_LS_SIGNED_OUT_CACHE = {"ts": 0.0, "vscdb_sig": None, "hub_sig": None, "confirmed": False}
 
 # Registry mapping local loopback port -> "http" or "https"
 _PORT_SCHEMES_LOCK = threading.Lock()
@@ -1121,17 +1121,19 @@ def _parse_grpc_web_unary_body(raw: bytes) -> tuple:
 
 def _post_grpc_json(port: int, csrf_token: str, method: str, payload: dict = None, timeout: float = 1.5, scheme: str = None) -> tuple:
     """Executes gRPC-web+json POST via keep-alive pool returning (ok: bool, grpc_status: str|None, data: dict)."""
+    _TLS_LOCAL.last_grpc_message = ""
     if not port or not csrf_token:
         return False, "missing_creds", {}
     try:
         body_bytes = make_grpc_web_frame(json.dumps(payload or {}).encode("utf-8"))
         if scheme is not None:
-            status, gs, _gm, raw = _grpc_web_post(port, csrf_token, method, body_bytes, timeout=timeout, scheme=scheme)
+            status, gs, gm, raw = _grpc_web_post(port, csrf_token, method, body_bytes, timeout=timeout, scheme=scheme)
         else:
-            status, gs, _gm, raw = _grpc_web_post(port, csrf_token, method, body_bytes, timeout=timeout)
-        parsed, t_gs, _t_gm = _parse_grpc_web_unary_body(raw)
+            status, gs, gm, raw = _grpc_web_post(port, csrf_token, method, body_bytes, timeout=timeout)
+        parsed, t_gs, t_gm = _parse_grpc_web_unary_body(raw)
         if gs in (None, "", "0") and t_gs not in (None, "", "0"):
             gs = t_gs
+        _TLS_LOCAL.last_grpc_message = str(gm or t_gm or "")
         if status != 200 or gs in ("16", "7"):
             return False, gs or str(status), {}
         if gs is not None and gs not in ("0", ""):
@@ -1140,6 +1142,7 @@ def _post_grpc_json(port: int, csrf_token: str, method: str, payload: dict = Non
             return True, gs, parsed
         return False, "empty", {}
     except Exception as e:
+        _TLS_LOCAL.last_grpc_message = str(e)
         return False, str(e), {}
 
 
@@ -1170,25 +1173,30 @@ def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5,
     eff_scheme = "http" if str(scheme or get_server_scheme(port)).lower() in ("http", "ws") else "https"
 
     def _submit_auth_rpc(method: str):
-        if scheme is not None:
-            return _PROBE_POOL.submit(_post_grpc_json, port, csrf_token, method, {}, timeout, eff_scheme)
-        return _PROBE_POOL.submit(_post_grpc_json, port, csrf_token, method, {}, timeout)
+        def _run():
+            _TLS_LOCAL.last_grpc_message = ""
+            if scheme is not None:
+                res = _post_grpc_json(port, csrf_token, method, {}, timeout, eff_scheme)
+            else:
+                res = _post_grpc_json(port, csrf_token, method, {}, timeout)
+            return res, str(getattr(_TLS_LOCAL, "last_grpc_message", "") or "")
+        return _PROBE_POOL.submit(_run)
 
     fut_us = _submit_auth_rpc("GetUserStatus")
     fut_as = _submit_auth_rpc("GetAuthStatus")
     fut_ht = _submit_auth_rpc("HasAuthToken")
     try:
-        ok_us, gs_us, us_data = fut_us.result(timeout=timeout + 0.5)
+        (ok_us, gs_us, us_data), gm_us = fut_us.result(timeout=timeout + 0.5)
     except Exception:
-        ok_us, gs_us, us_data = False, "timeout", {}
+        ok_us, gs_us, us_data, gm_us = False, "timeout", {}, ""
     try:
-        ok_as, _gs_as, as_data = fut_as.result(timeout=timeout + 0.5)
+        (ok_as, _gs_as, as_data), gm_as = fut_as.result(timeout=timeout + 0.5)
     except Exception:
-        ok_as, as_data = False, {}
+        ok_as, as_data, gm_as = False, {}, ""
     try:
-        ok_ht, _gs_ht, ht_data = fut_ht.result(timeout=timeout + 0.5)
+        (ok_ht, _gs_ht, ht_data), gm_ht = fut_ht.result(timeout=timeout + 0.5)
     except Exception:
-        ok_ht, ht_data = False, {}
+        ok_ht, ht_data, gm_ht = False, {}, ""
 
     user_status = (us_data.get("userStatus") or {}) if (ok_us and isinstance(us_data, dict)) else {}
     auth_res = (as_data.get("authResult") or {}) if (ok_as and isinstance(as_data, dict)) else {}
@@ -1200,6 +1208,11 @@ def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5,
         or (isinstance(auth_res, dict) and auth_res.get("unified"))
     )
 
+    combined_gm = f"{gm_us} {gm_as} {gm_ht}".lower()
+    # A stale/mismatched local CSRF token (e.g. after Antigravity restarts) returns gRPC 16 too —
+    # never mistake that for the user being signed out of their Google account.
+    csrf_rejected = ("csrf" in combined_gm) and not (ok_us or ok_as or ok_ht)
+
     email = str(user_status.get("email") or "").strip()
     name = str(user_status.get("name") or "").strip()
     authenticated = bool(
@@ -1209,13 +1222,18 @@ def _probe_live_auth_on_server(port: int, csrf_token: str, timeout: float = 1.5,
         and (email or name)
     )
     explicit_signed_out = bool(
-        (has_valid_auth is False)
-        or (has_token is False)
-        or (str(gs_us) == "16")
+        not csrf_rejected
+        and (
+            (has_valid_auth is False)
+            or (has_token is False)
+            or (str(gs_us) == "16")
+        )
     )
     return {
-        "reachable": bool(ok_us or ok_as or ok_ht),
+        "reachable": bool((ok_us or ok_as or ok_ht) and not csrf_rejected),
         "grpc_status": gs_us,
+        "grpc_message": gm_us,
+        "csrf_rejected": csrf_rejected,
         "authenticated": authenticated,
         "explicit_signed_out": explicit_signed_out,
         "has_valid_auth": has_valid_auth,
@@ -1667,17 +1685,61 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
                 "is_hub_connected": True,
                 "user_status": {},
             }
-        # If no Desktop Hub is running, allow checking Unified Login via isolated standalone LS only when requested
+        # If a live, CSRF-authenticated Hub explicitly reported signed out, confirm once before locking out
+        if hub_live is not None and hub_live.get("explicit_signed_out") and not hub_live.get("csrf_rejected"):
+            hub_confirmed_out = False
+            for hub in _find_running_hub_servers():
+                if not hub.get("is_host_bridge"):
+                    continue
+                time.sleep(0.35)
+                eff_scheme = hub.get("scheme") or get_server_scheme(hub["port"])
+                re_live = _probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=2.5, scheme=eff_scheme)
+                if re_live.get("authenticated") and (re_live.get("email") or re_live.get("name")):
+                    return {
+                        "installed": True,
+                        "authenticated": True,
+                        "logged_out": False,
+                        "email": re_live["email"],
+                        "name": re_live["name"],
+                        "fingerprint": local_auth.get("fingerprint") or "",
+                        "has_valid_auth": True,
+                        "has_token": True,
+                        "unified": bool(re_live.get("unified") or re_live.get("supports_unified_login")),
+                        "is_hub_connected": True,
+                        "user_status": re_live.get("user_status") or {},
+                    }
+                if re_live.get("explicit_signed_out") and not re_live.get("csrf_rejected"):
+                    hub_confirmed_out = True
+                break
+            if hub_confirmed_out:
+                _LS_SIGNED_OUT_CACHE["ts"] = time.monotonic()
+                _LS_SIGNED_OUT_CACHE["vscdb_sig"] = _AUTH_STATE_CACHE.get("sig")
+                _LS_SIGNED_OUT_CACHE["hub_sig"] = _get_hub_daemon_stat_sig()
+                _LS_SIGNED_OUT_CACHE["confirmed"] = True
+                return {
+                    "installed": True,
+                    "authenticated": False,
+                    "logged_out": True,
+                    "email": "",
+                    "name": "",
+                    "fingerprint": "signed_out",
+                    "has_valid_auth": hub_live.get("has_valid_auth"),
+                    "has_token": hub_live.get("has_token"),
+                    "is_hub_connected": True,
+                    "user_status": {},
+                }
+        # If no Desktop Hub confirmed sign-out, never declare signed out from legacy state.vscdb alone
         if not allow_start:
             return {
                 "installed": detect_antigravity_installation(check_running_process=False).get("installed", False),
                 "authenticated": False,
-                "logged_out": True,
+                "logged_out": False,
+                "connection_busy": True,
                 "email": "",
                 "name": "",
-                "fingerprint": "signed_out",
-                "has_valid_auth": False,
-                "has_token": False,
+                "fingerprint": "",
+                "has_valid_auth": None,
+                "has_token": None,
                 "is_hub_connected": False,
                 "user_status": {},
             }
@@ -1685,21 +1747,30 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
     p, tok = (port, csrf_token) if (port and csrf_token) else discover_server(raise_on_error=False, auto_start=allow_start)
     if p and tok:
         live = _probe_live_auth_on_server(p, tok, timeout=2.5)
-        if not live.get("authenticated") and not live.get("explicit_signed_out"):
-            # Retry once before declaring auth degraded to absorb transient RPC timeouts / warm-up stalls
-            time.sleep(0.30)
+        if live.get("csrf_rejected"):
+            _clear_server_caches()
+            return {
+                "installed": True,
+                "authenticated": True,
+                "logged_out": False,
+                "connection_busy": True,
+                "email": local_auth.get("email") or "",
+                "name": local_auth.get("name") or "",
+                "fingerprint": local_auth.get("fingerprint") or "",
+                "has_valid_auth": None,
+                "has_token": None,
+                "is_hub_connected": False,
+                "user_status": {},
+            }
+        if not live.get("authenticated"):
+            # Always confirm once before trusting either a transient timeout OR a single explicit signed-out blip
+            # (e.g., OAuth token refresh or cold standalone LS credential initialization).
+            time.sleep(0.35)
             live = _probe_live_auth_on_server(p, tok, timeout=2.5)
         if not live.get("authenticated"):
-            local_signed_in = bool(local_auth.get("vscdb_present") and local_auth.get("signed_in") is True)
-            no_legacy_vscdb = not bool(local_auth.get("vscdb_present"))
-            transient_rpc = bool(
-                not live.get("reachable")
-                or str(live.get("grpc_status")) in ("timeout", "14", "4")
-                or local_auth.get("read_error")
-            )
-            # Only treat backend response as signed-out when the server explicitly rejects auth —
-            # never on transient RPC timeout / Unified Login warm-up blip / missing legacy state.vscdb.
-            if not live.get("explicit_signed_out") and (local_signed_in or no_legacy_vscdb or transient_rpc):
+            if live.get("csrf_rejected") or not live.get("explicit_signed_out"):
+                if live.get("csrf_rejected"):
+                    _clear_server_caches()
                 return {
                     "installed": True,
                     "authenticated": True,
@@ -1710,13 +1781,14 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
                     "fingerprint": local_auth.get("fingerprint") or "",
                     "has_valid_auth": live.get("has_valid_auth"),
                     "has_token": live.get("has_token"),
-                    "is_hub_connected": True,
+                    "is_hub_connected": not bool(live.get("csrf_rejected")),
                     "user_status": {},
                 }
-            if live.get("explicit_signed_out"):
-                _LS_SIGNED_OUT_CACHE["ts"] = time.monotonic()
-                _LS_SIGNED_OUT_CACHE["vscdb_sig"] = _AUTH_STATE_CACHE.get("sig")
-                _LS_SIGNED_OUT_CACHE["confirmed"] = True
+            # Both consecutive live, CSRF-authenticated probes explicitly confirmed signed out
+            _LS_SIGNED_OUT_CACHE["ts"] = time.monotonic()
+            _LS_SIGNED_OUT_CACHE["vscdb_sig"] = _AUTH_STATE_CACHE.get("sig")
+            _LS_SIGNED_OUT_CACHE["hub_sig"] = _get_hub_daemon_stat_sig()
+            _LS_SIGNED_OUT_CACHE["confirmed"] = True
             return {
                 "installed": True,
                 "authenticated": False,
@@ -1748,7 +1820,8 @@ def get_antigravity_auth_status(port: int = None, csrf_token: str = None, allow_
     return {
         "installed": ag_inst,
         "authenticated": bool(local_auth.get("signed_in")) if local_auth.get("vscdb_present") else False,
-        "logged_out": bool(local_auth.get("vscdb_present") and local_auth.get("signed_in") is False),
+        "logged_out": False,
+        "connection_busy": True if ag_inst else False,
         "email": local_auth.get("email") or "",
         "name": local_auth.get("name") or "",
         "fingerprint": local_auth.get("fingerprint") or "",
@@ -1768,13 +1841,15 @@ def discover_server_with_meta(raise_on_error=True, auto_start=True):
         return port, csrf_token, meta
 
     if local_auth.get("vscdb_present") and local_auth.get("signed_in") is False:
-        # Respect recent confirmed signed-out probe to avoid respawning standalone LS while truly signed out,
-        # while still letting Unified Login users (empty legacy state.vscdb) connect cleanly once.
+        # Respect recent confirmed signed-out probe briefly to avoid respawning standalone LS while truly signed out,
+        # automatically invalidating as soon as either state.vscdb or hub_*.json changes.
         cur_sig = _AUTH_STATE_CACHE.get("sig")
+        cur_hub_sig = _get_hub_daemon_stat_sig()
         if (
             _LS_SIGNED_OUT_CACHE.get("confirmed")
             and _LS_SIGNED_OUT_CACHE.get("vscdb_sig") == cur_sig
-            and (time.monotonic() - float(_LS_SIGNED_OUT_CACHE.get("ts") or 0.0)) < 60.0
+            and _LS_SIGNED_OUT_CACHE.get("hub_sig") == cur_hub_sig
+            and (time.monotonic() - float(_LS_SIGNED_OUT_CACHE.get("ts") or 0.0)) < 15.0
         ):
             if raise_on_error:
                 raise RuntimeError(

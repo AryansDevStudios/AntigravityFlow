@@ -2456,9 +2456,12 @@ def call_model_with_cascade(
         gs_str = str(res.get("grpcStatus") or "").strip()
         if not cold_warmup_retried and (
             "codeassistclient is nil" in gm_raw.lower()
-            or gs_str in ("14", "UNAVAILABLE")
+            or "csrf" in gm_raw.lower()
+            or gs_str in ("14", "16", "UNAVAILABLE")
         ):
             cold_warmup_retried = True
+            if "csrf" in gm_raw.lower():
+                llm_refiner._clear_server_caches()
             time.sleep(0.45)
             try:
                 p2, t2 = llm_refiner.discover_server()
@@ -2484,7 +2487,9 @@ def call_model_with_cascade(
             gm_raw = str(res.get("grpcMessage") or res.get("error") or "").strip()
             gs_str = str(res.get("grpcStatus") or "").strip()
 
-        if gs_str == "16" or any(k in gm_raw.lower() for k in ("unauthenticated", "no oauth", "token expired", "sign in")):
+        if "csrf" not in gm_raw.lower() and (
+            gs_str == "16" or any(k in gm_raw.lower() for k in ("no oauth", "token expired", "sign in"))
+        ):
             last_auth_error = True
         stop_msg = str(res.get("stopMessage") or "").strip()
         stop_reason = str(res.get("stopReason") or "").strip()
@@ -2540,11 +2545,25 @@ def call_model_with_cascade(
             pass
 
     if last_auth_error:
-        err_out = {
-            "ok": False,
-            "logged_out": True,
-            "error": "Google Antigravity session is signed out or expired. Open Antigravity and sign in, then try again.",
-        }
+        # Confirm via authoritative live auth status before ever surfacing a signed-out error
+        confirmed_out = False
+        try:
+            st_check = llm_refiner.get_antigravity_auth_status(allow_start=False)
+            confirmed_out = bool(st_check.get("logged_out"))
+        except Exception:
+            confirmed_out = False
+        if confirmed_out:
+            err_out = {
+                "ok": False,
+                "logged_out": True,
+                "error": "Google Antigravity session is signed out or expired. Open Antigravity and sign in, then try again.",
+            }
+        else:
+            err_out = {
+                "ok": False,
+                "logged_out": False,
+                "error": "Antigravity connection was refreshed mid-request. Please try again.",
+            }
         return err_out if return_full else ("", "")
 
     return ({"ok": False, "error": last_error or "Empty model response"} if return_full else ("", ""))

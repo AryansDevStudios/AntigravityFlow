@@ -279,9 +279,6 @@ def get_quota_summary() -> dict:
     try:
         port, csrf_token = llm_refiner.discover_server()
     except Exception as e:
-        if "signed out" in str(e).lower():
-            db.clear_user_profile()
-            return _signed_out_quota_response(installed=True, reason=str(e))
         cached_resp = _cached_quota_response(expected_email=local_email)
         if cached_resp:
             return cached_resp
@@ -300,13 +297,17 @@ def get_quota_summary() -> dict:
             },
         }
 
-    # Verify live auth directly on connected LS before trusting cached or default fields;
-    # never wipe user cache on a transient RPC timeout or warm-up stall.
+    # Verify live auth directly on connected LS; confirm once before ever wiping cache or declaring signed out.
     live_auth = llm_refiner._probe_live_auth_on_server(port, csrf_token, timeout=2.5)
-    if live_auth.get("reachable") and live_auth.get("explicit_signed_out"):
+    if live_auth.get("reachable") and live_auth.get("explicit_signed_out") and not live_auth.get("csrf_rejected"):
+        time.sleep(0.35)
+        live_auth = llm_refiner._probe_live_auth_on_server(port, csrf_token, timeout=2.5)
+    if live_auth.get("reachable") and live_auth.get("explicit_signed_out") and not live_auth.get("csrf_rejected"):
         db.clear_user_profile()
         return _signed_out_quota_response(installed=True, reason="No active Antigravity sign-in session.")
-    if not live_auth.get("authenticated") and not live_auth.get("explicit_signed_out"):
+    if live_auth.get("csrf_rejected"):
+        llm_refiner._clear_server_caches()
+    if not live_auth.get("authenticated"):
         cached_resp = _cached_quota_response(expected_email=local_email)
         if cached_resp:
             return cached_resp
@@ -337,9 +338,6 @@ def get_quota_summary() -> dict:
     user_name = (user_status.get("name") or "").strip()
     user_email = (user_status.get("email") or "").strip()
     if not (user_name or user_email):
-        if live_auth.get("explicit_signed_out"):
-            db.clear_user_profile()
-            return _signed_out_quota_response(installed=True, reason="No active Antigravity account session.")
         cached_resp = _cached_quota_response(expected_email=local_email)
         if cached_resp:
             return cached_resp

@@ -3026,6 +3026,7 @@ class DictationDaemon:
         self._auth_logged_out = False
         self._connected_is_hub = False
         self._connected_is_unified = False
+        self._consecutive_signed_out = 0
 
         self.pill = pill_widget
         self.is_recording = False
@@ -3602,6 +3603,7 @@ class DictationDaemon:
         self.base_url = ""
         self._connected_is_hub = False
         self._connected_is_unified = False
+        self._consecutive_signed_out = 0
         self._last_alive_check_ts = 0.0
         with getattr(self, "_sender_conn_lock", threading.Lock()):
             conn = getattr(self, "_sender_tls_conn", None)
@@ -3632,9 +3634,11 @@ class DictationDaemon:
         is_hub_live = bool(getattr(self, "_connected_is_hub", False) and self.port and self.csrf_token and self._auth_authenticated)
         is_unified_live = bool(getattr(self, "_connected_is_unified", False) and self.port and self.csrf_token and self._auth_authenticated)
 
-        # If signed out locally and no live authenticated host-bridge Hub (or Unified Login LS) is active, lock cleanly
+        # If legacy state.vscdb appears signed out, only lock when a live CSRF-authenticated server
+        # actually confirms explicit_signed_out — never when Antigravity is closed/restarting/busy.
         if signed_out_local and not is_unified_live:
             hub_authenticated = False
+            live_explicit_out = False
             for hub in llm_refiner._find_running_hub_servers():
                 if not hub.get("is_host_bridge"):
                     continue
@@ -3642,15 +3646,35 @@ class DictationDaemon:
                     llm_refiner.set_server_scheme(hub["port"], hub["scheme"])
                 if llm_refiner._probe_https_port(hub["port"], hub["csrf_token"], timeout=0.45):
                     live_h = llm_refiner._probe_live_auth_on_server(hub["port"], hub["csrf_token"], timeout=0.9)
+                    if live_h.get("csrf_rejected"):
+                        continue
                     if live_h.get("authenticated") and (live_h.get("email") or live_h.get("name")):
                         hub_authenticated = True
+                        self._consecutive_signed_out = 0
                         local_email = live_h.get("email") or local_email
                         local_name = live_h.get("name") or local_name
                         break
                     if not live_h.get("explicit_signed_out"):
-                        # Transient RPC stall on a reachable Desktop Hub must not drop authentication
+                        self._consecutive_signed_out = 0
                         return True
+                    live_explicit_out = True
+            # Also check currently connected live server before giving up
+            if not hub_authenticated and not live_explicit_out and self.port and self.csrf_token:
+                cur_live = llm_refiner._probe_live_auth_on_server(self.port, self.csrf_token, timeout=0.9)
+                if cur_live.get("authenticated") and (cur_live.get("email") or cur_live.get("name")):
+                    if cur_live.get("unified") or cur_live.get("supports_unified_login"):
+                        self._connected_is_unified = True
+                    self._consecutive_signed_out = 0
+                    return True
+                if cur_live.get("explicit_signed_out") and not cur_live.get("csrf_rejected"):
+                    live_explicit_out = True
             if not hub_authenticated:
+                if not live_explicit_out:
+                    # No live server confirmed sign-out — never falsely lock out or wipe user profile
+                    return True
+                self._consecutive_signed_out = int(getattr(self, "_consecutive_signed_out", 0)) + 1
+                if self._consecutive_signed_out < 2:
+                    return True
                 was_logged_in = self._auth_authenticated or not self._auth_logged_out
                 self._auth_logged_out = True
                 self._auth_authenticated = False
@@ -3765,36 +3789,27 @@ class DictationDaemon:
             scheme = (meta or {}).get("scheme") or llm_mod.get_server_scheme(port)
             llm_mod.set_server_scheme(port, scheme)
             live_auth = (meta or {}).get("live_auth") or llm_refiner._probe_live_auth_on_server(port, token, timeout=1.5, scheme=scheme)
+            if live_auth.get("csrf_rejected"):
+                llm_refiner._clear_server_caches()
+                self._reset_ls_connection()
+                self._auth_authenticated = False
+                self._consecutive_signed_out = 0
+                return False
             if live_auth.get("reachable") and not live_auth.get("authenticated"):
-                local_signed_in = bool(local_auth.get("vscdb_present") and local_auth.get("signed_in") is True)
-                if local_signed_in or not live_auth.get("explicit_signed_out"):
-                    # Backend RPC communication blip / warm-up: retry brief re-probe once; never falsely mark user signed out
-                    time.sleep(0.20)
-                    live_auth = llm_refiner._probe_live_auth_on_server(port, token, timeout=1.8, scheme=scheme)
+                # Always confirm once before trusting either a transient timeout OR a single explicit signed-out blip
+                time.sleep(0.35)
+                live_auth = llm_refiner._probe_live_auth_on_server(port, token, timeout=1.8, scheme=scheme)
                 if not live_auth.get("authenticated"):
-                    if not live_auth.get("explicit_signed_out"):
-                        # Transient RPC timeout or warm-up stall — do NOT falsely sign out or clear user cache
+                    if live_auth.get("csrf_rejected") or not live_auth.get("explicit_signed_out"):
+                        if live_auth.get("csrf_rejected"):
+                            llm_refiner._clear_server_caches()
                         self._reset_ls_connection()
                         self._auth_authenticated = False
+                        self._consecutive_signed_out = 0
                         return False
-                    if local_signed_in and live_auth.get("explicit_signed_out"):
-                        with llm_refiner._AUTH_STATE_CACHE_LOCK:
-                            llm_refiner._AUTH_STATE_CACHE["sig"] = None
-                        fresh_local = llm_mod.get_antigravity_local_auth_state()
-                        if fresh_local.get("vscdb_present") and fresh_local.get("signed_in") is False:
-                            self._reset_ls_connection()
-                            self._auth_logged_out = True
-                            self._auth_authenticated = False
-                            self._auth_email = ""
-                            self._auth_name = ""
-                            db.clear_user_profile()
-                            self.update_tray_tooltip("AntigravityFlow (Sign in to Antigravity required)")
-                            return False
-                        self._reset_ls_connection()
-                        self._auth_logged_out = False
-                        self._auth_authenticated = False
-                        return False
+                    # Both consecutive live, CSRF-authenticated probes explicitly confirmed signed out
                     self._reset_ls_connection()
+                    self._consecutive_signed_out = 2
                     self._auth_logged_out = True
                     self._auth_authenticated = False
                     self._auth_email = ""
@@ -3814,6 +3829,7 @@ class DictationDaemon:
             self.csrf_token = token
             self._connected_is_hub = is_hub
             self._connected_is_unified = is_unified
+            self._consecutive_signed_out = 0
             self._auth_authenticated = True
             self._auth_logged_out = False
             self._auth_email = new_email

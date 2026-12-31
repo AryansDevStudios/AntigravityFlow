@@ -7428,7 +7428,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     function renderQuotaUI() {
       if (!latestQuotaData || !latestQuotaData.success) return;
       const q = latestQuotaData;
-      if (q.loggedOut || q.authenticated === false) {
+      if (q.loggedOut === true) {
         clearQuotaAndModelsForSignedOutUI();
         return;
       }

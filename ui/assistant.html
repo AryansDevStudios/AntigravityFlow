@@ -4155,7 +4155,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       try {
         if (!window.api || !window.api.getAvailableModels) return;
         const res = await window.api.getAvailableModels({ refresh: forceRefresh });
-        if (res && (res.loggedOut || res.authenticated === false)) {
+        if (res && res.loggedOut === true) {
           liveAssistantModelsLoaded = false;
           liveAssistantDefaultModel = '';
           modelSelect.innerHTML = '';

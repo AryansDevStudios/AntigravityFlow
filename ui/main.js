@@ -3781,7 +3781,7 @@ ipcMain.handle('get-daemon-status', async () => {
   try {
     const res = await callDaemonControlGet('/status', 1500);
     if (res && typeof res === 'object') {
-      reconcileMainAuthCache(Boolean(res.antigravity_logged_out), res.antigravity_email);
+      reconcileMainAuthCache(res.antigravity_logged_out === true, res.antigravity_email);
       return {
         success: true,
         online: true,
@@ -3821,7 +3821,7 @@ ipcMain.handle('get-antigravity-status', async (event, opts) => {
   } catch (_) {}
 
   if (daemonStatus && typeof daemonStatus === 'object') {
-    reconcileMainAuthCache(Boolean(daemonStatus.antigravity_logged_out), daemonStatus.antigravity_email);
+    reconcileMainAuthCache(daemonStatus.antigravity_logged_out === true, daemonStatus.antigravity_email);
   }
 
   const basePayload = {
