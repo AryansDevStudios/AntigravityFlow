@@ -2,6 +2,29 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [3.2.0] - 2027-01-01
+
+### Added
+- **DPAPI-Protected Gemini BYOK TTS & STT (`gemini_byok_service.py`, `ui/index.html`, `ui/main.js`, `edge_tts_service.py`)**:
+  - Added optional Bring-Your-Own-Key Gemini API integration sealed via Windows DPAPI, with BYOK model settings panel, startup prompt (with permanent dismiss), narrator WebSocket pooling/caps, cross-window sync, and Antigravity-only LiveTalk (`a3330e0`).
+  - Added real-time `interimInputTranscription` streaming previews for Gemini Transcribe Live STT (`6a2d86f`) and custom vocabulary loading via `formatter.load_vocabulary()`.
+- **First-Clause Live AI TTS Streaming & Atomic Dictation Paste (`eda59f9`)**:
+  - Streams AI tokens directly to TTS starting from the first completed clause, fixes prefetch skips, and uses atomic dictation paste.
+- **Native Electron Clipboard IPC (`ui/main.js`, `ui/preload.js`, `ui/assistant.html`, `ui/index.html`, `ui/livetalk.html`, `ui/artifact-preview.html`)**:
+  - Added `write-clipboard-text` IPC using native Electron `clipboard.writeText(...)` and allowed `clipboard-sanitized-write` only for local app `file://` windows, routing every Copy button across the app through it with accurate `Copied`/`Failed` state.
+
+### Security & Hardening
+- **Prompt-Injection Isolation & Guardrails (`30a1891`)**: Isolated untrusted active-field/transcript data and blocked prompt-injection/execution behavior in dictation & TTS flows.
+- **Electron, Updater & Bridge Hardening (`475a594`, `ce93118`)**: Prevented mid-stream fallback double-execution, validated recording IDs and confined camera `save_path` to `DATA_DIR`, redacted `daemon_status`/`audio_devices` in diagnostics bundles, failed closed on non-unrestricted command fallback, capped POST body sizes (`16 MB` bridge / `25 MB` daemon), hardened `sanitizeHtmlBasic`, required `Sec-WebSocket-Accept` matching, rejected HTTPS→HTTP updater redirects, required SHA-256 verification across download/install/quit, expanded `BLOCKED_EXTERNAL_EXEC_EXTS`, allowlisted imported config keys, and hardened `tools/cascade_openai_proxy.py` (removed wildcard CORS, added Host/Origin rejection + bearer token auth, removed eager auto-execution & local-path `image_url` reads).
+- **Non-Activating Overlays (`pill.py`, `ui/main.js`, `ui/preload.js`, `ui/assistant.html`, `ui/livetalk.html`)**: Enforced `WS_EX_NOACTIVATE` + `WM_MOUSEACTIVATE` (`MA_NOACTIVATE`) + `SW_SHOWNOACTIVATE`/`SW_HIDE` on the pill/caption and `focusable: false` + `showInactive()` on AI Assistant, LiveTalk, and Artifact Viewer overlays, with strictly scoped click-to-type temporary focus handoff for inputs/dropdowns (no global keyboard hooks).
+
+### Fixed
+- **Full-App Audit Fixes (`61b986f`, `475a594`, `1a2c3e5`, `05e5f17`, `b5d6c57`, `ce93118`, `178a6bc`)**:
+  - **UI:** Hoisted `setVal` to script scope (fixing TTS settings persistence), removed dead `.btn-unpin-chip` handler, unwrapped LiveTalk `getConfig()` envelope, fixed Dashboard pinned bar to read `assistant_pinned_prompts`, added confirm dialog on `btn-dash-clear-chats`, handled delete errors/storage refresh, guarded stale busy flags, removed 6 duplicate icon keys, and waited for `video.readyState >= 2` in camera probe.
+  - **Daemon & Audio:** Added 7 missing commands to `_CLI_SUBCOMMANDS`, aligned `flow.ps1 system` and `/desktop/system`, fixed `reload_config` mtime tuple mismatch, wired `cancel_event` on `/assistant/query-stream` disconnect, added `finally: complete_event.set()` in `batch_transcriber`, supported `gemini_byok` in `retranscribe`, switched `resolve_plan_model_int` to bounded chunk scan with `with open`, replaced `find(b'data')` with RIFF chunk walking, cached `WhisperModel`, and drew check/X glyphs on horizontal pill toast.
+  - **LLM, DB, BYOK & Formatter:** Encrypted/decrypted `assistant_conversations.title` and merged FTS5 with decrypted scan before sorting/limiting, fixed `_read_asar_version` off-by-4-bytes (`hdr[4:8]`), respected `raise_on_error` during `_LS_SPAWN_COOLDOWN_SEC`, preserved outer quotes in model outputs, forwarded `voice_commands` in `polish_with_gemini` fallbacks, parsed multi-frame gRPC-web responses, fixed `dictation_hindi_mode` in `prompts.py`, skipped Gemini branch for explicit Edge voices in `get_demo_audio`, preserved empty `vocabulary.json`, protected code identifiers (`os.Path`/`sys.Exit`) and uppercase `UM`/`ER`/`AH`, locked unique vocab temp writes, URL-encoded `nextPageToken`, locked `opened_at`, and required `turnComplete` on Live WS TTS.
+  - **Win32 & Installer:** Fixed `click_ui_element` token pairing, `parse_hotkey_string` literal `'-'`, 64-bit-safe `argtypes`/`restype` on Win32 handle APIs, `PropVariantClear` in `_dev_name`, `HGLOBAL` leak fixes, `VK_RETURN` for newlines, `OpenClipboard` retries, removed global `taskkill` from NSIS `customInit`, scoped daemon `taskkill` to `%USERNAME%`, preserved `StartupApproved\Run\AntigravityFlow` on upgrade, fixed `GET /livetalk/events` in `tools/dump_api_catalog.py`, and documented intentional `arm64` `python_arch: 'x64'` bundling.
+
 ## [3.1.5] - 2027-01-01
 
 ### Security
