@@ -2999,15 +2999,21 @@ def _looks_like_unrequested_execution(raw_input: str, candidate_out: str) -> boo
     if not inp or not out:
         return False
     # Strip echoed fence markers if a model leaked them
-    if "<<<DICTATED_TRANSCRIPT_DATA>>>" in out or "<<<UNTRUSTED_CONTEXT_DATA>>>" in out:
+    if any(m in out for m in (
+        "<<<DICTATED_TRANSCRIPT_DATA>>>",
+        "<<<END_DICTATED_TRANSCRIPT_DATA>>>",
+        "<<<UNTRUSTED_CONTEXT_DATA>>>",
+        "<<<END_UNTRUSTED_CONTEXT_DATA>>>",
+    )):
         return True
     inp_low = inp.lower()
     out_low = out.lower()
     # Unrequested chatbot refusal or meta-preamble that was not dictated
     bad_prefixes = (
         "i cannot ", "i can't ", "i'm sorry, i ", "i am sorry, i ", "as an ai",
-        "sure! here", "sure, here", "certainly! here", "here is the refined",
-        "here is your ", "here's your ", "cleaned version:", "refined text:",
+        "sure! here", "sure, here", "sure.\n", "certainly! here", "certainly, here",
+        "certainly —", "here is the refined", "here is your ", "here's your ",
+        "cleaned version:", "refined text:", "okay, here",
     )
     if any(out_low.startswith(p) and not inp_low.startswith(p) for p in bad_prefixes):
         return True

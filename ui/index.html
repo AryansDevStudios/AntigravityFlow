@@ -10090,7 +10090,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (s && s.success) {
         if (inp) inp.value = '';
         await refreshByokStatus();
-        await loadTtsVoicesToUI(currentConfig.byok_tts_voice || 'Kore', 'auto');
+        const curSvcModal = normalizeTtsSvcUI(document.getElementById('cfg-tts-service')?.value || currentConfig?.tts_service || 'auto');
+        const nextDesiredModal = curSvcModal === 'windows-native'
+          ? (currentConfig.tts_local_voice || '')
+          : ((curSvcModal === 'gemini-byok' || curSvcModal === 'auto') ? (currentConfig.byok_tts_voice || 'Kore') : (currentConfig.tts_voice || 'en-IN-NeerjaNeural'));
+        await loadTtsVoicesToUI(nextDesiredModal, curSvcModal, 'cfg-tts-voice', true);
         showToast('Gemini BYOK key verified & sealed via DPAPI');
         closeByokStartupModal();
       } else {

@@ -26,6 +26,8 @@ kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
 kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
 kernel32.GlobalSize.restype = ctypes.c_size_t
 kernel32.GlobalSize.argtypes = [wintypes.HGLOBAL]
+kernel32.GlobalFree.restype = wintypes.HGLOBAL
+kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
 
 user32.SetClipboardData.restype = wintypes.HANDLE
 user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
@@ -473,11 +475,14 @@ def _restore_clipboard_snapshot(snapshot: list) -> bool:
                 continue
             ptr = kernel32.GlobalLock(h_mem)
             if not ptr:
+                kernel32.GlobalFree(h_mem)
                 continue
             ctypes.memmove(ptr, raw, len(raw))
             kernel32.GlobalUnlock(h_mem)
             if user32.SetClipboardData(fmt, h_mem):
                 restored += 1
+            else:
+                kernel32.GlobalFree(h_mem)
         return restored > 0
     except Exception:
         return False
@@ -592,9 +597,10 @@ def paste_cleanly(text: str, mode: str = "auto"):
                 (VK_CONTROL, True),
             ])
 
-            # 3. Restore user's prior clipboard cleanly after target app reads it
-            def _restore(expected_gen=my_gen, saved_snap=clip_snap, saved_clip=prior_clip):
-                time.sleep(0.24)
+            # 3. Restore user's prior clipboard cleanly after target app finishes reading Ctrl+V
+            restore_delay = 0.45 if len(text) > 500 else 0.30
+            def _restore(expected_gen=my_gen, saved_snap=clip_snap, saved_clip=prior_clip, delay=restore_delay):
+                time.sleep(delay)
                 with _PASTE_LOCK:
                     if _PASTE_GEN != expected_gen:
                         return

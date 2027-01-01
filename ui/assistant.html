@@ -1831,11 +1831,24 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           if (forceAll) {
             cutIdx = this.bufferedText.length;
           } else {
-            // 1. Complete sentence boundary (. ! ? । or newline)
-            const sentMatch = this.bufferedText.match(/^[\s\S]*?([.!?।]+(?:\s|$)|\r?\n+)/);
-            if (sentMatch && sentMatch[0].trim().length >= (isFirst ? 6 : 12)) {
-              cutIdx = sentMatch[0].length;
-            } else if (isFirst) {
+            // 1. Complete sentence boundary (. ! ? । or newline) — skip decimal digits (3.14) & common abbrevs (Dr., e.g.)
+            let searchFrom = 0;
+            while (searchFrom < this.bufferedText.length) {
+              const tail = this.bufferedText.slice(searchFrom);
+              const sentMatch = tail.match(/^[\s\S]*?([.!?।]+(?:\s|$)|\r?\n+)/);
+              if (!sentMatch) break;
+              const endPos = searchFrom + sentMatch[0].length;
+              const candidate = this.bufferedText.slice(0, endPos);
+              const trimmed = candidate.trim();
+              const isDecimal = /\d\.$/.test(trimmed) && /^\d/.test(this.bufferedText.slice(endPos).trimStart());
+              const isAbbrev = /\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e)\.$/i.test(trimmed);
+              if (!isDecimal && !isAbbrev && trimmed.length >= (isFirst ? 2 : 12)) {
+                cutIdx = endPos;
+                break;
+              }
+              searchFrom = endPos;
+            }
+            if (cutIdx <= 0 && isFirst) {
               // 2. For very first audio chunk, speak on first clause break once >= 28 chars
               const clauseMatch = this.bufferedText.match(/^[\s\S]{28,}?[,;:—–](?:\s|$)/);
               if (clauseMatch) {
@@ -1845,7 +1858,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
                 const sp = this.bufferedText.lastIndexOf(' ', 85);
                 if (sp >= 20) cutIdx = sp + 1;
               }
-            } else if (this.bufferedText.length >= 180) {
+            } else if (cutIdx <= 0 && this.bufferedText.length >= 180) {
               const sp = this.bufferedText.lastIndexOf(' ', 180);
               if (sp >= 60) cutIdx = sp + 1;
             }
@@ -1960,6 +1973,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         this.queue.push(passage);
         if (!this.isPlaying && !this.isPaused) {
           this.playNext();
+        } else if (this.isPlaying) {
+          // Immediately prefetch newly arrived streamed sentences while current chunk plays
+          this._schedulePrefetch(this._utteranceId);
         }
       }
 
@@ -1989,6 +2005,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
               this._activeStatusLabel = (this.service === 'windows-native')
                 ? 'Speaking (On-Device)...'
                 : 'Speaking (Local Fallback)...';
+            } else if (synth.fallbackUsed && synth.engine === 'edge-tts') {
+              this._activeStatusLabel = 'Speaking (Edge Fallback)...';
             } else {
               this._activeStatusLabel = 'Speaking...';
             }
@@ -2448,6 +2466,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             s.setIntel(evt.screen_intel || null, evt.steps || []);
           } else if (evt.type === 'delta' && evt.text && typeof s.appendLiveDelta === 'function') {
             s.appendLiveDelta(evt.text, Boolean(entry.shouldSpeak));
+          } else if (evt.type === 'stream_reset' && typeof s.resetLiveStream === 'function') {
+            s.resetLiveStream(Boolean(entry.shouldSpeak));
           }
         });
       }
@@ -2460,6 +2480,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         cardId,
         bubble,
         hasLiveStreamed: () => liveStreamStarted,
+        resetLiveStream: (autoSpeak = false) => {
+          liveStreamRaw = '';
+          liveStreamStarted = false;
+          liveTokensEl = null;
+          if (autoSpeak) ttsQueue.cancel();
+          badgeEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span><span>RETRYING</span>`;
+        },
         appendLiveDelta: (deltaText, autoSpeak = false) => {
           if (!deltaText) return;
           if (!liveStreamStarted) {

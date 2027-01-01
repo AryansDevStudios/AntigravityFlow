@@ -4687,8 +4687,11 @@ class DictationDaemon:
                         if active_byok_stream is not None:
                             byok_res = active_byok_stream.finish(timeout=5.0)
                             if not byok_res.get("success") or not str(byok_res.get("text") or "").strip():
-                                print(f"[Daemon] BYOK live stream incomplete ({byok_res.get('error') or 'empty'}); retrying via WS.")
-                                byok_res = None
+                                err_low = str(byok_res.get("error") or "").lower()
+                                print(f"[Daemon] BYOK live stream incomplete ({byok_res.get('error') or 'empty'}); checking fallback.")
+                                # Skip pointless WS retry on fatal auth/billing errors
+                                if not any(tok in err_low for tok in ("401", "402", "403", "leaked", "api key not valid", "not configured")):
+                                    byok_res = None
                         if byok_res is None:
                             byok_res = gemini_byok_service.transcribe_pcm_live(
                                 recorded_pcm,

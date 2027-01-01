@@ -3952,6 +3952,10 @@ def query_gemini_assistant(
                     s_model = llm_refiner.resolve_model_id(target_model, s_default)
                     s_tl = llm_refiner.resolve_thinking_level_enum(s_model, target_thinking_level or "")
                     s_msgs = list(working_messages) if working_messages else None
+                    emitted_delta = [False]
+                    def _on_stream_delta(d):
+                        emitted_delta[0] = True
+                        _emit_stream_event(on_event, "delta", text=d)
                     s_res = llm_refiner.stream_model_response(
                         port=s_port,
                         csrf_token=s_csrf,
@@ -3962,12 +3966,14 @@ def query_gemini_assistant(
                         thinking_level=s_tl,
                         media=media_items,
                         timeout=60.0,
-                        on_delta=lambda d: _emit_stream_event(on_event, "delta", text=d),
+                        on_delta=_on_stream_delta,
                         on_thinking=lambda t: _emit_stream_event(on_event, "thinking", thinking=t),
                         cancel_event=cancel_event,
                     )
                     if s_res.get("ok") and s_res.get("response"):
                         res_obj = s_res
+                    elif emitted_delta[0]:
+                        _emit_stream_event(on_event, "stream_reset")
             except Exception:
                 res_obj = None
 

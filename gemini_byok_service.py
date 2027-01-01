@@ -968,8 +968,12 @@ class GeminiByokLiveTranscribeStream:
                 return cum
             if not cum:
                 return interim
-            if interim.lower().startswith(cum.lower()):
+            cum_norm = re.sub(r"[.,!?।;:]+$", "", cum.lower()).strip()
+            int_norm = re.sub(r"[.,!?।;:]+$", "", interim.lower()).strip()
+            if int_norm.startswith(cum_norm):
                 return interim
+            if cum_norm.startswith(int_norm):
+                return cum
             return f"{cum} {interim}".strip()
         base = " ".join(s for s in self._final_segments if s).strip()
         if not interim:
@@ -977,12 +981,7 @@ class GeminiByokLiveTranscribeStream:
         return f"{base} {interim}".strip() if base else interim
 
     def _compose_final_locked(self) -> str:
-        if self.smart_mode:
-            return (self._final_cumulative or self._interim).strip()
-        base = " ".join(s for s in self._final_segments if s).strip()
-        if base:
-            return base
-        return self._interim.strip()
+        return self._compose_preview_locked()
 
     def _handle_server_message(self, msg: dict) -> None:
         if not isinstance(msg, dict):
