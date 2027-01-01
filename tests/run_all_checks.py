@@ -3339,8 +3339,6 @@ def test_gemini_byok_service_and_routing():
         "byok_stt_smart_mode": True,
         "byok_tts_model": "gemini-4-live",
         "byok_tts_voice": "Kore",
-        "livetalk_provider": "antigravity",
-        "byok_live_model": "gemini-4-live",
         "byok_prompt_dismissed": False,
     }
     main_js = open(os.path.join(ROOT_DIR, "ui", "main.js"), encoding="utf-8").read()
@@ -3484,23 +3482,23 @@ def test_gemini_byok_service_and_routing():
 
     assert "'gemini_byok_service'" in spec_src, "Missing gemini_byok_service in build_daemon.spec"
     assert "gemini_byok_service.py" in wf_src, "Missing gemini_byok_service.py in build-windows.yml"
-    for ep in ("/byok/status", "/byok/key", "/byok/test", "/byok/usage-reset", "/livetalk/mic-pcm"):
+    for ep in ("/byok/status", "/byok/key", "/byok/test", "/byok/usage-reset"):
         assert ep in daemon_src, f"Missing daemon endpoint {ep}"
-    assert '"client_audio": True' in daemon_src or "status_payload(" in daemon_src, "start_byok_livetalk must return client_audio: True"
+    assert "/livetalk/mic-pcm" not in daemon_src, "BYOK LiveTalk mic endpoint should be removed"
+    assert "GeminiByokLiveTalkSession" not in open(os.path.join(ROOT_DIR, "gemini_byok_service.py"), encoding="utf-8").read()
     assert "require('fs')" not in preload_src and "require('path')" not in preload_src
     assert 'id="byok-startup-modal"' in idx_src and 'id="card-byok-settings"' in idx_src
+    assert 'id="cfg-livetalk-provider"' not in idx_src and 'id="cfg-byok-live-model"' not in idx_src
     assert 'value="gemini-byok"' in idx_src and 'value="gemini-byok"' in asst_src
     assert 'value="auto"' in asst_src
     assert "ob-tts-service" in idx_src and 'option value="auto"' in idx_src
 
-    # 6. Regression assertions for all 10 BYOK audit fixes + permanent startup dismiss
+    # 6. Regression assertions for BYOK audit fixes, Antigravity-only LiveTalk, & permanent startup dismiss
     lt_src = open(os.path.join(ROOT_DIR, "ui", "livetalk.html"), encoding="utf-8").read()
-    assert "case 'caption':" in lt_src, "livetalk.html missing caption handler"
-    assert "GEMINI_LIVE_VOICES" in lt_src and "GEMINI_LIVE_MODELS" in lt_src
-    assert "syncLiveProviderControls" in lt_src
-    assert "Gemini Live" in lt_src
+    assert "GEMINI_LIVE_VOICES" not in lt_src and "GEMINI_LIVE_MODELS" not in lt_src
+    assert "syncLiveProviderControls" not in lt_src
+    assert "loadLiveModels" in lt_src
 
-    assert "activeByokSessionGen" in main_js and "flushByokMicQueue" in main_js
     assert "broadcastByokStatusChanged" in main_js
     assert "demoTimeoutMs = reqPayload.service === 'windows-native' ? 10000 : 28000" in main_js
     assert "byok-status-changed" in preload_src and "onByokStatusChanged" in asst_src

@@ -1716,10 +1716,6 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     qs_map = parse_qs(parsed_url.query or "")
                     inc_relay = str((qs_map.get("include_relay") or [""])[0]).strip().lower() in ("1", "true", "yes")
-                    byok_lt = getattr(daemon_instance, "_byok_livetalk", None)
-                    if byok_lt is not None and getattr(byok_lt, "active", False):
-                        self._send_json(200, byok_lt.status_payload(state="listening"))
-                        return
                     self._send_json(200, lt_mgr.get_status(include_relay=inc_relay))
                     return
                 elif req_path == "/livetalk/events":
@@ -2194,15 +2190,6 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     return
                 elif req_path == "/livetalk/start":
                     lt_mgr = daemon_instance.get_livetalk_manager()
-                    req_prov = str(data.get("provider") or daemon_instance.cfg.get("livetalk_provider") or "antigravity").strip().lower()
-                    if req_prov == "gemini_byok":
-                        res = daemon_instance.start_byok_livetalk(
-                            model=str(data.get("model") or daemon_instance.cfg.get("byok_live_model") or "gemini-4-live"),
-                            voice=str(data.get("voice") or daemon_instance.cfg.get("byok_tts_voice") or "Kore"),
-                        )
-                        self._send_json(200, res)
-                        return
-                    daemon_instance.stop_byok_livetalk()
                     res = lt_mgr.start(
                         conversation_id=data.get("conversation_id"),
                         voice=data.get("voice"),
@@ -2215,31 +2202,13 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     self._send_json(200, res)
                     return
                 elif req_path == "/livetalk/stop":
-                    daemon_instance.stop_byok_livetalk()
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     self._send_json(200, lt_mgr.stop())
-                    return
-                elif req_path == "/livetalk/mic-pcm":
-                    byok_lt = getattr(daemon_instance, "_byok_livetalk", None)
-                    if byok_lt is not None and getattr(byok_lt, "active", False):
-                        b64_pcm = data.get("pcm_b64") or ""
-                        if b64_pcm:
-                            try:
-                                byok_lt.send_mic_pcm(base64.b64decode(b64_pcm))
-                            except Exception:
-                                pass
-                    self._send_json(200, {"success": True})
                     return
                 elif req_path == "/livetalk/toggle":
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     if daemon_instance.is_livetalk_active():
-                        daemon_instance.stop_byok_livetalk()
                         res = lt_mgr.stop()
-                    elif str(daemon_instance.cfg.get("livetalk_provider") or "antigravity").strip().lower() == "gemini_byok":
-                        res = daemon_instance.start_byok_livetalk(
-                            model=str(data.get("model") or daemon_instance.cfg.get("byok_live_model") or "gemini-4-live"),
-                            voice=str(data.get("voice") or daemon_instance.cfg.get("byok_tts_voice") or "Kore"),
-                        )
                     else:
                         res = lt_mgr.start(
                             conversation_id=data.get("conversation_id"),
@@ -2252,80 +2221,35 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     self._send_json(200, res)
                     return
                 elif req_path == "/livetalk/new-chat":
-                    byok_lt = getattr(daemon_instance, "_byok_livetalk", None)
-                    if byok_lt is not None and getattr(byok_lt, "active", False):
-                        self._send_json(200, daemon_instance.start_byok_livetalk(model=byok_lt.model, voice=byok_lt.voice))
-                        return
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     client_flag = data.get("client_audio")
                     self._send_json(200, lt_mgr.new_conversation(client_audio=(None if client_flag is None else bool(client_flag))))
                     return
                 elif req_path == "/livetalk/mute":
-                    byok_lt = getattr(daemon_instance, "_byok_livetalk", None)
-                    if byok_lt is not None and getattr(byok_lt, "active", False):
-                        byok_lt.mic_muted = bool(data.get("muted", not byok_lt.mic_muted))
-                        self._send_json(200, {"success": True, "muted": byok_lt.mic_muted})
-                        return
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     self._send_json(200, lt_mgr.set_muted(bool(data.get("muted", not lt_mgr.muted))))
                     return
                 elif req_path == "/livetalk/speaker-mute":
-                    byok_lt = getattr(daemon_instance, "_byok_livetalk", None)
-                    if byok_lt is not None and getattr(byok_lt, "active", False):
-                        byok_lt.speaker_muted = bool(data.get("muted", not byok_lt.speaker_muted))
-                        self._send_json(200, {"success": True, "speaker_muted": byok_lt.speaker_muted})
-                        return
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     self._send_json(200, lt_mgr.set_speaker_muted(bool(data.get("muted", not lt_mgr.speaker_muted))))
                     return
                 elif req_path == "/livetalk/speed":
-                    byok_lt = getattr(daemon_instance, "_byok_livetalk", None)
-                    if byok_lt is not None and getattr(byok_lt, "active", False):
-                        try:
-                            spd = max(0.75, min(2.0, float(data.get("speed", 1.0))))
-                        except Exception:
-                            spd = 1.0
-                        byok_lt.playback_speed = spd
-                        st_spd = byok_lt.status_payload(state="listening")
-                        lt_mgr = daemon_instance.get_livetalk_manager()
-                        lt_mgr._broadcast("status", **{k: v for k, v in st_spd.items() if k != "success"})
-                        self._send_json(200, st_spd)
-                        return
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     self._send_json(200, lt_mgr.set_playback_speed(data.get("speed", 1.0)))
                     return
                 elif req_path == "/livetalk/voice":
-                    byok_lt = getattr(daemon_instance, "_byok_livetalk", None)
-                    if byok_lt is not None and getattr(byok_lt, "active", False):
-                        self._send_json(200, daemon_instance.start_byok_livetalk(model=byok_lt.model, voice=str(data.get("voice") or "Kore")))
-                        return
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     self._send_json(200, lt_mgr.set_voice_persona(data.get("voice", "Fola")))
                     return
                 elif req_path == "/livetalk/model":
-                    byok_lt = getattr(daemon_instance, "_byok_livetalk", None)
-                    if byok_lt is not None and getattr(byok_lt, "active", False):
-                        self._send_json(200, daemon_instance.start_byok_livetalk(model=str(data.get("model") or byok_lt.model), voice=byok_lt.voice))
-                        return
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     self._send_json(200, lt_mgr.set_model(data.get("model", "")))
                     return
                 elif req_path == "/livetalk/policy":
-                    byok_lt = getattr(daemon_instance, "_byok_livetalk", None)
-                    if byok_lt is not None and getattr(byok_lt, "active", False):
-                        self._send_json(200, {
-                            **byok_lt.status_payload(state="listening"),
-                            "note": "Tool permissions apply to Antigravity Live only.",
-                        })
-                        return
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     self._send_json(200, lt_mgr.set_permission_preset(data.get("permission_preset") or data.get("mode") or "turbo"))
                     return
                 elif req_path == "/livetalk/text":
-                    byok_lt = getattr(daemon_instance, "_byok_livetalk", None)
-                    if byok_lt is not None and getattr(byok_lt, "active", False):
-                        self._send_json(200, byok_lt.send_text(str(data.get("text") or "")))
-                        return
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     self._send_json(200, lt_mgr.submit_text_turn(
                         text=data.get("text", ""),
@@ -2334,10 +2258,6 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     ))
                     return
                 elif req_path == "/livetalk/approval":
-                    byok_lt = getattr(daemon_instance, "_byok_livetalk", None)
-                    if byok_lt is not None and getattr(byok_lt, "active", False):
-                        self._send_json(200, {"success": True, "provider": "gemini_byok", "note": "Approvals apply to Antigravity Live only."})
-                        return
                     lt_mgr = daemon_instance.get_livetalk_manager()
                     self._send_json(200, lt_mgr.resolve_approval(
                         step_index=int(data.get("step_index") or 0),
@@ -3192,7 +3112,6 @@ class DictationDaemon:
         self.stream_response = None
         self._byok_stt_stream = None
         self._session_byok_stt = False
-        self._byok_livetalk_gen = 0
 
         self.session_pcm_bytes = bytearray()
         self._dsp = None
@@ -3226,7 +3145,6 @@ class DictationDaemon:
         self.livetalk_hotkey = self.cfg.get("livetalk_hotkey", "windows+alt+l")
         self.active_session_type = "dictate"
         self._livetalk_mgr = None
-        self._byok_livetalk = None
         self._session_byok_stt = False
 
         # Deep Contextual Awareness & Granular Limits
@@ -3313,53 +3231,8 @@ class DictationDaemon:
                 self._livetalk_mgr = livetalk_service.LiveTalkManager(daemon_ref=self)
             return self._livetalk_mgr
 
-    def start_byok_livetalk(self, model: str = "gemini-4-live", voice: str = "Kore", playback_speed: float = 1.0) -> dict:
-        import gemini_byok_service
-        if not gemini_byok_service.has_api_key():
-            return {"success": False, "error": "Gemini BYOK API key is not configured. Add it in Settings → BYOK & Models."}
-        self.stop_byok_livetalk()
-        lt_mgr = self.get_livetalk_manager()
-        try:
-            if getattr(lt_mgr, "active", False):
-                lt_mgr.stop()
-        except Exception:
-            pass
-
-        self._byok_livetalk_gen = int(getattr(self, "_byok_livetalk_gen", 0)) + 1
-        gen = self._byok_livetalk_gen
-
-        def _emit(evt: dict):
-            ev_type = str((evt or {}).get("type") or "status")
-            payload = {k: v for k, v in (evt or {}).items() if k != "type"}
-            lt_mgr._broadcast(ev_type, **payload)
-
-        sess = gemini_byok_service.GeminiByokLiveTalkSession(
-            _emit,
-            model=model,
-            voice=voice,
-            session_gen=gen,
-            playback_speed=float(playback_speed or self.cfg.get("livetalk_playback_speed") or 1.0),
-        )
-        res = sess.start()
-        if res.get("success"):
-            self._byok_livetalk = sess
-            return res
-        return res
-
-    def stop_byok_livetalk(self) -> None:
-        sess = getattr(self, "_byok_livetalk", None)
-        self._byok_livetalk = None
-        if sess is not None:
-            try:
-                sess.stop()
-            except Exception:
-                pass
-
     def is_livetalk_active(self) -> bool:
         """Returns True while a LiveTalk voice call is active (suppresses dictation overlay/mic contention)."""
-        byok_lt = getattr(self, "_byok_livetalk", None)
-        if byok_lt is not None and getattr(byok_lt, "active", False):
-            return True
         mgr = self._livetalk_mgr
         return bool(mgr and getattr(mgr, "active", False))
 
@@ -4322,8 +4195,6 @@ class DictationDaemon:
 
             # 1. Open Microphone IMMEDIATELY (~12ms on cached spec, zero COM/UIA blocking!)
             try:
-                if getattr(self, "_byok_livetalk", None) is not None and getattr(self._byok_livetalk, "active", False):
-                    self.stop_byok_livetalk()
                 if getattr(self, "_livetalk_mgr", None) and self._livetalk_mgr.active:
                     self._livetalk_mgr.stop()
             except Exception:

@@ -398,7 +398,6 @@
 
       const state = {
         active: false,
-        provider: 'antigravity',
         mode: 'connecting',
         wsListening: false,
         workingStepLabel: '',
@@ -930,8 +929,6 @@
           speakerLabel.textContent = 'Reconnecting...';
         } else if (state.mode === 'connecting' && !state.wsListening) {
           speakerLabel.textContent = 'Connecting...';
-        } else if (state.provider === 'gemini_byok') {
-          speakerLabel.textContent = 'Gemini Live';
         } else if (state.workingStepLabel) {
           speakerLabel.textContent = 'Antigravity · ' + state.workingStepLabel;
         } else {
@@ -939,76 +936,12 @@
         }
       }
 
-      const AG_VOICES = ['Fola', 'Arlo', 'Cleo', 'Finn', 'Gero', 'Lora', 'Neno', 'Olin', 'Tari', 'Zephyr'];
-      const GEMINI_LIVE_VOICES = ['Kore', 'Aoede', 'Charon', 'Puck', 'Fenrir', 'Leda', 'Orus', 'Zephyr'];
-      const GEMINI_LIVE_MODELS = [
-        { id: 'gemini-4-live', label: 'Gemini 4 Live (Recommended)' },
-        { id: 'gemini-3.8-live', label: 'Gemini 3.8 Live' },
-        { id: 'gemini-3.1-flash-live-preview', label: 'Gemini 3.1 Flash Live Preview' },
-        { id: 'gemini-4-live-translate', label: 'Gemini 4 Live Translate' },
-      ];
-
-      function syncLiveProviderControls(provider, selectedVoice = '', selectedModel = '') {
-        const isByok = provider === 'gemini_byok';
-        state.provider = isByok ? 'gemini_byok' : 'antigravity';
-        const voiceLbl = document.querySelector('label[for="lt-voice-select"]');
-        if (voiceLbl) voiceLbl.textContent = isByok ? 'Gemini Live Voice' : 'Antigravity Voice';
-        if (voiceSelect) {
-          const wantedVoices = isByok ? GEMINI_LIVE_VOICES : AG_VOICES;
-          const curOpts = Array.from(voiceSelect.options).map((o) => o.value);
-          if (curOpts.join('|') !== wantedVoices.join('|')) {
-            voiceSelect.innerHTML = '';
-            wantedVoices.forEach((v) => {
-              const opt = document.createElement('option');
-              opt.value = v;
-              opt.textContent = v;
-              voiceSelect.appendChild(opt);
-            });
-          }
-          if (selectedVoice && wantedVoices.includes(selectedVoice)) {
-            voiceSelect.value = selectedVoice;
-          } else if (!wantedVoices.includes(voiceSelect.value)) {
-            voiceSelect.value = wantedVoices[0];
-          }
-        }
-        if (policySelect) {
-          policySelect.disabled = isByok;
-          policySelect.classList.toggle('opacity-40', isByok);
-          policySelect.title = isByok
-            ? 'Tool permissions apply to Antigravity Live only'
-            : 'Execution permission preset';
-        }
-        if (transportBadge && isByok) {
-          transportBadge.textContent = 'BYOK WS';
-        }
-        if (isByok && modelSelect) {
-          const curM = Array.from(modelSelect.options).map((o) => o.value).join('|');
-          const gM = GEMINI_LIVE_MODELS.map((m) => m.id).join('|');
-          if (curM !== gM) {
-            modelSelect.innerHTML = '';
-            GEMINI_LIVE_MODELS.forEach((m) => {
-              const opt = document.createElement('option');
-              opt.value = m.id;
-              opt.textContent = m.label;
-              opt.className = 'bg-[#181a22] text-slate-100';
-              modelSelect.appendChild(opt);
-            });
-          }
-          if (selectedModel && GEMINI_LIVE_MODELS.some((m) => m.id === selectedModel)) {
-            modelSelect.value = selectedModel;
-          }
-        }
-      }
-
       function updateStatusUI(st) {
         if (!st || typeof st !== 'object') return;
-        if (st.provider) {
-          syncLiveProviderControls(st.provider, st.voice || '', st.model || '');
-        }
         if (typeof st.active === 'boolean') state.active = st.active;
         if (st.state) {
-          if (st.state === 'listening' || st.state === 'connected') state.wsListening = true;
-          else if (st.state === 'idle' || st.state === 'error' || st.state === 'disconnected') state.wsListening = false;
+          if (st.state === 'listening') state.wsListening = true;
+          else if (st.state === 'idle' || st.state === 'error') state.wsListening = false;
           if (!(st.state === 'connecting' && state.wsListening)) {
             state.mode = st.state;
           }
@@ -1193,10 +1126,6 @@
 
       function loadLiveModels(selectedModelId) {
         if (selectedModelId) state.selectedModelId = selectedModelId;
-        if (state.provider === 'gemini_byok') {
-          syncLiveProviderControls('gemini_byok', voiceSelect?.value || '', selectedModelId || '');
-          return;
-        }
         if (!api.getAvailableModels) return;
         api.getAvailableModels({ refresh: false }).then((res) => {
           const list = (res && Array.isArray(res.allModels))
@@ -1262,14 +1191,6 @@
                 return;
               }
               if (!okMic) {
-                if (state.provider === 'gemini_byok') {
-                  if (placeholder) {
-                    placeholder.classList.remove('hidden');
-                    placeholder.textContent = 'Microphone access is required for BYOK Gemini LiveTalk.';
-                  }
-                  speakerLabel.textContent = 'Mic Needed';
-                  return;
-                }
                 if (transportBadge) transportBadge.textContent = 'Daemon Mic';
                 const fb = await api.startLiveTalk({ ...(opts || {}), client_audio: false, force_new: false });
                 if (myBootGen !== state.bootGen) return;
@@ -1385,12 +1306,6 @@
               break;
             case 'user_speech':
               if (state.active || state.booting) renderUserSpeech(evt.seq, evt.text || '', Boolean(evt.interim));
-              break;
-            case 'caption':
-              if (state.active || state.booting) {
-                if (evt.role === 'user') renderUserSpeech(evt.seq, evt.text || '', Boolean(evt.interim));
-                else renderAssistantTranscript(evt.seq, evt.text || '', Number(evt.audio_ms || 0));
-              }
               break;
             case 'audio_timing':
               if (state.active || state.booting) handleAudioTiming(evt);
@@ -1728,12 +1643,7 @@
             state.configuredMicDevice = String(cfg.mic_device || '');
             if (cfg.livetalk_voice) voiceSelect.value = cfg.livetalk_voice;
             if (cfg.livetalk_permission_preset) policySelect.value = cfg.livetalk_permission_preset;
-            if (cfg.livetalk_provider === 'gemini_byok') {
-              syncLiveProviderControls('gemini_byok', cfg.byok_tts_voice || 'Kore', cfg.byok_live_model || 'gemini-4-live');
-            } else {
-              if (cfg.livetalk_voice) voiceSelect.value = cfg.livetalk_voice;
-              loadLiveModels(cfg.livetalk_model || '');
-            }
+            loadLiveModels(cfg.livetalk_model || '');
           } else {
             loadLiveModels('');
           }

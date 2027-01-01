@@ -2457,7 +2457,7 @@
                 <span id="byok-status-badge" class="text-[9px] font-mono text-slate-300 bg-slate-500/15 border border-slate-500/30 px-2 py-0.5 rounded-full">NOT SET UP</span>
               </div>
               <p class="text-[11px] text-slate-400 mt-1">
-                Optional Google AI Studio key for fast, expressive TTS (with Edge &amp; Windows fallbacks), plus opt-in STT and LiveTalk. Sealed locally via Windows DPAPI.
+                Optional Google AI Studio key for fast, expressive TTS (with Edge &amp; Windows fallbacks) and opt-in real-time streaming STT. Sealed locally via Windows DPAPI.
               </p>
             </div>
             <button id="btn-byok-open-aistudio" type="button" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer shrink-0">
@@ -2536,31 +2536,12 @@
               </div>
             </div>
 
-            <!-- LiveTalk Provider -->
-            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-slate-200 font-semibold">Live Voice (LiveTalk Call)</span>
-                <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">DEFAULT: ANTIGRAVITY</span>
-              </div>
-              <select id="cfg-livetalk-provider" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer focus:outline-none focus:border-emerald-500">
-                <option value="antigravity">Google Antigravity Live (Default — Tools &amp; Desktop MCP)</option>
-                <option value="gemini_byok">BYOK Gemini Live (Standalone Audio Conversation)</option>
-              </select>
-              <select id="cfg-byok-live-model" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-200 text-xs cursor-pointer focus:outline-none focus:border-amber-500">
-                <option value="gemini-4-live">gemini-4-live (Recommended — 65K TPM)</option>
-                <option value="gemini-3.8-live">gemini-3.8-live (65K TPM)</option>
-                <option value="gemini-3.1-flash-live-preview">gemini-3.1-flash-live-preview</option>
-                <option value="gemini-4-live-translate">gemini-4-live-translate (Audio Translation, 20K TPM)</option>
-              </select>
-              <p class="text-[11px] text-slate-400">BYOK LiveTalk handles natural voice chat without requiring Antigravity Desktop. Windows Desktop MCP tools remain powered by Antigravity Live.</p>
-            </div>
-
             <!-- Clear Ownership Guide: Antigravity vs Anthropic vs BYOK -->
-            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-2">
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-2 md:col-span-2">
               <div class="text-slate-200 font-semibold">Which Models Use Which Provider?</div>
               <ul class="space-y-1.5 text-[11px] text-slate-300 leading-relaxed">
-                <li><strong class="text-emerald-300">Google Antigravity (local sign-in, no API key):</strong> Core AI Chat, dictation polish, coding, web search, <strong>default STT</strong>, <strong>default LiveTalk</strong>, and all <strong>Anthropic Claude (Sonnet / Opus)</strong> &amp; GPT models shown in your Antigravity quota.</li>
-                <li><strong class="text-amber-300">BYOK Gemini API (your Google AI Studio key):</strong> Only Gemini audio endpoints you select — <strong>default TTS</strong> (with Edge/Windows fallbacks), optional <strong>Gemini Transcribe Live STT</strong>, and optional <strong>Gemini LiveTalk</strong>.</li>
+                <li><strong class="text-emerald-300">Google Antigravity (local sign-in, no API key):</strong> Core AI Chat, dictation polish, coding, web search, <strong>default STT</strong>, <strong>AntigravityFlow Live (LiveTalk)</strong>, and all <strong>Anthropic Claude (Sonnet / Opus)</strong> &amp; GPT models shown in your Antigravity quota.</li>
+                <li><strong class="text-amber-300">BYOK Gemini API (your Google AI Studio key):</strong> Only Gemini audio endpoints you select — <strong>default TTS</strong> (with Edge/Windows fallbacks) and optional <strong>Gemini Transcribe Live STT</strong>.</li>
                 <li><strong class="text-slate-200">Zero-Key Fallbacks:</strong> <strong>Microsoft Edge Neural TTS</strong> (online fallback #1) and <strong>Windows OneCore / SAPI5</strong> (offline fallback #2).</li>
               </ul>
             </div>
@@ -2574,7 +2555,7 @@
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] text-slate-400 leading-relaxed">
               <div class="space-y-1">
-                <div><strong class="text-slate-200">Endpoints called:</strong> <code class="font-mono text-amber-300">GET /v1beta/models</code> (key check), <code class="font-mono text-amber-300">BidiGenerateContent</code> WebSocket (Live TTS / STT / LiveTalk), and <code class="font-mono text-amber-300">streamGenerateContent?alt=sse</code> (if you pick dedicated SSE TTS).</div>
+                <div><strong class="text-slate-200">Endpoints called:</strong> <code class="font-mono text-amber-300">GET /v1beta/models</code> (key check), <code class="font-mono text-amber-300">BidiGenerateContent</code> WebSocket (Live TTS / streaming STT), and <code class="font-mono text-amber-300">streamGenerateContent?alt=sse</code> (if you pick dedicated SSE TTS).</div>
                 <div><strong class="text-slate-200">Privacy:</strong> Stored encrypted via Windows DPAPI (<code class="font-mono">gemini_byok.dpapi</code>). Never written to <code class="font-mono">config.json</code> or logs. Note: Google AI Studio <strong>Free Tier</strong> may use prompts/audio to improve Google models — use Paid Tier for sensitive data and keep secret redaction enabled.</div>
               </div>
               <div class="space-y-1">
@@ -4985,8 +4966,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       setCheck('cfg-byok-stt-smart', cfg.byok_stt_smart_mode !== false);
       setVal('cfg-byok-tts-model', cfg.byok_tts_model || 'gemini-4-live');
       setVal('cfg-byok-tts-voice', cfg.byok_tts_voice || 'Kore');
-      setVal('cfg-livetalk-provider', cfg.livetalk_provider === 'gemini_byok' ? 'gemini_byok' : 'antigravity');
-      setVal('cfg-byok-live-model', cfg.byok_live_model || 'gemini-4-live');
       setCheck('cfg-tts-enabled', cfg.tts_enabled !== false);
       setCheck('cfg-tts-auto-speak-voice', cfg.tts_auto_speak_voice !== false);
 
@@ -5433,8 +5412,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         byok_stt_smart_mode: document.getElementById('cfg-byok-stt-smart')?.checked !== false,
         byok_tts_model: document.getElementById('cfg-byok-tts-model')?.value || currentConfig.byok_tts_model || 'gemini-4-live',
         byok_tts_voice: byokTtsVoice,
-        livetalk_provider: document.getElementById('cfg-livetalk-provider')?.value === 'gemini_byok' ? 'gemini_byok' : 'antigravity',
-        byok_live_model: document.getElementById('cfg-byok-live-model')?.value || currentConfig.byok_live_model || 'gemini-4-live',
         enable_system_commands: sysCommands,
         ai_execution_mode: execMode,
         command_timeout_seconds: cmdTimeout,
@@ -10135,7 +10112,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       await saveAllConfig();
     });
 
-    ['cfg-stt-provider', 'cfg-byok-stt-model', 'cfg-byok-stt-smart', 'cfg-byok-tts-model', 'cfg-byok-tts-voice', 'cfg-livetalk-provider', 'cfg-byok-live-model'].forEach((id) => {
+    ['cfg-stt-provider', 'cfg-byok-stt-model', 'cfg-byok-stt-smart', 'cfg-byok-tts-model', 'cfg-byok-tts-voice'].forEach((id) => {
       document.getElementById(id)?.addEventListener('change', (e) => {
         if (id === 'cfg-byok-tts-voice') {
           const curS = normalizeTtsSvcUI(document.getElementById('cfg-tts-service')?.value || currentConfig.tts_service || 'auto');

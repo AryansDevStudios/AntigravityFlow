@@ -3,8 +3,7 @@ AntigravityFlow - Bring Your Own Key (BYOK) Google Gemini Service
 =================================================================
 Optional user-supplied Google AI Studio (Gemini API) provider for:
   - Expressive TTS (default chain: BYOK Gemini -> Microsoft Edge -> Windows SAPI)
-  - Optional Streaming STT (gemini-transcribe-live-1 with SMART + customVocabulary)
-  - Optional Full-Duplex LiveTalk (gemini-4-live / gemini-3.8-live / etc.)
+  - Optional Streaming STT (gemini-transcribe-live-1 with SMART + customVocabulary + live interim previews)
 
 Security invariants:
   - API key is sealed at rest via Windows User-Scoped DPAPI (`gemini_byok.dpapi`),
@@ -109,36 +108,8 @@ BYOK_STT_MODELS = [
     },
 ]
 
-BYOK_LIVE_MODELS = [
-    {
-        "id": "gemini-4-live",
-        "label": "Gemini 4 Live (Recommended — Full-Duplex Audio, 65K TPM)",
-        "provider": "byok_gemini",
-        "free_tier_limits": "Unlimited RPM / RPD • 65K TPM",
-    },
-    {
-        "id": "gemini-3.8-live",
-        "label": "Gemini 3.8 Live (Full-Duplex Audio, 65K TPM)",
-        "provider": "byok_gemini",
-        "free_tier_limits": "Unlimited RPM / RPD • 65K TPM",
-    },
-    {
-        "id": "gemini-3.1-flash-live-preview",
-        "label": "Gemini 3.1 Flash Live Preview (Full-Duplex Audio)",
-        "provider": "byok_gemini",
-        "free_tier_limits": "Live API WebSocket",
-    },
-    {
-        "id": "gemini-4-live-translate",
-        "label": "Gemini 4 Live Translate (Audio-to-Audio Translation, 20K TPM)",
-        "provider": "byok_gemini",
-        "free_tier_limits": "Unlimited RPM / RPD • 20K TPM",
-    },
-]
-
 _VALID_TTS_IDS = {m["id"] for m in BYOK_TTS_MODELS}
 _VALID_STT_IDS = {m["id"] for m in BYOK_STT_MODELS}
-_VALID_LIVE_IDS = {m["id"] for m in BYOK_LIVE_MODELS}
 _VALID_VOICES = {v["id"] for v in BYOK_VOICES}
 _LIVE_TTS_IDS = {m["id"] for m in BYOK_TTS_MODELS if m["transport"] == "live_ws"}
 
@@ -331,7 +302,6 @@ def get_status() -> dict:
         "catalog": {
             "tts_models": BYOK_TTS_MODELS,
             "stt_models": BYOK_STT_MODELS,
-            "live_models": BYOK_LIVE_MODELS,
             "voices": BYOK_VOICES,
         },
     }
@@ -345,11 +315,6 @@ def normalize_tts_model(model: str = "") -> str:
 def normalize_stt_model(model: str = "") -> str:
     raw = str(model or "").strip()
     return raw if raw in _VALID_STT_IDS else "gemini-transcribe-live-1"
-
-
-def normalize_live_model(model: str = "") -> str:
-    raw = str(model or "").strip()
-    return raw if raw in _VALID_LIVE_IDS else "gemini-4-live"
 
 
 def normalize_voice(voice: str = "") -> str:
@@ -400,7 +365,6 @@ def test_api_key(candidate_key: str | None = None) -> dict:
     avail = {
         "tts": [m["id"] for m in BYOK_TTS_MODELS if m["id"] in found],
         "stt": [m["id"] for m in BYOK_STT_MODELS if m["id"] in found],
-        "live": [m["id"] for m in BYOK_LIVE_MODELS if m["id"] in found],
     }
 
     # Lightweight zero-token Live WS handshake check to catch prepay/402/403/region blocks early
@@ -1211,255 +1175,3 @@ class GeminiByokLiveTranscribeStream:
         except Exception:
             pass
         _close_ws_quiet(self._ws)
-
-
-class GeminiByokLiveTalkSession:
-    """Optional standalone full-duplex LiveTalk session backed by Gemini Live WS (BYOK)."""
-
-    def __init__(self, emit_event, model: str = "", voice: str = "", session_gen: int = 1, playback_speed: float = 1.0):
-        self.emit_event = emit_event
-        self.model = normalize_live_model(model)
-        self.voice = normalize_voice(voice)
-        self.session_gen = int(session_gen or 1)
-        self.playback_speed = float(playback_speed or 1.0)
-        self.started_at_ms = 0
-        self.ws = None
-        self.active = False
-        self.mic_muted = False
-        self.speaker_muted = False
-        self._stop = threading.Event()
-        self._thread = None
-        self._lock = threading.Lock()
-        self._last_usage = {}
-        self._user_seq = 0
-        self._voice_seq = 0
-        self._user_buf = ""
-        self._open_user_turn = False
-        self._open_voice_turn = False
-
-    def status_payload(self, state: str = "listening") -> dict:
-        return {
-            "success": True,
-            "active": bool(self.active),
-            "state": state,
-            "provider": "gemini_byok",
-            "model": self.model,
-            "voice": self.voice,
-            "muted": bool(self.mic_muted),
-            "speaker_muted": bool(self.speaker_muted),
-            "playback_speed": float(self.playback_speed),
-            "started_at_ms": int(self.started_at_ms),
-            "session_gen": int(self.session_gen),
-            "client_audio": True,
-        }
-
-    def start(self) -> dict:
-        import websocket
-
-        key = get_api_key()
-        if not key:
-            return {"success": False, "error": "Gemini BYOK API key is not configured."}
-        self._stop.clear()
-        try:
-            ws = websocket.create_connection(
-                _build_ws_url(key),
-                timeout=12.0,
-                enable_multithread=True,
-            )
-            setup = {
-                "setup": {
-                    "model": f"models/{self.model}",
-                    "generationConfig": {
-                        "responseModalities": ["AUDIO"],
-                        "speechConfig": {
-                            "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self.voice}}
-                        },
-                    },
-                    "inputAudioTranscription": {},
-                    "outputAudioTranscription": {},
-                }
-            }
-            if self.model != "gemini-4-live-translate":
-                setup["setup"]["systemInstruction"] = {
-                    "parts": [{
-                        "text": (
-                            "You are AntigravityFlow Live, a concise, helpful, expressive voice assistant. "
-                            "Note: in standalone Gemini BYOK mode, answer conversationally and concisely."
-                        )
-                    }]
-                }
-            ws.send(json.dumps(setup))
-            ws.settimeout(10.0)
-            ack = json.loads(ws.recv())
-            if "setupComplete" not in ack:
-                _close_ws_quiet(ws)
-                return {"success": False, "error": f"Unexpected Gemini Live setup response: {str(ack)[:140]}"}
-            self.ws = ws
-            self.active = True
-            self.started_at_ms = int(time.time() * 1000)
-            self._thread = threading.Thread(target=self._recv_loop, args=(key,), daemon=True, name="ByokLiveTalkRecv")
-            self._thread.start()
-            st = self.status_payload(state="listening")
-            self.emit_event({"type": "status", **{k: v for k, v in st.items() if k != "success"}})
-            return st
-        except Exception as e:
-            return {"success": False, "error": sanitize_error(e, key)}
-
-    def _recv_loop(self, key: str) -> None:
-        import websocket
-
-        ws = self.ws
-        if ws is None:
-            return
-        ws.settimeout(0.6)
-        try:
-            while not self._stop.is_set():
-                try:
-                    raw = ws.recv()
-                except websocket.WebSocketTimeoutException:
-                    continue
-                if not raw:
-                    break
-                msg = json.loads(raw)
-                if isinstance(msg.get("error"), dict):
-                    self.emit_event({"type": "error", "error": sanitize_error(msg["error"].get("message") or str(msg["error"]), key), "session_gen": self.session_gen})
-                    break
-                if isinstance(msg.get("usageMetadata"), dict):
-                    self._last_usage = msg["usageMetadata"]
-                sc = msg.get("serverContent") or {}
-                if sc.get("interrupted"):
-                    self.emit_event({"type": "clear_audio", "session_gen": self.session_gen})
-                in_tx = (sc.get("inputTranscription") or {}).get("text")
-                if in_tx:
-                    if not self._open_user_turn:
-                        self._user_seq += 1
-                        self._user_buf = ""
-                        self._open_user_turn = True
-                        self._open_voice_turn = False
-                    self._user_buf = f"{self._user_buf}{in_tx}" if (self._user_buf and in_tx.startswith(" ")) else (f"{self._user_buf} {in_tx}".strip() if self._user_buf else in_tx.strip())
-                    self.emit_event({
-                        "type": "user_speech",
-                        "seq": self._user_seq,
-                        "text": self._user_buf,
-                        "interim": True,
-                        "session_gen": self.session_gen,
-                    })
-                out_tx = (sc.get("outputTranscription") or {}).get("text")
-                if out_tx:
-                    if not self._open_voice_turn:
-                        self._voice_seq += 1
-                        self._open_voice_turn = True
-                        if self._open_user_turn and self._user_buf:
-                            self.emit_event({
-                                "type": "user_speech",
-                                "seq": self._user_seq,
-                                "text": self._user_buf,
-                                "interim": False,
-                                "session_gen": self.session_gen,
-                            })
-                        self._open_user_turn = False
-                    self.emit_event({
-                        "type": "voice_transcript",
-                        "seq": self._voice_seq,
-                        "text": out_tx,
-                        "session_gen": self.session_gen,
-                    })
-                for p in (sc.get("modelTurn") or {}).get("parts") or []:
-                    inl = p.get("inlineData")
-                    if inl and inl.get("data") and not self.speaker_muted:
-                        self.emit_event({
-                            "type": "voice_audio",
-                            "pcm_b64": inl["data"],
-                            "sample_rate": 24000,
-                            "session_gen": self.session_gen,
-                        })
-                if sc.get("turnComplete"):
-                    if self._open_user_turn and self._user_buf:
-                        self.emit_event({
-                            "type": "user_speech",
-                            "seq": self._user_seq,
-                            "text": self._user_buf,
-                            "interim": False,
-                            "session_gen": self.session_gen,
-                        })
-                    self._open_user_turn = False
-                    self._open_voice_turn = False
-                    if self._last_usage:
-                        u = self._last_usage
-                        self._last_usage = {}
-                        record_usage(
-                            self.model,
-                            int(u.get("promptTokenCount") or 0),
-                            int(u.get("responseTokenCount") or u.get("candidatesTokenCount") or 0),
-                            int(u.get("totalTokenCount") or 0),
-                        )
-        except Exception as e:
-            if not self._stop.is_set():
-                self.emit_event({"type": "error", "error": sanitize_error(e, key), "session_gen": self.session_gen})
-        finally:
-            self.active = False
-            self.emit_event({
-                "type": "status",
-                "active": False,
-                "state": "idle",
-                "provider": "gemini_byok",
-                "session_gen": self.session_gen,
-            })
-
-    def send_mic_pcm(self, pcm_bytes: bytes) -> None:
-        if not self.active or self.mic_muted or not pcm_bytes:
-            return
-        with self._lock:
-            ws = self.ws
-            if ws is None:
-                return
-            try:
-                ws.send(json.dumps({
-                    "realtimeInput": {
-                        "audio": {
-                            "mimeType": "audio/pcm;rate=16000",
-                            "data": base64.b64encode(pcm_bytes).decode("ascii"),
-                        }
-                    }
-                }))
-            except Exception:
-                pass
-
-    def send_text(self, text: str) -> dict:
-        if not self.active or not text:
-            return {"success": False, "error": "BYOK LiveTalk session is not active."}
-        clean = str(text).strip()
-        if not clean:
-            return {"success": False, "error": "Empty message."}
-        with self._lock:
-            ws = self.ws
-            if ws is None:
-                return {"success": False, "error": "Socket unavailable."}
-            try:
-                self._user_seq += 1
-                self._open_user_turn = False
-                self._open_voice_turn = False
-                self.emit_event({
-                    "type": "user_speech",
-                    "seq": self._user_seq,
-                    "text": clean,
-                    "interim": False,
-                    "session_gen": self.session_gen,
-                })
-                ws.send(json.dumps({
-                    "clientContent": {
-                        "turns": [{"role": "user", "parts": [{"text": clean}]}],
-                        "turnComplete": True,
-                    }
-                }))
-                return {"success": True}
-            except Exception as e:
-                return {"success": False, "error": sanitize_error(e)}
-
-    def stop(self) -> None:
-        self._stop.set()
-        self.active = False
-        with self._lock:
-            ws = self.ws
-            self.ws = None
-        _close_ws_quiet(ws)

@@ -189,8 +189,6 @@ DEFAULT_CONFIG = {
     "byok_stt_smart_mode": True,
     "byok_tts_model": "gemini-4-live",
     "byok_tts_voice": "Kore",
-    "livetalk_provider": "antigravity",
-    "byok_live_model": "gemini-4-live",
     "byok_prompt_dismissed": False,
     "assistant_pinned_prompts": [
         "Look at my screen and explain what is shown.",

@@ -53,8 +53,7 @@ for btn_id in [
     "btn-stab-byok", "card-byok-settings", "byok-api-key-input",
     "btn-byok-save-key", "btn-byok-test-key", "btn-byok-clear-key",
     "cfg-stt-provider", "cfg-byok-stt-model", "cfg-byok-stt-smart",
-    "cfg-byok-tts-model", "cfg-byok-tts-voice", "cfg-livetalk-provider",
-    "cfg-byok-live-model", "byok-startup-modal", "btn-byok-modal-skip"
+    "cfg-byok-tts-model", "cfg-byok-tts-voice", "byok-startup-modal", "btn-byok-modal-skip"
 ]:
     assert f'id="{btn_id}"' in html, f"Missing element #{btn_id}"
     print(f"[OK] Found element #{btn_id}")
