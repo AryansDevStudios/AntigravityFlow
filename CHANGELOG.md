@@ -2,6 +2,13 @@
 
 All notable changes to **AntigravityFlow** are documented in this file.
 
+## [3.2.1] - 2027-01-02
+
+### Fixed
+- **Overlay Interaction, Closing & Compositing Hotfix (`bc432c4`, [`ui/main.js`](ui/main.js), [`ui/preload.js`](ui/preload.js), [`ui/assistant.html`](ui/assistant.html), [`ui/livetalk.html`](ui/livetalk.html))**:
+  - Reverted `v3.2.0`'s Electron `focusable: false`, dynamic `win.setFocusable(true/false)`, and synchronous `set-overlay-focusable-sync` `pointerdown` handoff, which broke hit-testing, typing, closing, copy clicks, and DWM transparency on Electron 43 frameless transparent windows (`assistantWindow`, `livetalkWindow`, `artifactPreviewWindow`).
+  - Kept `pill.py`'s Win32 `WS_EX_NOACTIVATE` / `WM_MOUSEACTIVATE` (`MA_NOACTIVATE`) / `SW_SHOWNOACTIVATE` / `SW_HIDE` behavior, native `write-clipboard-text` IPC (`1a4f868`), and all `v3.2.0` audit/security fixes intact.
+
 ## [3.2.0] - 2027-01-01
 
 ### Added
