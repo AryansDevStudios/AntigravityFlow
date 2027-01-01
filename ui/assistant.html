@@ -4110,6 +4110,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           rate: ttsQueue.rate || '+0%',
         });
         if (res && res.success && res.data_url) {
+          if (res.fallback_used && statusEl) {
+            statusEl.textContent = `Fallback → ${res.engine || 'backup'}${res.fallback_reason ? ' (' + String(res.fallback_reason).slice(0, 60) + ')' : ''}`;
+            statusEl.classList.remove('hidden');
+          }
           const audio = new Audio(res.data_url);
           policyPreviewAudio = audio;
           audio.onended = () => {
@@ -5039,6 +5043,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       await refreshAssistantAntigravityStatus(false);
       await loadAvailableModels();
       await loadAssistantVoiceCatalog();
+      if (window.api && window.api.onByokStatusChanged) {
+        window.api.onByokStatusChanged(() => {
+          ttsQueue.prefetchMap.clear();
+          loadAssistantVoiceCatalog();
+        });
+      }
       await refreshHistoryList();
       if (window.api && window.api.getUpdateState) {
         try {

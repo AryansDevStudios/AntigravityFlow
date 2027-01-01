@@ -234,6 +234,14 @@ async def _synthesize_with_retries_async(
     raise last_err if last_err else RuntimeError("Edge TTS failed without returning audio.")
 
 
+def clear_gemini_cache() -> None:
+    """Purges cached Gemini BYOK audio snippets when API key changes or is cleared."""
+    with _CACHE_LOCK:
+        stale = [k for k, v in _AUDIO_CACHE.items() if isinstance(v, dict) and v.get("engine") == "gemini-byok"]
+        for k in stale:
+            _AUDIO_CACHE.pop(k, None)
+
+
 def _store_audio_cache(cache_key: str, entry: dict) -> None:
     with _CACHE_LOCK:
         while len(_AUDIO_CACHE) >= _MAX_TTS_CACHE_ITEMS:
@@ -285,7 +293,14 @@ def synthesize_text(
         req_voice = "en-IN-NeerjaNeural"
     norm_voice = req_voice or "windows-default"
 
-    cache_ns = f"{active_service}_byok" if (active_service == "auto" and byok_ready) else active_service
+    byok_model_ns = ""
+    if active_service in ("auto", "gemini-byok") and byok_ready:
+        try:
+            cfg_now_m = cfg if isinstance(cfg, dict) else db.load_config()
+            byok_model_ns = f"_{str(cfg_now_m.get('byok_tts_model') or 'gemini-4-live').strip()}"
+        except Exception:
+            byok_model_ns = "_gemini-4-live"
+    cache_ns = f"{active_service}_byok{byok_model_ns}" if (active_service in ("auto", "gemini-byok") and byok_ready) else active_service
     text_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()[:24]
     cache_key = f"{cache_ns}_{norm_voice}_{norm_rate}_{pitch}_{text_hash}"
     with _CACHE_LOCK:

@@ -2470,7 +2470,10 @@
           <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-2.5">
             <label for="byok-api-key-input" class="block text-slate-200 font-semibold">Google Gemini API Key (Encrypted via Windows DPAPI)</label>
             <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <input id="byok-api-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Google AI Studio API key (never saved in plain text)" class="flex-1 min-w-0 bg-[#101217] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-500">
+              <div class="flex-1 min-w-0 relative flex items-center">
+                <input id="byok-api-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Google AI Studio API key (never saved in plain text)" class="w-full bg-[#101217] border border-[#2b2e3b] rounded-xl pl-3 pr-9 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-500">
+                <button id="btn-byok-toggle-vis" type="button" class="absolute right-2 text-slate-400 hover:text-white p-1 rounded cursor-pointer" title="Show or hide key"><span data-icon="eye" data-icon-class="w-3.5 h-3.5"></span></button>
+              </div>
               <button id="btn-byok-save-key" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap">Save Encrypted Key</button>
               <button id="btn-byok-test-key" type="button" class="px-3 py-2 rounded-xl bg-[#14151b] hover:bg-[#1e212b] border border-[#2b2e3b] text-slate-200 text-xs font-semibold transition cursor-pointer whitespace-nowrap">Test Key</button>
               <button id="btn-byok-clear-key" type="button" class="hidden px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium transition cursor-pointer whitespace-nowrap">Remove Key</button>
@@ -3468,21 +3471,24 @@
         <p class="leading-relaxed">
           Adding your own <strong class="text-amber-300">Google AI Studio Gemini key</strong> (DPAPI-encrypted on this PC) unlocks fast, expressive <strong class="text-white">gemini-4-live</strong> text-to-speech (~450ms, unlimited daily calls within 65K TPM), falling back automatically to <strong>Microsoft Edge Neural</strong> and <strong>Windows On-Device SAPI</strong>.
         </p>
-        <div class="p-3 rounded-xl bg-[#101217] border border-[#242733] text-[11px] text-slate-400 space-y-1">
-          <div><strong class="text-slate-200">Billing &amp; Tokens:</strong> Free Tier includes <code class="font-mono text-amber-300">gemini-4-live</code> (65K TPM, ~1,650–5,400 tok/reply, Unlimited RPD) and <code class="font-mono text-amber-300">gemini-transcribe-live-1</code> (50K TPM, ~28 tok/s). Dedicated <code class="font-mono">gemini-3.8-flash-tts</code> is 10 RPD on Free Tier ($1/$18 per 1M tokens on Paid Tier, Jan 2027).</div>
-          <div><strong class="text-slate-200">Privacy:</strong> Stored locally with Windows DPAPI. Free-Tier requests may be used by Google to improve models.</div>
+        <div class="p-3 rounded-xl bg-[#101217] border border-[#242733] text-[11px] text-slate-400 space-y-1.5">
+          <div><strong class="text-slate-200">Free Tier Limits:</strong> <code class="font-mono text-amber-300">gemini-4-live</code> (65K TPM, ~1,650–5,400 tok/reply, Unlimited RPD) and <code class="font-mono text-amber-300">gemini-transcribe-live-1</code> (50K TPM, ~28 tok/s, Unlimited RPD). Dedicated <code class="font-mono">gemini-3.8-flash-tts</code> is 10 RPD on Free Tier.</div>
+          <div><strong class="text-slate-200">Paid Tier Rates (Jan 2027, Prepay default stops at $0 / HTTP 402):</strong> <code class="font-mono text-amber-300">gemini-4-live</code> is $0.75 text in / $3 audio in / $12 audio out per 1M (~$0.018/min out); <code class="font-mono text-amber-300">gemini-transcribe-live-1</code> is ~$0.38/hr; <code class="font-mono">gemini-3.8-flash-tts</code> is $1/$18 per 1M (~$0.027/min out).</div>
+          <div><strong class="text-slate-200">Privacy:</strong> Stored locally with Windows DPAPI. Free-Tier requests may be used by Google to improve models (Paid Tier turns training off).</div>
         </div>
         <div class="space-y-2">
           <div class="flex items-center gap-2">
-            <input id="byok-modal-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste Google AI Studio key (optional)" class="flex-1 min-w-0 bg-[#101217] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-500">
+            <div class="flex-1 min-w-0 relative flex items-center">
+              <input id="byok-modal-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste Google AI Studio key (optional)" class="w-full bg-[#101217] border border-[#2b2e3b] rounded-xl pl-3 pr-9 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-500">
+              <button id="btn-byok-modal-toggle-vis" type="button" class="absolute right-2 text-slate-400 hover:text-white p-1 rounded cursor-pointer" title="Show or hide key"><span data-icon="eye" data-icon-class="w-3.5 h-3.5"></span></button>
+            </div>
             <button id="btn-byok-modal-save" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap">Test &amp; Save</button>
           </div>
           <div id="byok-modal-status" class="hidden text-[11px] font-mono p-2 rounded-lg border"></div>
         </div>
-        <label class="flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer">
-          <input id="byok-modal-dont-ask" type="checkbox" class="w-3.5 h-3.5 rounded cursor-pointer">
-          <span>Don't show this prompt on startup again</span>
-        </label>
+        <div class="text-[11px] text-slate-400">
+          Closing or skipping hides this startup prompt permanently. You can configure a key anytime in <strong class="text-slate-200">Settings → BYOK &amp; Models</strong>.
+        </div>
       </div>
       <div class="px-6 py-3.5 border-t border-[#1f222d] bg-[#161822] flex items-center justify-between gap-2 flex-wrap">
         <button id="btn-byok-modal-aistudio" type="button" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer">
@@ -4676,13 +4682,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       return 'AUTO: BYOK → EDGE → WIN';
     }
 
-    async function loadTtsVoicesToUI(selectedVoice, service = null, targetSelectId = 'cfg-tts-voice') {
+    async function loadTtsVoicesToUI(selectedVoice, service = null, targetSelectId = 'cfg-tts-voice', forceRefresh = false) {
       const voiceSel = document.getElementById(targetSelectId);
       if (!voiceSel) return;
       const activeSvc = normalizeTtsSvcUI(service || document.getElementById('cfg-tts-service')?.value || currentConfig?.tts_service || 'auto');
 
       try {
-        if ((!loadedTtsVoices || !loadedLocalTtsVoices || !loadedGeminiTtsVoices) && window.api && window.api.getTtsVoices) {
+        if ((forceRefresh || !loadedTtsVoices || !loadedLocalTtsVoices || !loadedGeminiTtsVoices) && window.api && window.api.getTtsVoices) {
           const res = await window.api.getTtsVoices();
           if (res && res.success) {
             if (Array.isArray(res.voices) && res.voices.length > 0) loadedTtsVoices = res.voices;
@@ -5558,6 +5564,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         if (window.api && window.api.playTtsDemo) {
           const res = await window.api.playTtsDemo({ voice: v, rate: r, service: s });
           if (res && res.success) {
+            if (res.fallback_used && statusEl) {
+              const reasonTxt = res.fallback_reason ? ` (${String(res.fallback_reason).slice(0, 90)})` : '';
+              statusEl.textContent = `Fallback used → ${res.engine || 'fallback'}${reasonTxt}`;
+              statusEl.className = 'text-[11px] font-mono p-2 rounded-lg border border-amber-500/35 bg-amber-950/30 text-amber-300';
+              statusEl.classList.remove('hidden');
+            }
             const audioSrc = res.data_url || (res.audio_b64 ? `data:${res.format || 'audio/mp3'};base64,${res.audio_b64}` : '');
             if (audioSrc) {
               audioPlayer.src = audioSrc;
@@ -7162,6 +7174,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     // Load Data with Instant Cache (< 1ms)
     async function loadData() {
       refreshEngineAndLsStatus();
+      await refreshByokStatus();
 
       // 1. Instant User Identity & Badges from Local Cache (< 0.1ms)
       if (window.api && window.api.getUserCache) {
@@ -9367,15 +9380,40 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           const listenVoice = listenSvc === 'windows-native'
             ? (currentConfig.tts_local_voice || '')
             : (listenUseGemini ? (currentConfig.byok_tts_voice || 'Kore') : (currentConfig.tts_voice || 'en-IN-NeerjaNeural'));
-          const res = await window.api.synthesizeSpeech({
-            text: latestRaw.slice(0, 1200),
-            voice: listenVoice,
-            rate: currentConfig.tts_rate || '+0%',
-            service: listenSvc,
-          });
-          if (res?.success && res.data_url) {
-            audioPlayer.src = res.data_url;
-            audioPlayer.play().catch(() => {});
+          // Chunk longer replies cleanly up to 3,600 chars instead of silently truncating at 1,200 chars
+          const capped = latestRaw.slice(0, 3600).trim();
+          const parts = [];
+          let rem = capped;
+          while (rem.length > 0) {
+            if (rem.length <= 900) { parts.push(rem); break; }
+            let cut = Math.max(rem.lastIndexOf('. ', 900), rem.lastIndexOf('! ', 900), rem.lastIndexOf('? ', 900), rem.lastIndexOf('\n', 900));
+            if (cut < 300) cut = rem.lastIndexOf(' ', 900);
+            if (cut < 200) cut = 900;
+            parts.push(rem.slice(0, cut + 1).trim());
+            rem = rem.slice(cut + 1).trim();
+          }
+          let notifiedFb = false;
+          for (const chunk of parts) {
+            const res = await window.api.synthesizeSpeech({
+              text: chunk,
+              voice: listenVoice,
+              rate: currentConfig.tts_rate || '+0%',
+              service: listenSvc,
+            });
+            if (res?.fallback_used && !notifiedFb) {
+              notifiedFb = true;
+              showToast(`TTS fallback → ${res.engine || 'backup'}`);
+            }
+            if (res?.success && res.data_url) {
+              audioPlayer.src = res.data_url;
+              await new Promise((resolve) => {
+                audioPlayer.onended = () => resolve();
+                audioPlayer.onerror = () => resolve();
+                audioPlayer.play().catch(() => resolve());
+              });
+            } else {
+              break;
+            }
           }
         } catch (_) {}
         btn.innerHTML = `${uiIcon('volume-2', 'w-3 h-3')}<span>Listen</span>`;
@@ -9961,25 +9999,51 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
     }
 
-    async function dismissByokPrompt(persistDontAsk = false) {
-      const checked = Boolean(persistDontAsk || document.getElementById('byok-modal-dont-ask')?.checked);
+    async function dismissByokPrompt() {
       closeByokStartupModal();
-      if (checked) {
+      if (!currentConfig.byok_prompt_dismissed) {
         currentConfig.byok_prompt_dismissed = true;
         await window.api?.saveConfig?.({ ...currentConfig, byok_prompt_dismissed: true });
       }
     }
 
+    function togglePasswordVis(inputId) {
+      const el = document.getElementById(inputId);
+      if (el) el.type = el.type === 'password' ? 'text' : 'password';
+    }
+    document.getElementById('btn-byok-toggle-vis')?.addEventListener('click', () => togglePasswordVis('byok-api-key-input'));
+    document.getElementById('btn-byok-modal-toggle-vis')?.addEventListener('click', () => togglePasswordVis('byok-modal-key-input'));
+
     document.getElementById('btn-byok-open-aistudio')?.addEventListener('click', () => window.api?.openExternalUrl?.('https://aistudio.google.com/apikey'));
     document.getElementById('btn-byok-modal-aistudio')?.addEventListener('click', () => window.api?.openExternalUrl?.('https://aistudio.google.com/apikey'));
-    document.getElementById('btn-byok-modal-close')?.addEventListener('click', () => dismissByokPrompt(false));
-    document.getElementById('btn-byok-modal-skip')?.addEventListener('click', () => dismissByokPrompt(false));
+    document.getElementById('btn-byok-modal-close')?.addEventListener('click', () => dismissByokPrompt());
+    document.getElementById('btn-byok-modal-skip')?.addEventListener('click', () => dismissByokPrompt());
+    document.getElementById('byok-startup-modal')?.addEventListener('click', (e) => {
+      if (e.target && e.target.id === 'byok-startup-modal') dismissByokPrompt();
+    });
+    window.addEventListener('keydown', (e) => {
+      const m = document.getElementById('byok-startup-modal');
+      if (e.key === 'Escape' && m && !m.classList.contains('hidden')) dismissByokPrompt();
+    });
     document.getElementById('btn-byok-modal-settings')?.addEventListener('click', () => {
-      closeByokStartupModal();
+      dismissByokPrompt();
       switchView('general');
       setActiveSettingsTab('byok');
       document.getElementById('card-byok-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+
+    if (window.api?.onByokStatusChanged) {
+      window.api.onByokStatusChanged(async () => {
+        await refreshByokStatus();
+        const curSvc = normalizeTtsSvcUI(document.getElementById('cfg-tts-service')?.value || currentConfig?.tts_service || 'auto');
+        const nextDesired = curSvc === 'windows-native'
+          ? (currentConfig.tts_local_voice || '')
+          : ((curSvc === 'gemini-byok' || (curSvc === 'auto' && latestByokStatus.configured))
+              ? (currentConfig.byok_tts_voice || 'Kore')
+              : (currentConfig.tts_voice || 'en-IN-NeerjaNeural'));
+        await loadTtsVoicesToUI(nextDesired, curSvc, 'cfg-tts-voice', true);
+      });
+    }
 
     document.getElementById('btn-byok-save-key')?.addEventListener('click', async () => {
       const inp = document.getElementById('byok-api-key-input');
@@ -10005,7 +10069,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (res && res.valid) {
         const ttsCnt = res.available?.tts?.length || 0;
         const sttCnt = res.available?.stt?.length || 0;
-        setByokStatusMessage('byok-test-status', `Valid (${res.latency_ms}ms) • ${res.model_count} models • ${ttsCnt} BYOK TTS & ${sttCnt} BYOK STT ready.`, false);
+        const wsPart = res.live_ws_ok
+          ? ' • Live WS OK'
+          : (res.live_ws_error ? ` • Live WS issue: ${res.live_ws_error}` : '');
+        setByokStatusMessage(
+          'byok-test-status',
+          `Valid (${res.latency_ms}ms) • ${res.model_count} models • ${ttsCnt} BYOK TTS & ${sttCnt} BYOK STT ready${wsPart}.`,
+          Boolean(res.live_ws_error && !res.live_ws_ok)
+        );
       } else {
         setByokStatusMessage('byok-test-status', res?.error || 'Key verification failed.', true);
       }
@@ -10034,6 +10105,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const t = await window.api?.testByokKey?.(raw);
       if (!t || !t.valid) {
         return setByokStatusMessage('byok-modal-status', t?.error || 'Invalid API key.', true);
+      }
+      if (t.live_ws_error && !t.live_ws_ok) {
+        return setByokStatusMessage('byok-modal-status', `Key listed models, but Live WS failed: ${t.live_ws_error}`, true);
       }
       const s = await window.api?.saveByokKey?.(raw);
       if (s && s.success) {

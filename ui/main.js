@@ -1593,23 +1593,31 @@ function startDaemonLiveTalkStream(_retriedAuth = false) {
             try {
               const evt = JSON.parse(line);
               if (evt.type === 'status' && evt.provider === 'gemini_byok') {
-                byokLiveTalkActive = evt.state === 'connected';
+                const evGen = Number(evt.session_gen || 0);
+                if (evt.state === 'listening' || evt.state === 'connected') {
+                  if (!evGen || evGen >= activeByokSessionGen) {
+                    activeByokSessionGen = evGen || activeByokSessionGen;
+                    byokLiveTalkActive = true;
+                  }
+                } else if (evt.state === 'idle' || evt.state === 'disconnected' || evt.state === 'error') {
+                  if (!evGen || evGen === activeByokSessionGen) {
+                    byokLiveTalkActive = false;
+                  }
+                }
               }
               if (livetalkWindow && !livetalkWindow.isDestroyed()) {
                 if (evt.type === 'voice_audio' && evt.pcm_b64) {
                   livetalkWindow.webContents.send('livetalk-audio', new Uint8Array(Buffer.from(evt.pcm_b64, 'base64')));
-                } else if (evt.type === 'user_speech' || evt.type === 'voice_transcript') {
-                  livetalkWindow.webContents.send('livetalk-event', {
-                    ...evt,
-                    type: 'caption',
-                    role: evt.type === 'user_speech' ? 'user' : 'assistant',
-                  });
                 } else {
+                  // Forward user_speech and voice_transcript verbatim so LiveTalk renders captions natively
                   livetalkWindow.webContents.send('livetalk-event', evt);
                 }
               }
-              if (mainWindow && !mainWindow.isDestroyed() && (evt.type === 'status' || evt.type === 'caption')) {
-                mainWindow.webContents.send('livetalk-event', evt);
+              if (mainWindow && !mainWindow.isDestroyed() && (evt.type === 'status' || evt.type === 'caption' || evt.type === 'user_speech' || evt.type === 'voice_transcript')) {
+                const mainEvt = (evt.type === 'user_speech' || evt.type === 'voice_transcript')
+                  ? { ...evt, type: 'caption', role: evt.type === 'user_speech' ? 'user' : 'assistant' }
+                  : evt;
+                mainWindow.webContents.send('livetalk-event', mainEvt);
               }
             } catch (_) {}
           }
@@ -3667,6 +3675,23 @@ ipcMain.handle('close-livetalk', async () => {
 });
 
 let byokLiveTalkActive = false;
+let activeByokSessionGen = 0;
+let byokMicQueue = [];
+let byokMicInFlight = false;
+
+function flushByokMicQueue() {
+  if (byokMicInFlight || !byokLiveTalkActive || !byokMicQueue.length) return;
+  const nextB64 = byokMicQueue.shift();
+  byokMicInFlight = true;
+  callDaemonControl('/livetalk/mic-pcm', { pcm_b64: nextB64 }, 1500)
+    .catch(() => {})
+    .finally(() => {
+      byokMicInFlight = false;
+      if (byokLiveTalkActive && byokMicQueue.length) {
+        flushByokMicQueue();
+      }
+    });
+}
 
 ipcMain.on('livetalk-mic-pcm', (event, pcmChunk) => {
   if (!livetalkWindow || livetalkWindow.isDestroyed() || event.sender !== livetalkWindow.webContents) {
@@ -3676,7 +3701,9 @@ ipcMain.on('livetalk-mic-pcm', (event, pcmChunk) => {
     liveTalkWsClient.sendMicAudio(pcmChunk);
   } else if (byokLiveTalkActive && pcmChunk) {
     const buf = Buffer.isBuffer(pcmChunk) ? pcmChunk : Buffer.from(pcmChunk);
-    callDaemonControl('/livetalk/mic-pcm', { pcm_b64: buf.toString('base64') }, 1500).catch(() => {});
+    if (byokMicQueue.length >= 6) byokMicQueue.shift();
+    byokMicQueue.push(buf.toString('base64'));
+    flushByokMicQueue();
   }
 });
 
@@ -3694,12 +3721,16 @@ ipcMain.handle('livetalk-start', async (event, opts) => {
     const res = await callDaemonControl('/livetalk/start', payload, 15000);
     if (res && res.success && res.provider === 'gemini_byok') {
       stopDirectLiveTalkWs();
+      activeByokSessionGen = Number(res.session_gen || activeByokSessionGen || 1);
+      byokMicQueue = [];
       byokLiveTalkActive = true;
     } else if (res && res.success && payload.client_audio && res.ws_url && res.ls_csrf) {
       byokLiveTalkActive = false;
+      byokMicQueue = [];
       connectDirectLiveTalkWs(res, Boolean(payload.force_new));
     } else if (!payload.client_audio) {
       byokLiveTalkActive = false;
+      byokMicQueue = [];
       stopDirectLiveTalkWs();
     }
     return sanitizeLiveTalkRelayPayload(res);
@@ -3710,6 +3741,7 @@ ipcMain.handle('livetalk-start', async (event, opts) => {
 
 ipcMain.handle('livetalk-stop', async () => {
   byokLiveTalkActive = false;
+  byokMicQueue = [];
   stopDirectLiveTalkWs();
   try {
     return await callDaemonControl('/livetalk/stop', {}, 5000);
@@ -3747,11 +3779,14 @@ ipcMain.handle('livetalk-control', async (event, req) => {
     if (res && res.success) {
       if (res.provider === 'gemini_byok') {
         stopDirectLiveTalkWs();
+        activeByokSessionGen = Number(res.session_gen || activeByokSessionGen || 1);
+        byokMicQueue = [];
         byokLiveTalkActive = true;
       } else if (action === 'model' && liveTalkWsClient && liveTalkWsClient.connected && Number(res.plan_model_int) > 0) {
         liveTalkWsClient.sendSettingsUpdate({ planModel: Number(res.plan_model_int) });
       } else if ((action === 'voice' || action === 'new-chat' || action === 'toggle') && res.client_audio && res.ws_url && res.ls_csrf) {
         byokLiveTalkActive = false;
+        byokMicQueue = [];
         connectDirectLiveTalkWs(res, true);
       }
     }
@@ -4834,21 +4869,23 @@ ipcMain.handle('play-tts-demo', async (event, payload) => {
       if (!voice) {
         if (service === 'windows-native') {
           voice = cfg.tts_local_voice || '';
-        } else if (service === 'gemini-byok' || service === 'auto') {
+        } else if (service === 'gemini-byok') {
           voice = cfg.byok_tts_voice || 'Kore';
-        } else {
+        } else if (service === 'edge-tts') {
           voice = cfg.tts_voice || 'en-IN-NeerjaNeural';
         }
+        // For 'auto', leave voice empty so Python resolves BYOK vs Edge voice cleanly based on live key presence
       }
     } catch (_) {}
   }
   const reqPayload = { voice, rate: rate || '+0%', service: service || 'auto' };
+  const demoTimeoutMs = reqPayload.service === 'windows-native' ? 10000 : 28000;
   try {
-    const res = await callDaemonControl('/tts/demo', reqPayload, 14000);
+    const res = await callDaemonControl('/tts/demo', reqPayload, demoTimeoutMs);
     if (res && typeof res === 'object' && ('success' in res)) return res;
   } catch (_) {}
   return new Promise((resolve) => {
-    runBackendCommand('tts-demo', [JSON.stringify(reqPayload)], { timeout: 14000, maxBuffer: 10 * 1024 * 1024 }, (error, stdout) => {
+    runBackendCommand('tts-demo', [JSON.stringify(reqPayload)], { timeout: demoTimeoutMs, maxBuffer: 10 * 1024 * 1024 }, (error, stdout) => {
       if (!error && stdout) {
         try { return resolve(parseBackendJson(stdout)); } catch (_) {}
       }
@@ -4899,10 +4936,24 @@ ipcMain.handle('byok-status', async () => {
   return { success: false, configured: false, masked: '', ai_studio_url: 'https://aistudio.google.com/apikey' };
 });
 
+function broadcastByokStatusChanged(payload) {
+  for (const w of [mainWindow, assistantWindow, livetalkWindow]) {
+    try {
+      if (w && !w.isDestroyed()) {
+        w.webContents.send('byok-status-changed', payload);
+      }
+    } catch (_) {}
+  }
+}
+
 ipcMain.handle('byok-save-key', async (event, rawKey) => {
   try {
     await waitForDaemonReady(10000);
-    return await callDaemonControl('/byok/key', { key: String(rawKey || '') }, 8000);
+    const res = await callDaemonControl('/byok/key', { key: String(rawKey || '') }, 8000);
+    if (res && res.success) {
+      broadcastByokStatusChanged({ configured: true, masked: res.masked || '' });
+    }
+    return res;
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -4911,7 +4962,11 @@ ipcMain.handle('byok-save-key', async (event, rawKey) => {
 ipcMain.handle('byok-clear-key', async () => {
   try {
     await waitForDaemonReady(10000);
-    return await callDaemonControl('/byok/key', { action: 'clear' }, 8000);
+    const res = await callDaemonControl('/byok/key', { action: 'clear' }, 8000);
+    if (res && res.success) {
+      broadcastByokStatusChanged({ configured: false, masked: '' });
+    }
+    return res;
   } catch (err) {
     return { success: false, error: err.message };
   }

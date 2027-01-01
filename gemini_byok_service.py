@@ -196,8 +196,13 @@ def save_api_key(raw_key: str) -> dict:
             _KEY_CACHE["path"] = target
             _KEY_CACHE["mtime_ns"] = st.st_mtime_ns
             _KEY_CACHE["value"] = clean
-        # Close any cached Live WS session so the new key takes effect immediately
+        # Close any cached Live WS session & purge cached TTS audio so the new key takes effect immediately
         _reset_narrator_pool()
+        try:
+            import edge_tts_service
+            edge_tts_service.clear_gemini_cache()
+        except Exception:
+            pass
         return {"success": True, "configured": True, "masked": mask_api_key(clean)}
     except Exception as e:
         return {"success": False, "error": sanitize_error(e, clean)}
@@ -210,6 +215,11 @@ def clear_api_key() -> dict:
         _KEY_CACHE["mtime_ns"] = -1
         _KEY_CACHE["value"] = ""
     _reset_narrator_pool()
+    try:
+        import edge_tts_service
+        edge_tts_service.clear_gemini_cache()
+    except Exception:
+        pass
     try:
         if os.path.exists(target):
             os.remove(target)
@@ -392,6 +402,32 @@ def test_api_key(candidate_key: str | None = None) -> dict:
         "stt": [m["id"] for m in BYOK_STT_MODELS if m["id"] in found],
         "live": [m["id"] for m in BYOK_LIVE_MODELS if m["id"] in found],
     }
+
+    # Lightweight zero-token Live WS handshake check to catch prepay/402/403/region blocks early
+    live_ws_ok = False
+    live_ws_error = ""
+    if "gemini-4-live" in found:
+        ws_probe = None
+        try:
+            import websocket
+            ws_probe = websocket.create_connection(_build_ws_url(key), timeout=6.0)
+            ws_probe.send(json.dumps({
+                "setup": {
+                    "model": "models/gemini-4-live",
+                    "generationConfig": {"responseModalities": ["AUDIO"]},
+                }
+            }))
+            ws_probe.settimeout(5.0)
+            ack = json.loads(ws_probe.recv())
+            if "setupComplete" in ack:
+                live_ws_ok = True
+            else:
+                live_ws_error = sanitize_error(str(ack)[:160], key)
+        except Exception as ws_e:
+            live_ws_error = sanitize_error(ws_e, key)
+        finally:
+            _close_ws_quiet(ws_probe)
+
     return {
         "success": True,
         "valid": True,
@@ -399,6 +435,8 @@ def test_api_key(candidate_key: str | None = None) -> dict:
         "masked": mask_api_key(key),
         "model_count": len(found),
         "available": avail,
+        "live_ws_ok": live_ws_ok,
+        "live_ws_error": live_ws_error,
     }
 
 
@@ -423,11 +461,17 @@ def _parse_rate_percent(rate_str: str) -> int:
 def _build_verbatim_tts_prompt(rate: str = "+0%") -> str:
     pct = _parse_rate_percent(rate)
     pace_hint = ""
-    if pct >= 40:
+    if pct >= 85:
+        pace_hint = " Speak very rapidly while keeping every word clear."
+    elif pct >= 50:
         pace_hint = " Speak briskly and quickly."
-    elif pct >= 15:
+    elif pct >= 25:
+        pace_hint = " Speak noticeably faster than normal."
+    elif pct >= 10:
         pace_hint = " Speak slightly faster than normal."
-    elif pct <= -20:
+    elif pct <= -30:
+        pace_hint = " Speak very slowly and calmly."
+    elif pct <= -15:
         pace_hint = " Speak slowly and deliberately."
     return (
         "You are a strict verbatim text-to-speech narrator. "
@@ -442,7 +486,7 @@ def _build_ws_url(api_key: str) -> str:
     return f"{GEMINI_LIVE_WS_BASE}?key={api_key}"
 
 
-# Persistent Live WS narrator pool (reuses 1 warm socket for ~450ms TTFB)
+# Persistent Live WS narrator pool (reuses 1 warm socket with bounded age/turns to cap TPM & Paid Tier context growth)
 _NARRATOR_LOCK = threading.Lock()
 _NARRATOR_POOL = {
     "ws": None,
@@ -451,9 +495,11 @@ _NARRATOR_POOL = {
     "rate_bucket": 0,
     "opened_at": 0.0,
     "last_used_at": 0.0,
+    "turns": 0,
 }
-_NARRATOR_MAX_AGE_SEC = 480.0
-_NARRATOR_MAX_IDLE_SEC = 180.0
+_NARRATOR_MAX_AGE_SEC = 120.0
+_NARRATOR_MAX_IDLE_SEC = 90.0
+_NARRATOR_MAX_TURNS = 6
 
 
 def _close_ws_quiet(ws) -> None:
@@ -467,15 +513,39 @@ def _close_ws_quiet(ws) -> None:
 def _reset_narrator_pool() -> None:
     with _NARRATOR_LOCK:
         old = _NARRATOR_POOL["ws"]
-        _NARRATOR_POOL.update({"ws": None, "model": "", "voice": "", "rate_bucket": 0, "opened_at": 0.0, "last_used_at": 0.0})
+        _NARRATOR_POOL.update({
+            "ws": None,
+            "model": "",
+            "voice": "",
+            "rate_bucket": 0,
+            "opened_at": 0.0,
+            "last_used_at": 0.0,
+            "turns": 0,
+        })
     _close_ws_quiet(old)
+
+
+def _rate_bucket(pct: int) -> int:
+    if pct >= 85:
+        return 4
+    if pct >= 50:
+        return 3
+    if pct >= 25:
+        return 2
+    if pct >= 10:
+        return 1
+    if pct <= -30:
+        return -2
+    if pct <= -15:
+        return -1
+    return 0
 
 
 def _synthesize_live_ws(text: str, model: str, voice: str, rate: str, key: str, timeout: float = 28.0) -> dict:
     import websocket  # websocket-client (bundled in build_daemon.spec)
 
     pct = _parse_rate_percent(rate)
-    rate_bucket = 2 if pct >= 40 else (1 if pct >= 15 else (-1 if pct <= -20 else 0))
+    rate_bucket = _rate_bucket(pct)
     word_count = len(re.findall(r"[^\W_]+", text, re.UNICODE))
     min_expected_bytes = 4800 if word_count >= 4 else 1200
 
@@ -484,6 +554,7 @@ def _synthesize_live_ws(text: str, model: str, voice: str, rate: str, key: str, 
         t0 = time.perf_counter()
         ws = None
         reused = False
+        prior_turns = 0
         try:
             now = time.monotonic()
             with _NARRATOR_LOCK:
@@ -493,11 +564,13 @@ def _synthesize_live_ws(text: str, model: str, voice: str, rate: str, key: str, 
                     and _NARRATOR_POOL["model"] == model
                     and _NARRATOR_POOL["voice"] == voice
                     and _NARRATOR_POOL["rate_bucket"] == rate_bucket
+                    and _NARRATOR_POOL["turns"] < _NARRATOR_MAX_TURNS
                     and (now - _NARRATOR_POOL["opened_at"]) < _NARRATOR_MAX_AGE_SEC
                     and (now - _NARRATOR_POOL["last_used_at"]) < _NARRATOR_MAX_IDLE_SEC
                 )
                 if same_cfg and attempt == 0:
                     ws = cand
+                    prior_turns = int(_NARRATOR_POOL["turns"] or 0)
                     _NARRATOR_POOL["ws"] = None
                     reused = True
                 elif cand is not None:
@@ -579,8 +652,9 @@ def _synthesize_live_ws(text: str, model: str, voice: str, rate: str, key: str, 
                 )
                 continue
 
-            # Park healthy socket back in pool for next utterance
-            if turn_done and ws is not None:
+            # Park healthy socket back in pool unless max-turns reached (prevents unbounded context growth)
+            next_turns = prior_turns + 1
+            if turn_done and ws is not None and next_turns < _NARRATOR_MAX_TURNS:
                 with _NARRATOR_LOCK:
                     prev = _NARRATOR_POOL["ws"]
                     _NARRATOR_POOL.update({
@@ -590,6 +664,7 @@ def _synthesize_live_ws(text: str, model: str, voice: str, rate: str, key: str, 
                         "rate_bucket": rate_bucket,
                         "opened_at": opened_at,
                         "last_used_at": time.monotonic(),
+                        "turns": next_turns,
                     })
                 ws = None
                 _close_ws_quiet(prev)
@@ -1141,10 +1216,13 @@ class GeminiByokLiveTranscribeStream:
 class GeminiByokLiveTalkSession:
     """Optional standalone full-duplex LiveTalk session backed by Gemini Live WS (BYOK)."""
 
-    def __init__(self, emit_event, model: str = "", voice: str = ""):
+    def __init__(self, emit_event, model: str = "", voice: str = "", session_gen: int = 1, playback_speed: float = 1.0):
         self.emit_event = emit_event
         self.model = normalize_live_model(model)
         self.voice = normalize_voice(voice)
+        self.session_gen = int(session_gen or 1)
+        self.playback_speed = float(playback_speed or 1.0)
+        self.started_at_ms = 0
         self.ws = None
         self.active = False
         self.mic_muted = False
@@ -1153,6 +1231,27 @@ class GeminiByokLiveTalkSession:
         self._thread = None
         self._lock = threading.Lock()
         self._last_usage = {}
+        self._user_seq = 0
+        self._voice_seq = 0
+        self._user_buf = ""
+        self._open_user_turn = False
+        self._open_voice_turn = False
+
+    def status_payload(self, state: str = "listening") -> dict:
+        return {
+            "success": True,
+            "active": bool(self.active),
+            "state": state,
+            "provider": "gemini_byok",
+            "model": self.model,
+            "voice": self.voice,
+            "muted": bool(self.mic_muted),
+            "speaker_muted": bool(self.speaker_muted),
+            "playback_speed": float(self.playback_speed),
+            "started_at_ms": int(self.started_at_ms),
+            "session_gen": int(self.session_gen),
+            "client_audio": True,
+        }
 
     def start(self) -> dict:
         import websocket
@@ -1197,16 +1296,12 @@ class GeminiByokLiveTalkSession:
                 return {"success": False, "error": f"Unexpected Gemini Live setup response: {str(ack)[:140]}"}
             self.ws = ws
             self.active = True
+            self.started_at_ms = int(time.time() * 1000)
             self._thread = threading.Thread(target=self._recv_loop, args=(key,), daemon=True, name="ByokLiveTalkRecv")
             self._thread.start()
-            self.emit_event({
-                "type": "status",
-                "state": "connected",
-                "provider": "gemini_byok",
-                "model": self.model,
-                "voice": self.voice,
-            })
-            return {"success": True, "active": True, "provider": "gemini_byok", "model": self.model, "voice": self.voice}
+            st = self.status_payload(state="listening")
+            self.emit_event({"type": "status", **{k: v for k, v in st.items() if k != "success"}})
+            return st
         except Exception as e:
             return {"success": False, "error": sanitize_error(e, key)}
 
@@ -1226,36 +1321,90 @@ class GeminiByokLiveTalkSession:
                 if not raw:
                     break
                 msg = json.loads(raw)
+                if isinstance(msg.get("error"), dict):
+                    self.emit_event({"type": "error", "error": sanitize_error(msg["error"].get("message") or str(msg["error"]), key), "session_gen": self.session_gen})
+                    break
                 if isinstance(msg.get("usageMetadata"), dict):
                     self._last_usage = msg["usageMetadata"]
                 sc = msg.get("serverContent") or {}
                 if sc.get("interrupted"):
-                    self.emit_event({"type": "clear_audio"})
+                    self.emit_event({"type": "clear_audio", "session_gen": self.session_gen})
                 in_tx = (sc.get("inputTranscription") or {}).get("text")
                 if in_tx:
-                    self.emit_event({"type": "user_speech", "text": in_tx, "is_final": False})
+                    if not self._open_user_turn:
+                        self._user_seq += 1
+                        self._user_buf = ""
+                        self._open_user_turn = True
+                        self._open_voice_turn = False
+                    self._user_buf = f"{self._user_buf}{in_tx}" if (self._user_buf and in_tx.startswith(" ")) else (f"{self._user_buf} {in_tx}".strip() if self._user_buf else in_tx.strip())
+                    self.emit_event({
+                        "type": "user_speech",
+                        "seq": self._user_seq,
+                        "text": self._user_buf,
+                        "interim": True,
+                        "session_gen": self.session_gen,
+                    })
                 out_tx = (sc.get("outputTranscription") or {}).get("text")
                 if out_tx:
-                    self.emit_event({"type": "voice_transcript", "text": out_tx, "is_final": False})
+                    if not self._open_voice_turn:
+                        self._voice_seq += 1
+                        self._open_voice_turn = True
+                        if self._open_user_turn and self._user_buf:
+                            self.emit_event({
+                                "type": "user_speech",
+                                "seq": self._user_seq,
+                                "text": self._user_buf,
+                                "interim": False,
+                                "session_gen": self.session_gen,
+                            })
+                        self._open_user_turn = False
+                    self.emit_event({
+                        "type": "voice_transcript",
+                        "seq": self._voice_seq,
+                        "text": out_tx,
+                        "session_gen": self.session_gen,
+                    })
                 for p in (sc.get("modelTurn") or {}).get("parts") or []:
                     inl = p.get("inlineData")
                     if inl and inl.get("data") and not self.speaker_muted:
-                        self.emit_event({"type": "voice_audio", "pcm_b64": inl["data"], "sample_rate": 24000})
-                if sc.get("turnComplete") and self._last_usage:
-                    u = self._last_usage
-                    self._last_usage = {}
-                    record_usage(
-                        self.model,
-                        int(u.get("promptTokenCount") or 0),
-                        int(u.get("responseTokenCount") or u.get("candidatesTokenCount") or 0),
-                        int(u.get("totalTokenCount") or 0),
-                    )
+                        self.emit_event({
+                            "type": "voice_audio",
+                            "pcm_b64": inl["data"],
+                            "sample_rate": 24000,
+                            "session_gen": self.session_gen,
+                        })
+                if sc.get("turnComplete"):
+                    if self._open_user_turn and self._user_buf:
+                        self.emit_event({
+                            "type": "user_speech",
+                            "seq": self._user_seq,
+                            "text": self._user_buf,
+                            "interim": False,
+                            "session_gen": self.session_gen,
+                        })
+                    self._open_user_turn = False
+                    self._open_voice_turn = False
+                    if self._last_usage:
+                        u = self._last_usage
+                        self._last_usage = {}
+                        record_usage(
+                            self.model,
+                            int(u.get("promptTokenCount") or 0),
+                            int(u.get("responseTokenCount") or u.get("candidatesTokenCount") or 0),
+                            int(u.get("totalTokenCount") or 0),
+                        )
         except Exception as e:
             if not self._stop.is_set():
-                self.emit_event({"type": "error", "error": sanitize_error(e, key)})
+                self.emit_event({"type": "error", "error": sanitize_error(e, key), "session_gen": self.session_gen})
         finally:
             self.active = False
-            self.emit_event({"type": "status", "state": "disconnected", "provider": "gemini_byok"})
+            self.emit_event({
+                "type": "status",
+                "active": False,
+                "state": "idle",
+                "provider": "gemini_byok",
+                "session_gen": self.session_gen,
+            })
 
     def send_mic_pcm(self, pcm_bytes: bytes) -> None:
         if not self.active or self.mic_muted or not pcm_bytes:
@@ -1279,14 +1428,27 @@ class GeminiByokLiveTalkSession:
     def send_text(self, text: str) -> dict:
         if not self.active or not text:
             return {"success": False, "error": "BYOK LiveTalk session is not active."}
+        clean = str(text).strip()
+        if not clean:
+            return {"success": False, "error": "Empty message."}
         with self._lock:
             ws = self.ws
             if ws is None:
                 return {"success": False, "error": "Socket unavailable."}
             try:
+                self._user_seq += 1
+                self._open_user_turn = False
+                self._open_voice_turn = False
+                self.emit_event({
+                    "type": "user_speech",
+                    "seq": self._user_seq,
+                    "text": clean,
+                    "interim": False,
+                    "session_gen": self.session_gen,
+                })
                 ws.send(json.dumps({
                     "clientContent": {
-                        "turns": [{"role": "user", "parts": [{"text": str(text)}]}],
+                        "turns": [{"role": "user", "parts": [{"text": clean}]}],
                         "turnComplete": True,
                     }
                 }))

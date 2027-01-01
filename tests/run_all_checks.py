@@ -3486,12 +3486,31 @@ def test_gemini_byok_service_and_routing():
     assert "gemini_byok_service.py" in wf_src, "Missing gemini_byok_service.py in build-windows.yml"
     for ep in ("/byok/status", "/byok/key", "/byok/test", "/byok/usage-reset", "/livetalk/mic-pcm"):
         assert ep in daemon_src, f"Missing daemon endpoint {ep}"
-    assert '"client_audio": True' in daemon_src, "start_byok_livetalk must return client_audio: True"
+    assert '"client_audio": True' in daemon_src or "status_payload(" in daemon_src, "start_byok_livetalk must return client_audio: True"
     assert "require('fs')" not in preload_src and "require('path')" not in preload_src
     assert 'id="byok-startup-modal"' in idx_src and 'id="card-byok-settings"' in idx_src
     assert 'value="gemini-byok"' in idx_src and 'value="gemini-byok"' in asst_src
     assert 'value="auto"' in asst_src
     assert "ob-tts-service" in idx_src and 'option value="auto"' in idx_src
+
+    # 6. Regression assertions for all 10 BYOK audit fixes + permanent startup dismiss
+    lt_src = open(os.path.join(ROOT_DIR, "ui", "livetalk.html"), encoding="utf-8").read()
+    assert "case 'caption':" in lt_src, "livetalk.html missing caption handler"
+    assert "GEMINI_LIVE_VOICES" in lt_src and "GEMINI_LIVE_MODELS" in lt_src
+    assert "syncLiveProviderControls" in lt_src
+    assert "Gemini Live" in lt_src
+
+    assert "activeByokSessionGen" in main_js and "flushByokMicQueue" in main_js
+    assert "broadcastByokStatusChanged" in main_js
+    assert "demoTimeoutMs = reqPayload.service === 'windows-native' ? 10000 : 28000" in main_js
+    assert "byok-status-changed" in preload_src and "onByokStatusChanged" in asst_src
+
+    assert "_NARRATOR_MAX_TURNS = 6" in open(os.path.join(ROOT_DIR, "gemini_byok_service.py"), encoding="utf-8").read()
+    assert "live_ws_ok" in open(os.path.join(ROOT_DIR, "gemini_byok_service.py"), encoding="utf-8").read()
+    assert "clear_gemini_cache" in open(os.path.join(ROOT_DIR, "edge_tts_service.py"), encoding="utf-8").read()
+    assert "byok_model_ns" in open(os.path.join(ROOT_DIR, "edge_tts_service.py"), encoding="utf-8").read()
+    assert "$0.75 text in / $3 audio in / $12 audio out" in idx_src
+    assert "byok-modal-dont-ask" not in idx_src, "Startup modal should permanently dismiss on skip/close without requiring a checkbox"
     print("[PASS] Gemini BYOK Vault (DPAPI), SMART Setup, Auto Fallback Chain & UI/Packaging Parity")
 
 

@@ -147,6 +147,11 @@ contextBridge.exposeInMainWorld('api', {
   onOpenUpdateView: (callback) => ipcRenderer.on('open-update-view', (_, state) => callback(state)),
   onOpenDashboardView: (callback) => ipcRenderer.on('open-dashboard-view', (_, view) => callback(view)),
   onStartAntigravityLogin: (callback) => ipcRenderer.on('start-antigravity-login', () => callback()),
+  onByokStatusChanged: (callback) => {
+    const fn = (_, st) => callback(st);
+    ipcRenderer.on('byok-status-changed', fn);
+    return () => ipcRenderer.removeListener('byok-status-changed', fn);
+  },
 
   // LiveTalk Real-Time Voice & Desktop Control
   openLiveTalk: (opts) => ipcRenderer.invoke('open-livetalk', opts),
