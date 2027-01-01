@@ -831,7 +831,7 @@ def _read_asar_version(asar_path: str) -> str:
             hdr = f.read(16)
             if len(hdr) < 16:
                 return ""
-            size_len, json_len = int.from_bytes(hdr[8:12], "little"), int.from_bytes(hdr[12:16], "little")
+            size_len, json_len = int.from_bytes(hdr[4:8], "little"), int.from_bytes(hdr[12:16], "little")
             if json_len <= 0 or json_len > 16 * 1024 * 1024:
                 return ""
             meta = json.loads(f.read(json_len).decode("utf-8", errors="replace")) or {}
@@ -2195,45 +2195,46 @@ def discover_server_with_meta(raise_on_error=True, auto_start=True, ignore_signe
                     if _is_loopback_tcp_open(_SPAWNED_LS_PORT, timeout=0.08) and _probe_https_port(_SPAWNED_LS_PORT, _SPAWNED_LS_TOKEN, timeout=0.6, scheme=eff_scheme):
                         return _SPAWNED_LS_PORT, _SPAWNED_LS_TOKEN, {"is_hub": False, "scheme": eff_scheme, "live_auth": None}
                     time.sleep(0.15)
-                if _SPAWNED_LS_PROC.poll() is None:
+                if _SPAWNED_LS_PROC.poll() is None and not raise_on_error:
                     return None, None, {}
 
             if (now_mono - _LAST_LS_SPAWN_TS) < _LS_SPAWN_COOLDOWN_SEC:
-                return None, None, {}
-
-            _LAST_LS_SPAWN_TS = now_mono
-            proc = start_language_server_process()
-            if proc and _SPAWNED_LS_PORT and _SPAWNED_LS_TOKEN:
-                port = _SPAWNED_LS_PORT
-                csrf_token = _SPAWNED_LS_TOKEN
-                eff_scheme = get_server_scheme(port, default="http")
-                start_poll = time.time()
-                while time.time() - start_poll < 8.0:
-                    if proc.poll() is not None:
-                        break
-                    time.sleep(0.12)
-                    if _is_loopback_tcp_open(port, timeout=0.06) and _probe_https_port(port, csrf_token, timeout=0.6, scheme=eff_scheme):
-                        proc_ct = None
-                        try:
-                            proc_ct = psutil.Process(proc.pid).create_time()
-                        except Exception:
-                            pass
-                        _save_server_cache(
-                            port,
-                            csrf_token,
-                            spawned_pid=proc.pid,
-                            is_hub=False,
-                            auth_fingerprint=local_auth.get("fingerprint") or "",
-                            scheme=eff_scheme,
-                            spawned_create_time=proc_ct,
-                        )
-                        _log(f"[LLM Refiner] Connected to isolated standalone language_server on {eff_scheme}://127.0.0.1:{port} in {time.time() - start_poll:.2f}s")
-                        return port, csrf_token, {"is_hub": False, "scheme": eff_scheme, "live_auth": None}
-                try:
-                    if proc.poll() is None:
-                        _kill_pid_tree_if_standalone(proc.pid)
-                except Exception:
-                    pass
+                if not raise_on_error:
+                    return None, None, {}
+            else:
+                _LAST_LS_SPAWN_TS = now_mono
+                proc = start_language_server_process()
+                if proc and _SPAWNED_LS_PORT and _SPAWNED_LS_TOKEN:
+                    port = _SPAWNED_LS_PORT
+                    csrf_token = _SPAWNED_LS_TOKEN
+                    eff_scheme = get_server_scheme(port, default="http")
+                    start_poll = time.time()
+                    while time.time() - start_poll < 8.0:
+                        if proc.poll() is not None:
+                            break
+                        time.sleep(0.12)
+                        if _is_loopback_tcp_open(port, timeout=0.06) and _probe_https_port(port, csrf_token, timeout=0.6, scheme=eff_scheme):
+                            proc_ct = None
+                            try:
+                                proc_ct = psutil.Process(proc.pid).create_time()
+                            except Exception:
+                                pass
+                            _save_server_cache(
+                                port,
+                                csrf_token,
+                                spawned_pid=proc.pid,
+                                is_hub=False,
+                                auth_fingerprint=local_auth.get("fingerprint") or "",
+                                scheme=eff_scheme,
+                                spawned_create_time=proc_ct,
+                            )
+                            _log(f"[LLM Refiner] Connected to isolated standalone language_server on {eff_scheme}://127.0.0.1:{port} in {time.time() - start_poll:.2f}s")
+                            return port, csrf_token, {"is_hub": False, "scheme": eff_scheme, "live_auth": None}
+                    try:
+                        if proc.poll() is None:
+                            _kill_pid_tree_if_standalone(proc.pid)
+                    except Exception:
+                        pass
 
     if raise_on_error:
         ag_info = detect_antigravity_installation(check_running_process=False)
@@ -2687,8 +2688,6 @@ def call_model_response(
                 return {"ok": False, "status": status, "grpcStatus": gs, "grpcMessage": err_txt}
             if data or len(raw) >= 5:
                 resp_text = (data.get("response") or "").strip()
-                if len(resp_text) >= 2 and resp_text[0] == resp_text[-1] and resp_text[0] in ('"', "'"):
-                    resp_text = resp_text[1:-1].strip()
                 return {
                     "ok": True,
                     "response": resp_text,
@@ -3065,7 +3064,7 @@ def polish_with_gemini(
         port, csrf_token = discover_server()
     except Exception as e:
         _log(f"[LLM Refiner] Discovery error: {e}; using deterministic cleanup fallback.")
-        return _fallback_cleanup(clean_input, app_name, window_title, hindi_mode=hindi_mode)
+        return _fallback_cleanup(clean_input, app_name, window_title, hindi_mode=hindi_mode, voice_commands=voice_commands)
 
     target_model = resolve_model_id(model, PRIMARY_MODEL)
 
@@ -3116,13 +3115,13 @@ def polish_with_gemini(
             out = resp_text.strip()
             if preset_mode == "flow" and _looks_like_unrequested_execution(clean_input, out):
                 _log("[LLM Refiner] Guard blocked unrequested execution/injection output in flow mode; using cleaned literal transcript.")
-                return _fallback_cleanup(clean_input, app_name, window_title, hindi_mode=hindi_mode)
+                return _fallback_cleanup(clean_input, app_name, window_title, hindi_mode=hindi_mode, voice_commands=voice_commands)
             if hindi_mode == "hinglish" and formatter.contains_devanagari(out):
                 out = formatter.transliterate_devanagari_to_hinglish(out)
             return out
 
     _log("[LLM Refiner] All AI refinement models failed; falling back to deterministic cleanup version.")
-    return _fallback_cleanup(clean_input, app_name, window_title, hindi_mode=hindi_mode)
+    return _fallback_cleanup(clean_input, app_name, window_title, hindi_mode=hindi_mode, voice_commands=voice_commands)
 
 
 def process_dictation_output(

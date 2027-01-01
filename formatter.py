@@ -2,7 +2,9 @@ import json
 import os
 import re
 import threading
+import uuid
 
+_VOCAB_WRITE_LOCK = threading.Lock()
 _VOCAB_CACHE_LOCK = threading.Lock()
 _VOCAB_CACHE = {
     "key": None,
@@ -90,14 +92,28 @@ def _compile_vocab_matcher(vocab: dict):
     return re.compile('|'.join(sub_patterns), flags=re.IGNORECASE), lookup
 
 
+def _write_default_vocabulary():
+    os.makedirs(DATA_DIR, exist_ok=True)
+    with _VOCAB_WRITE_LOCK:
+        tmp_path = f"{VOCAB_PATH}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:6]}.tmp"
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as fw:
+                json.dump(DEFAULT_VOCABULARY, fw, indent=2)
+            os.replace(tmp_path, VOCAB_PATH)
+        except Exception:
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except Exception:
+                pass
+            raise
+
+
 def load_vocabulary() -> dict:
     os.makedirs(DATA_DIR, exist_ok=True)
     if not os.path.exists(VOCAB_PATH):
         try:
-            tmp_path = f"{VOCAB_PATH}.{os.getpid()}.tmp"
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(DEFAULT_VOCABULARY, f, indent=2)
-            os.replace(tmp_path, VOCAB_PATH)
+            _write_default_vocabulary()
         except Exception:
             pass
         return DEFAULT_VOCABULARY.copy()
@@ -115,25 +131,33 @@ def load_vocabulary() -> dict:
     try:
         with open(VOCAB_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
-            if not data or not isinstance(data, dict) or len(data) == 0:
-                tmp_path = f"{VOCAB_PATH}.{os.getpid()}.tmp"
-                with open(tmp_path, "w", encoding="utf-8") as fw:
-                    json.dump(DEFAULT_VOCABULARY, fw, indent=2)
-                os.replace(tmp_path, VOCAB_PATH)
-                data = DEFAULT_VOCABULARY.copy()
-            pat, lkp = _compile_vocab_matcher(data)
-            try:
-                st2 = os.stat(abs_vocab)
-                with _VOCAB_CACHE_LOCK:
-                    _VOCAB_CACHE["key"] = (abs_vocab, st2.st_mtime_ns, st2.st_size)
-                    _VOCAB_CACHE["vocab"] = dict(data)
-                    _VOCAB_CACHE["pattern"] = pat
-                    _VOCAB_CACHE["lookup"] = lkp
-            except OSError:
-                pass
-            return dict(data)
+    except json.JSONDecodeError:
+        try:
+            _write_default_vocabulary()
+        except Exception:
+            pass
+        return DEFAULT_VOCABULARY.copy()
     except Exception:
         return DEFAULT_VOCABULARY.copy()
+
+    if not isinstance(data, dict):
+        try:
+            _write_default_vocabulary()
+        except Exception:
+            pass
+        data = DEFAULT_VOCABULARY.copy()
+
+    pat, lkp = _compile_vocab_matcher(data)
+    try:
+        st2 = os.stat(abs_vocab)
+        with _VOCAB_CACHE_LOCK:
+            _VOCAB_CACHE["key"] = (abs_vocab, st2.st_mtime_ns, st2.st_size)
+            _VOCAB_CACHE["vocab"] = dict(data)
+            _VOCAB_CACHE["pattern"] = pat
+            _VOCAB_CACHE["lookup"] = lkp
+    except OSError:
+        pass
+    return dict(data)
 
 def normalize_numbers_and_metrics(text: str) -> str:
     """Normalizes numbers, technical metrics, currencies, and dates."""
@@ -201,7 +225,7 @@ def clean_punctuation_and_flow(text: str) -> str:
 
     # 3. Ensure space after prose punctuation if missing without breaking filenames (.py), IPs (127.0.0.1), versions (v2.3.0), numbers (1,000), or times (12:30)
     text = re.sub(r'([?!])([A-Za-z])', r'\1 \2', text)
-    text = re.sub(r'(?<=[a-z]{2})\.([A-Z][a-z]+)', r'. \1', text)
+    text = re.sub(r'(?<=[a-z]{4})\.([A-Z][a-z]+)', r'. \1', text)
     text = re.sub(r'([,;])([A-Za-z])', r'\1 \2', text)
     text = re.sub(r'(?<=[A-Za-z]{2}):(?=[A-Za-z])', r': ', text)
 
@@ -293,12 +317,11 @@ def cleanup_transcript(raw_text: str, category: str = "Other Tasks", voice_comma
 
     text = raw_text.strip()
 
-    # 1. Strip isolated verbal hesitation fillers (um, uh, er, ah, hmm) without touching real words
+    # 1. Strip isolated verbal hesitation fillers (um, uh, er, ah, hmm) without touching real words or uppercase acronyms (UM, ER, AH)
     text = re.sub(
-        r'(?:^|(?<=[\s,;(]))(?:um+|uh+|hmm+|er+|ah+)(?:\s*,\s*|\s+(?=[A-Za-z0-9"\'\(\`])|(?=[.?!,;:\)\]]|$))',
+        r'(?:^|(?<=[\s,;(]))(?:[Uu]m+|[Uu]h+|[Hh]mm+|[Ee]r+|[Aa]h+)(?:\s*,\s*|\s+(?=[A-Za-z0-9"\'\(\`])|(?=[.?!,;:\)\]]|$))',
         '',
         text,
-        flags=re.IGNORECASE,
     )
     text = re.sub(r'^\s*[,;:]+\s*', '', text)
     text = re.sub(r',\s*,+', ',', text)

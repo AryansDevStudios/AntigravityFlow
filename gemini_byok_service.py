@@ -24,11 +24,13 @@ import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import wave
 
 import crypto_audio
 import db
+import formatter
 
 GOOGLE_AI_STUDIO_URL = "https://aistudio.google.com/apikey"
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
@@ -345,7 +347,7 @@ def test_api_key(candidate_key: str | None = None) -> dict:
                 if name:
                     found.add(name)
             tok = data.get("nextPageToken")
-            url = f"{GEMINI_API_BASE}/models?pageSize=200&pageToken={tok}" if tok else None
+            url = f"{GEMINI_API_BASE}/models?pageSize=200&pageToken={urllib.parse.quote(str(tok), safe='')}" if tok else None
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace")
         try:
@@ -523,6 +525,7 @@ def _synthesize_live_ws(text: str, model: str, voice: str, rate: str, key: str, 
         prior_turns = 0
         try:
             now = time.monotonic()
+            opened_at = 0.0
             with _NARRATOR_LOCK:
                 cand = _NARRATOR_POOL["ws"]
                 same_cfg = (
@@ -537,6 +540,7 @@ def _synthesize_live_ws(text: str, model: str, voice: str, rate: str, key: str, 
                 if same_cfg and attempt == 0:
                     ws = cand
                     prior_turns = int(_NARRATOR_POOL["turns"] or 0)
+                    opened_at = _NARRATOR_POOL["opened_at"] or now
                     _NARRATOR_POOL["ws"] = None
                     reused = True
                 elif cand is not None:
@@ -567,8 +571,6 @@ def _synthesize_live_ws(text: str, model: str, voice: str, rate: str, key: str, 
                 if "setupComplete" not in ack:
                     raise RuntimeError(f"Unexpected Gemini Live setup response: {str(ack)[:160]}")
                 opened_at = time.monotonic()
-            else:
-                opened_at = _NARRATOR_POOL["opened_at"] or time.monotonic()
 
             ws.settimeout(4.5)
             ws.send(json.dumps({
@@ -610,12 +612,17 @@ def _synthesize_live_ws(text: str, model: str, voice: str, rate: str, key: str, 
                     turn_done = True
                     break
 
-            if len(pcm_buf) < min_expected_bytes:
+            if not turn_done or len(pcm_buf) < min_expected_bytes:
                 _close_ws_quiet(ws)
                 ws = None
-                last_err = RuntimeError(
-                    f"{model} returned incomplete audio ({len(pcm_buf)} bytes for {word_count} words)"
-                )
+                if not turn_done and pcm_buf:
+                    last_err = RuntimeError(
+                        f"{model} returned incomplete audio without turnComplete ({len(pcm_buf)} bytes for {word_count} words)"
+                    )
+                else:
+                    last_err = RuntimeError(
+                        f"{model} returned incomplete audio ({len(pcm_buf)} bytes for {word_count} words)"
+                    )
                 continue
 
             # Park healthy socket back in pool unless max-turns reached (prevents unbounded context growth)
@@ -779,14 +786,15 @@ def synthesize_speech(
     return _synthesize_sse_tts(clean_text, chosen_model, chosen_voice, rate, key, timeout=timeout)
 
 
-def build_transcribe_setup(model: str, smart_mode: bool = True, vocabulary: list | None = None) -> dict:
+def build_transcribe_setup(model: str, smart_mode: bool = True, vocabulary: list | dict | None = None) -> dict:
     """Builds the WebSocket setup payload for Gemini Transcribe Live models."""
     iat = {}
     if smart_mode:
         iat["mode"] = "SMART"
     terms = []
     seen = set()
-    for item in (vocabulary or []):
+    vocab_items = vocabulary.values() if isinstance(vocabulary, dict) else (vocabulary or [])
+    for item in vocab_items:
         if isinstance(item, dict):
             candidates = [item.get("replacement"), item.get("term"), item.get("word")]
         else:
@@ -822,7 +830,7 @@ def transcribe_pcm_live(
     sample_rate: int = 16000,
     model: str = "",
     smart_mode: bool | None = None,
-    vocabulary: list | None = None,
+    vocabulary: list | dict | None = None,
     timeout: float = 20.0,
 ) -> dict:
     """Transcribes 16kHz mono int16 PCM via Gemini Transcribe Live WebSocket (SMART + customVocabulary)."""
@@ -842,9 +850,9 @@ def transcribe_pcm_live(
     use_smart = bool(cfg.get("byok_stt_smart_mode", True)) if smart_mode is None else bool(smart_mode)
     if vocabulary is None:
         try:
-            vocabulary = db.get_vocabulary()
+            vocabulary = formatter.load_vocabulary()
         except Exception:
-            vocabulary = []
+            vocabulary = {}
 
     t0 = time.perf_counter()
     ws = None
@@ -924,7 +932,7 @@ class GeminiByokLiveTranscribeStream:
         on_partial=None,
         model: str = "",
         smart_mode: bool | None = None,
-        vocabulary: list | None = None,
+        vocabulary: list | dict | None = None,
         sample_rate: int = 16000,
     ):
         try:
@@ -936,9 +944,9 @@ class GeminiByokLiveTranscribeStream:
         self.smart_mode = bool(cfg.get("byok_stt_smart_mode", True)) if smart_mode is None else bool(smart_mode)
         if vocabulary is None:
             try:
-                vocabulary = db.get_vocabulary()
+                vocabulary = formatter.load_vocabulary()
             except Exception:
-                vocabulary = []
+                vocabulary = {}
         self.vocabulary = vocabulary
         self.sample_rate = int(sample_rate or 16000)
 

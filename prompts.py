@@ -276,10 +276,10 @@ def get_livetalk_system_prompt(cfg: dict = None) -> str:
     """Returns the LiveTalk conversational voice & desktop control instruction."""
     c = cfg or {}
     lang_hint = ""
-    hinglish_mode = str(c.get("hindi_output_script") or "hinglish").strip().lower()
+    hinglish_mode = str(c.get("dictation_hindi_mode") or "hinglish").strip().lower()
     if hinglish_mode == "devanagari":
         lang_hint = "\nWhen speaking or writing Hindi, prefer clean Devanagari script."
-    elif hinglish_mode == "translate_english":
+    elif hinglish_mode in ("english", "translate_english"):
         lang_hint = "\nIf the user speaks Hindi/Hinglish, understand it and reply concisely in clear English."
     elif hinglish_mode == "hinglish":
         lang_hint = "\nIf the user speaks Hindi/Hinglish, you may reply naturally in conversational Hinglish (Roman script) or English."

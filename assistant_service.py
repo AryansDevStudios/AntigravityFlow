@@ -1737,8 +1737,20 @@ def call_language_server_rpc(method: str, payload: dict, timeout: float = 35.0) 
             print(f"[LanguageServer] RPC {method} gRPC error status={gs}: {gm[:140]}")
             return {}
         if len(raw) >= 5:
-            length = int.from_bytes(raw[1:5], "big")
-            return json.loads(raw[5:5+length].decode("utf-8"))
+            pos = 0
+            n = len(raw)
+            while pos + 5 <= n:
+                flag = raw[pos]
+                length = int.from_bytes(raw[pos + 1:pos + 5], "big")
+                pos += 5
+                if length < 0 or pos + length > n:
+                    break
+                payload = raw[pos:pos + length]
+                pos += length
+                if flag & 0x80:
+                    continue
+                if flag == 0:
+                    return json.loads(payload.decode("utf-8"))
     except Exception as e:
         print(f"[LanguageServer] RPC error for {method}: {e}")
     finally:
@@ -3250,8 +3262,6 @@ def _run_assistant_agent_loop(
         served_model = res_obj.get("servedModel") or served_model
 
     final_resp = (current_resp or "").strip()
-    if len(final_resp) >= 2 and final_resp[0] == final_resp[-1] and final_resp[0] in ('"', "'"):
-        final_resp = final_resp[1:-1].strip()
     if not final_resp and steps_executed:
         last_st = steps_executed[-1]
         if last_st.get("type") == "denied":

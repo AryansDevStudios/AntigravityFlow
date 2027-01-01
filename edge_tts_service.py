@@ -520,16 +520,24 @@ def get_demo_audio(voice: str = "", rate: str = "+0%", service: str = None) -> d
             if gemini_byok_service.has_api_key():
                 g_voices = gemini_byok_service.BYOK_VOICES
                 req_g = (voice or "").strip()
-                matched_g = next((v for v in g_voices if v["id"].lower() == req_g.lower()), g_voices[0])
-                res_g = synthesize_text(
-                    matched_g["sample"],
-                    voice=matched_g["id"],
-                    rate=rate,
-                    allow_fallback=(norm_svc == "auto"),
-                    service="gemini-byok",
+                matched_g = next((v for v in g_voices if v["id"].lower() == req_g.lower()), None)
+                explicit_non_byok_edge = (
+                    norm_svc == "auto"
+                    and bool(req_g)
+                    and matched_g is None
+                    and ("-" in req_g or req_g.lower().endswith("neural"))
                 )
-                if res_g.get("success") or norm_svc == "gemini-byok":
-                    return res_g
+                if not explicit_non_byok_edge:
+                    chosen_g = matched_g or g_voices[0]
+                    res_g = synthesize_text(
+                        chosen_g["sample"],
+                        voice=chosen_g["id"],
+                        rate=rate,
+                        allow_fallback=(norm_svc == "auto"),
+                        service="gemini-byok",
+                    )
+                    if res_g.get("success") or norm_svc == "gemini-byok":
+                        return res_g
         except Exception:
             if norm_svc == "gemini-byok":
                 return {"success": False, "error": "Gemini BYOK TTS unavailable"}

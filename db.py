@@ -1760,9 +1760,11 @@ def save_assistant_turn(
                     (conv_id,),
                 ).fetchone()
 
+                encrypt_on = _should_encrypt_text_history()
                 resolved_title = (title or "").strip()
                 if row:
-                    resolved_title = resolved_title or row["title"] or _derive_conversation_title(user_text)
+                    existing_title = _unprotect_row_fields({"title": row["title"] or ""}, ("title",)).get("title", "")
+                    resolved_title = resolved_title or existing_title or _derive_conversation_title(user_text)
                     created_at = row["created_at"] or now_ms
                 else:
                     resolved_title = resolved_title or _derive_conversation_title(user_text)
@@ -1770,7 +1772,7 @@ def save_assistant_turn(
 
                 preview_src = (assistant_text or user_text or "").strip()
                 last_preview = re.sub(r"\s+", " ", preview_src)[:140]
-                encrypt_on = _should_encrypt_text_history()
+                stored_title = _protect_if_enabled(resolved_title, encrypt_on)
                 stored_preview = _protect_if_enabled(last_preview, encrypt_on)
 
                 conn.execute(
@@ -1781,6 +1783,7 @@ def save_assistant_turn(
                     ) VALUES (?, ?, ?, ?, ?, ?, COALESCE((SELECT pinned FROM assistant_conversations WHERE id = ?), 0),
                               0, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
+                        title = CASE WHEN TRIM(assistant_conversations.title) = '' THEN excluded.title ELSE assistant_conversations.title END,
                         model_id = CASE WHEN excluded.model_id != '' THEN excluded.model_id ELSE assistant_conversations.model_id END,
                         mode = CASE WHEN excluded.mode != '' THEN excluded.mode ELSE assistant_conversations.mode END,
                         execution_mode = CASE WHEN excluded.execution_mode != '' THEN excluded.execution_mode ELSE assistant_conversations.execution_mode END,
@@ -1790,7 +1793,7 @@ def save_assistant_turn(
                     """,
                     (
                         conv_id,
-                        resolved_title,
+                        stored_title,
                         model_id or "",
                         mode or "general",
                         execution_mode or "unrestricted",
@@ -1911,6 +1914,9 @@ def list_assistant_conversations(limit: int = 0, search: str = "") -> list:
             if q:
                 like = f"%{q}%"
                 match_expr = _build_fts5_match_expr(q)
+                encrypt_on = _should_encrypt_text_history()
+                rows = []
+                fts_ok = False
                 if match_expr:
                     try:
                         sql = """
@@ -1922,27 +1928,30 @@ def list_assistant_conversations(limit: int = 0, search: str = "") -> list:
                                OR id IN (SELECT DISTINCT conversation_id FROM assistant_fts WHERE assistant_fts MATCH ?)
                             ORDER BY pinned DESC, updated_at DESC
                         """
-                        if norm_limit is not None:
+                        if norm_limit is not None and not encrypt_on:
                             cur.execute(sql + "\nLIMIT ?", (like, like, match_expr, norm_limit))
                         else:
                             cur.execute(sql, (like, like, match_expr))
-                        rows = [_unprotect_row_fields(dict(r), ("last_preview",)) for r in cur.fetchall()]
+                        rows = [_unprotect_row_fields(dict(r), ("title", "last_preview")) for r in cur.fetchall()]
                         for r in rows:
                             r["pinned"] = bool(r.get("pinned"))
-                        return rows
+                        if not encrypt_on:
+                            return rows
+                        fts_ok = True
                     except Exception:
                         pass
-                sql2 = """
-                    SELECT id, title, model_id, mode, execution_mode, account_email,
-                           pinned, message_count, last_preview, created_at, updated_at
-                    FROM assistant_conversations
-                    WHERE title LIKE ? OR last_preview LIKE ?
-                    ORDER BY pinned DESC, updated_at DESC
-                """
-                if norm_limit is not None:
-                    cur.execute(sql2 + "\nLIMIT ?", (like, like, norm_limit))
-                else:
+                if not fts_ok:
+                    sql2 = """
+                        SELECT id, title, model_id, mode, execution_mode, account_email,
+                               pinned, message_count, last_preview, created_at, updated_at
+                        FROM assistant_conversations
+                        WHERE title LIKE ? OR last_preview LIKE ?
+                        ORDER BY pinned DESC, updated_at DESC
+                    """
                     cur.execute(sql2, (like, like))
+                    rows = [_unprotect_row_fields(dict(r), ("title", "last_preview")) for r in cur.fetchall()]
+                    for r in rows:
+                        r["pinned"] = bool(r.get("pinned"))
             else:
                 sql3 = """
                     SELECT id, title, model_id, mode, execution_mode, account_email,
@@ -1954,9 +1963,9 @@ def list_assistant_conversations(limit: int = 0, search: str = "") -> list:
                     cur.execute(sql3 + "\nLIMIT ?", (norm_limit,))
                 else:
                     cur.execute(sql3)
-            rows = [_unprotect_row_fields(dict(r), ("last_preview",)) for r in cur.fetchall()]
-            for r in rows:
-                r["pinned"] = bool(r.get("pinned"))
+                rows = [_unprotect_row_fields(dict(r), ("title", "last_preview")) for r in cur.fetchall()]
+                for r in rows:
+                    r["pinned"] = bool(r.get("pinned"))
             if q:
                 # Ensure encrypted conversations & message previews also match search in Python
                 q_low = q.lower()
@@ -1969,7 +1978,7 @@ def list_assistant_conversations(limit: int = 0, search: str = "") -> list:
                     ORDER BY pinned DESC, updated_at DESC
                     """
                 )
-                all_rows = [_unprotect_row_fields(dict(r), ("last_preview",)) for r in cur.fetchall()]
+                all_rows = [_unprotect_row_fields(dict(r), ("title", "last_preview")) for r in cur.fetchall()]
                 for r in all_rows:
                     r["pinned"] = bool(r.get("pinned"))
                     if r["id"] in existing_ids:
@@ -1988,6 +1997,7 @@ def list_assistant_conversations(limit: int = 0, search: str = "") -> list:
                             rows.append(r)
                             existing_ids.add(r["id"])
                             break
+                rows.sort(key=lambda r: (not bool(r.get("pinned")), -(r.get("updated_at") or 0)))
                 if norm_limit is not None:
                     rows = rows[:norm_limit]
             return rows
@@ -2018,7 +2028,7 @@ def get_assistant_conversation(conversation_id: str, include_media_data_urls: bo
             if not conv_row:
                 return None
 
-            conv = _unprotect_row_fields(dict(conv_row), ("last_preview",))
+            conv = _unprotect_row_fields(dict(conv_row), ("title", "last_preview"))
             conv["pinned"] = bool(conv.get("pinned"))
 
             msg_rows = conn.execute(
@@ -2083,6 +2093,7 @@ def rename_assistant_conversation(conversation_id: str, new_title: str) -> bool:
     clean_title = re.sub(r"\s+", " ", (new_title or "").strip())[:100]
     if not conv_id or not clean_title:
         return False
+    stored_title = _protect_if_enabled(clean_title, _should_encrypt_text_history())
     with _DB_LOCK:
         init_db()
         conn = get_db()
@@ -2090,7 +2101,7 @@ def rename_assistant_conversation(conversation_id: str, new_title: str) -> bool:
             with conn:
                 cur = conn.execute(
                     "UPDATE assistant_conversations SET title = ? WHERE id = ?",
-                    (clean_title, conv_id),
+                    (stored_title, conv_id),
                 )
             return cur.rowcount > 0
         finally:
