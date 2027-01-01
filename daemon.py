@@ -185,7 +185,9 @@ _CLI_SUBCOMMANDS = {
     "macro-get", "macros-get", "macro-save", "macros-save",
     "macro-delete", "macros-delete", "macro-expand", "macros-expand",
     "query", "models", "search", "exec", "screenshot", "paste", "refine",
-    "tts-synth", "tts-demo", "tts-voices", "antigravity-status", "audio-devices", "autostart-sync"
+    "tts-synth", "tts-demo", "tts-voices", "antigravity-status", "audio-devices", "autostart-sync",
+    "approval-resolve", "conversations-list", "conversation-get",
+    "conversation-rename", "conversation-pin", "conversation-delete", "conversations-clear",
 }
 _IS_CLI_MODE = len(sys.argv) > 1 and sys.argv[1].lower() in _CLI_SUBCOMMANDS
 _CLI_JSON_STDOUT = sys.stdout
@@ -1428,12 +1430,27 @@ def _dispatch_desktop_http(req_path: str, payload: dict = None, qs: dict = None,
             dry_run=bool(data.get("dry_run", False)),
         )
     if req_path == "/desktop/system":
+        sys_action = _q_str("action", _q_str("command", "status"))
+        sys_mode = _q_str("mode", "").strip().lower()
+        sys_target = _q_str("target", "").strip()
+        sys_panel = _q_str("panel", "")
+        sys_window = _q_str("window_title", _q_str("title", _q_str("window", "")))
+        act_norm = sys_action.strip().lower().replace("-", "_").replace(" ", "_")
+        if act_norm in ("set_theme", "theme") and sys_mode in ("dark", "light"):
+            sys_action = "dark_mode" if sys_mode == "dark" else "light_mode"
+        if not sys_panel:
+            if sys_mode and act_norm in ("set_theme", "theme"):
+                sys_panel = sys_mode
+            elif sys_target and act_norm in ("open_panel", "panel"):
+                sys_panel = sys_target
+        if not sys_window and sys_target and act_norm not in ("open_panel", "panel"):
+            sys_window = sys_target
         return 200, desktop_control.system_control(
-            action=_q_str("action", _q_str("command", "status")),
+            action=sys_action,
             level=data.get("level"),
             delta=data.get("delta"),
-            panel=_q_str("panel", ""),
-            window_title=_q_str("window_title", _q_str("title", "")),
+            panel=sys_panel,
+            window_title=sys_window,
             dry_run=bool(data.get("dry_run", False)),
         )
     if req_path == "/desktop/livetalk":
@@ -1763,7 +1780,21 @@ def start_daemon_control_server(daemon_instance, port=48198):
             parsed_url = urlparse(self.path)
             req_path = parsed_url.path
             try:
-                length = int(self.headers.get('Content-Length', 0) or 0)
+                raw_cl = self.headers.get('Content-Length')
+                try:
+                    length = int(raw_cl) if raw_cl not in (None, '') else 0
+                except (TypeError, ValueError):
+                    self.close_connection = True
+                    self._send_json(400, {"success": False, "error": "Invalid Content-Length header"})
+                    return
+                if length < 0:
+                    self.close_connection = True
+                    self._send_json(400, {"success": False, "error": "Negative Content-Length header"})
+                    return
+                if length > 25 * 1024 * 1024:
+                    self.close_connection = True
+                    self._send_json(413, {"success": False, "error": "Request body too large"})
+                    return
                 body = self.rfile.read(length) if length > 0 else b'{}'
                 data = json.loads(body.decode('utf-8') or '{}')
                 if req_path in ("/status", "/health"):
@@ -1889,13 +1920,20 @@ def start_daemon_control_server(daemon_instance, port=48198):
                     self.send_header('Cache-Control', 'no-cache')
                     self.end_headers()
                     write_lock = threading.Lock()
+                    cancel_event = threading.Event()
 
                     def _emit_ndjson(evt):
+                        if cancel_event.is_set():
+                            return
                         try:
                             chunk = (json.dumps(evt, ensure_ascii=False) + "\n").encode('utf-8')
                             with write_lock:
+                                if cancel_event.is_set():
+                                    return
                                 self.wfile.write(chunk)
                                 self.wfile.flush()
+                        except (BrokenPipeError, ConnectionResetError, OSError):
+                            cancel_event.set()
                         except Exception:
                             pass
 
@@ -1912,6 +1950,7 @@ def start_daemon_control_server(daemon_instance, port=48198):
                                 enable_web_search=data.get("enable_web_search") or data.get("web_search", False),
                                 mode=data.get("mode"),
                                 on_event=_emit_ndjson,
+                                cancel_event=cancel_event,
                             )
                         else:
                             res = assistant_service.resolve_assistant_approval(
@@ -1920,9 +1959,11 @@ def start_daemon_control_server(daemon_instance, port=48198):
                                 edited_command=data.get("edited_command"),
                                 on_event=_emit_ndjson,
                             )
-                        _emit_ndjson({"type": "final", "result": res})
+                        if not cancel_event.is_set():
+                            _emit_ndjson({"type": "final", "result": res})
                     except Exception as stream_err:
-                        _emit_ndjson({"type": "final", "result": {"success": False, "error": str(stream_err)}})
+                        if not cancel_event.is_set():
+                            _emit_ndjson({"type": "final", "result": {"success": False, "error": str(stream_err)}})
                     return
                 elif req_path == "/assistant/query":
                     import assistant_service
@@ -5077,7 +5118,8 @@ class DictationDaemon:
             self.cfg = db.load_config()
             try:
                 if os.path.exists(db.CONFIG_PATH):
-                    self._last_config_mtime = os.path.getmtime(db.CONFIG_PATH)
+                    st = os.stat(db.CONFIG_PATH)
+                    self._last_config_mtime = (st.st_mtime_ns, st.st_size)
             except Exception:
                 pass
             self.toggle_hotkey = self.cfg.get("toggle_hotkey", self.cfg.get("hotkey", "windows+alt+h"))

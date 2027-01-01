@@ -400,23 +400,44 @@ def resolve_plan_model_int(model_id: str) -> int:
             from google.protobuf import descriptor_pb2
             ls_path = llm_refiner._find_installed_antigravity_binary() if hasattr(llm_refiner, "_find_installed_antigravity_binary") else ""
             if ls_path and os.path.exists(ls_path):
-                blob = open(ls_path, "rb").read()
-                pos = blob.find(b"codeium_common.proto")
-                if pos != -1:
-                    for back in range(max(0, pos - 80), pos):
-                        if blob[back] == 0x0A:
-                            fd = descriptor_pb2.FileDescriptorProto()
-                            try:
-                                # Best effort bounded parse around descriptor header
-                                fd.ParseFromString(blob[back:back + 65000])
-                            except Exception:
-                                pass
-                            for e in fd.enum_type:
-                                if e.name == "Model":
-                                    cached = {v.name: v.number for v in e.value}
-                                    break
-                            if cached:
+                needle = b"codeium_common.proto"
+                chunk_size = 4 * 1024 * 1024
+                lookback = 80
+                window_size = 65000
+                overlap = lookback + len(needle)
+                tail = b""
+                with open(ls_path, "rb") as f:
+                    while not cached:
+                        chunk = f.read(chunk_size)
+                        if not chunk:
+                            break
+                        buf = tail + chunk
+                        search_from = 0
+                        while not cached:
+                            pos = buf.find(needle, search_from)
+                            if pos == -1:
                                 break
+                            need_extra = (pos + window_size) - len(buf)
+                            if need_extra > 0:
+                                extra = f.read(need_extra)
+                                if extra:
+                                    buf += extra
+                            for back in range(max(0, pos - lookback), pos):
+                                if buf[back] == 0x0A:
+                                    fd = descriptor_pb2.FileDescriptorProto()
+                                    try:
+                                        # Best effort bounded parse around descriptor header
+                                        fd.ParseFromString(buf[back:back + window_size])
+                                    except Exception:
+                                        pass
+                                    for e in fd.enum_type:
+                                        if e.name == "Model":
+                                            cached = {v.name: v.number for v in e.value}
+                                            break
+                                    if cached:
+                                        break
+                            search_from = pos + len(needle)
+                        tail = buf[-overlap:] if len(buf) > overlap else buf
             resolve_plan_model_int._desc_cache = cached
         if raw in cached:
             return int(cached[raw])
@@ -685,11 +706,35 @@ try {
         }
         { $_ -in @("system", "os", "brightness", "theme", "panel") } {
             $sact = [string](Get-Opt @("action", "command") $(if ($pos.Count -ge 1) { $pos[0] } else { "brightness_status" }))
+            $actNorm = ($sact.Trim().ToLowerInvariant() -replace '[-\s]+', '_')
             $p = @{ action = $sact }
             if ($opts.ContainsKey("level")) { $p["level"] = [double]$opts["level"] }
             elseif ($pos.Count -ge 2 -and $pos[1] -match '^-?\d+(\.\d+)?$') { $p["level"] = [double]$pos[1] }
-            if ($opts.ContainsKey("mode")) { $p["mode"] = [string]$opts["mode"] }
-            if ($opts.ContainsKey("target")) { $p["target"] = [string]$opts["target"] }
+            if ($opts.ContainsKey("delta")) { $p["delta"] = [double]$opts["delta"] }
+            if ($opts.ContainsKey("panel")) { $p["panel"] = [string]$opts["panel"] }
+            $winVal = Get-Opt @("window", "windowtitle") $null
+            if ($null -ne $winVal -and [string]$winVal -ne "") { $p["window_title"] = [string]$winVal }
+            if ($opts.ContainsKey("dryrun")) { $p["dry_run"] = (Get-BoolOpt @("dryrun") $false) }
+            if ($opts.ContainsKey("mode")) {
+                $modeVal = ([string]$opts["mode"]).Trim()
+                $p["mode"] = $modeVal
+                $modeLow = $modeVal.ToLowerInvariant()
+                if ($actNorm -in @("set_theme", "theme") -and $modeLow -in @("dark", "light")) {
+                    $p["action"] = if ($modeLow -eq "dark") { "dark_mode" } else { "light_mode" }
+                }
+                if (-not $p.ContainsKey("panel") -and $actNorm -in @("set_theme", "theme")) {
+                    $p["panel"] = $modeLow
+                }
+            }
+            if ($opts.ContainsKey("target")) {
+                $targetVal = ([string]$opts["target"]).Trim()
+                $p["target"] = $targetVal
+                if ($actNorm -in @("open_panel", "panel") -and -not $p.ContainsKey("panel")) {
+                    $p["panel"] = $targetVal
+                } elseif ($actNorm -notin @("open_panel", "panel") -and -not $p.ContainsKey("window_title")) {
+                    $p["window_title"] = $targetVal
+                }
+            }
             Call-Flow "POST" "/desktop/system" $p
         }
         { $_ -in @("end", "end-call", "endcall", "close-call") } {
@@ -830,7 +875,7 @@ def _build_livetalk_workspace_rules(flow_script_path: str) -> str:
         "## CLI Fallback: `flow.ps1`\n"
         f"If MCP tools are temporarily unavailable, use `{ps_prefix} <command>` instead of writing custom scripts:\n"
         "- `inspect [-Title \"...\"]` | `elements -Title \"Taskbar\"` | `camera` | `launch -Target \"...\"`\n"
-        "- `sound -Action set_volume -Flow output -Level 50` | `sound -Action app_volume -App brave.exe -Level 80` | `system -Action set_brightness -Level 60` | `system -Action set_theme -Mode dark`\n"
+        "- `sound -Action set_volume -Flow output -Level 50` | `sound -Action app_volume -App brave.exe -Level 80` | `system -Action set_brightness -Level 60` | `system -Action set_theme -Mode dark` | `system -Action open_panel -Panel sound` | `system -Action change_brightness -Delta 10 -DryRun` | `system -Action snap_left -Window \"Chrome\"`\n"
         "- `click -Name \"...\" -Window \"Brave\"` OR `click -Id 3` OR `click -X 310 -Y 420 [-Double] [-Right]`\n"
         "- `drag` / `select` / `scroll` / `type` / `paste` / `hotkey` / `focus` / `close-window` / `media` / `end` / `new-chat` / `seq -Json '[...]'`\n\n"
         "## Mandatory Speed & Accuracy Rules\n"

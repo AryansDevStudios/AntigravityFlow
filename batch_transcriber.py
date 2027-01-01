@@ -148,16 +148,19 @@ def _transcribe_single_segment(
 
         def stream_reader():
             nonlocal session_id
-            for msg in parse_grpc_web_stream(res_stream):
-                if isinstance(msg, dict):
-                    if "ready" in msg:
-                        session_id = (msg.get("ready") or {}).get("sessionId")
-                        session_ready_event.set()
-                    elif "transcription" in msg:
-                        accumulator.process_message(msg)
-                    elif "complete" in msg:
-                        accumulator.finalize_current()
-                        complete_event.set()
+            try:
+                for msg in parse_grpc_web_stream(res_stream):
+                    if isinstance(msg, dict):
+                        if "ready" in msg:
+                            session_id = (msg.get("ready") or {}).get("sessionId")
+                            session_ready_event.set()
+                        elif "transcription" in msg:
+                            accumulator.process_message(msg)
+                        elif "complete" in msg:
+                            accumulator.finalize_current()
+                            complete_event.set()
+            finally:
+                complete_event.set()
 
         reader_thread = threading.Thread(target=stream_reader, daemon=True)
         reader_thread.start()

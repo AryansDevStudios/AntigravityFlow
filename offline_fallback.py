@@ -14,9 +14,13 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import wave
 
 import numpy as np
+
+_WHISPER_MODEL_LOCK = threading.Lock()
+_WHISPER_MODEL = None
 
 
 def _ps_hidden_flags() -> int:
@@ -60,7 +64,11 @@ def _try_whisper_offline(pcm_data: bytes, sample_rate: int = 16000) -> str:
         audio = np.frombuffer(pcm_data, dtype=np.int16).astype(np.float32) / 32768.0
         if len(audio) < int(sample_rate * 0.25):
             return ""
-        model = WhisperModel("tiny.en", device="cpu", compute_type="int8")
+        global _WHISPER_MODEL
+        with _WHISPER_MODEL_LOCK:
+            if _WHISPER_MODEL is None:
+                _WHISPER_MODEL = WhisperModel("tiny.en", device="cpu", compute_type="int8")
+            model = _WHISPER_MODEL
         segments, _info = model.transcribe(audio, beam_size=1, vad_filter=True)
         return " ".join(s.text.strip() for s in segments if s.text and s.text.strip()).strip()
     except Exception:

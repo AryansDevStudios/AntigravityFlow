@@ -41,28 +41,52 @@ def retranscribe(item_id: int):
     if not pcm_data:
         raise ValueError("Decrypted audio is empty")
 
-    port, csrf_token = discover_server()
-    if not port or not csrf_token:
-        raise RuntimeError("Google Antigravity server is unavailable or signed out.")
     cfg = db.load_config()
+    final_text = ""
+    byok_error = ""
+    stt_provider = str(cfg.get("stt_provider") or "antigravity").strip().lower()
+    if stt_provider == "gemini_byok":
+        try:
+            import gemini_byok_service
+            byok_res = gemini_byok_service.transcribe_pcm_live(
+                pcm_data,
+                sample_rate=16000,
+                model=str(cfg.get("byok_stt_model") or "gemini-transcribe-live-1"),
+                smart_mode=bool(cfg.get("byok_stt_smart_mode", True)),
+            )
+            if byok_res.get("success") and str(byok_res.get("text") or "").strip():
+                final_text = str(byok_res.get("text") or "").strip()
+            else:
+                byok_error = str(byok_res.get("error") or "").strip()
+        except Exception as e:
+            byok_error = str(e).strip()
 
-    # Determine context cascade if enabled
-    cascade_id = ""
-    if cfg.get("enable_context_cascade", True):
-        cascade_id = context_peeker.get_active_cascade_id(port, csrf_token)
+    if not final_text:
+        port, csrf_token = discover_server()
+        if not port or not csrf_token:
+            if stt_provider == "gemini_byok":
+                raise RuntimeError(
+                    byok_error or "Gemini BYOK transcription returned no text and Google Antigravity server is unavailable or signed out."
+                )
+            raise RuntimeError("Google Antigravity server is unavailable or signed out.")
 
-    # Batch transcription
-    final_text = batch_transcriber.transcribe_audio_batch(
-        pcm_data=pcm_data,
-        port=port,
-        csrf_token=csrf_token,
-        cascade_id=cascade_id,
-        category=category,
-        timeout=8.0
-    )
+        # Determine context cascade if enabled
+        cascade_id = ""
+        if cfg.get("enable_context_cascade", True):
+            cascade_id = context_peeker.get_active_cascade_id(port, csrf_token)
+
+        # Batch transcription
+        final_text = batch_transcriber.transcribe_audio_batch(
+            pcm_data=pcm_data,
+            port=port,
+            csrf_token=csrf_token,
+            cascade_id=cascade_id,
+            category=category,
+            timeout=8.0
+        )
 
     if not final_text or not final_text.strip():
-        raise RuntimeError("No transcription received from batch audio decoding.")
+        raise RuntimeError(byok_error or "No transcription received from batch audio decoding.")
 
     use_voice_cmds = bool(cfg.get("enable_voice_commands", True))
     final_text = formatter.format_transcript(final_text.strip(), category, voice_commands=use_voice_cmds)

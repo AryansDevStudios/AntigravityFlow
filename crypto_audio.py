@@ -202,12 +202,21 @@ def pcm_to_wav_bytes(pcm_data: bytes, sample_rate: int = 16000, num_channels: in
 
 def wav_to_pcm_bytes(wav_data: bytes) -> bytes:
     """Extracts raw linear PCM audio from a RIFF WAV container."""
-    if len(wav_data) < 44 or not wav_data.startswith(b'RIFF'):
+    if len(wav_data) < 12 or not wav_data.startswith(b'RIFF') or wav_data[8:12] != b'WAVE':
         return wav_data
-    idx = wav_data.find(b'data')
-    if idx != -1 and idx + 8 <= len(wav_data):
-        return wav_data[idx + 8:]
-    return wav_data[44:]
+    pos = 12
+    total_len = len(wav_data)
+    while pos + 8 <= total_len:
+        chunk_id = wav_data[pos:pos + 4]
+        chunk_size = struct.unpack_from('<I', wav_data, pos + 4)[0]
+        data_start = pos + 8
+        data_end = data_start + chunk_size
+        if chunk_id == b'data':
+            return wav_data[data_start:min(data_end, total_len)]
+        if data_end > total_len:
+            break
+        pos = data_end + (chunk_size & 1)
+    return wav_data[44:] if total_len >= 44 else b''
 
 
 def encrypt_audio_data(data_bytes: bytes) -> bytes:

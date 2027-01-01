@@ -1499,6 +1499,18 @@ class FloatingPill:
             btn_r = 7.0 * S
             btn_bg = (245, 158, 11, 255) if is_warning else (16, 185, 129, 255)
             draw.ellipse((bars_cx - btn_r, cy - btn_r, bars_cx + btn_r, cy + btn_r), fill=btn_bg)
+            chk_color = (14, 15, 18, 255)
+            if is_warning:
+                csz = 2.8 * S
+                draw.line((bars_cx - csz, cy - csz, bars_cx + csz, cy + csz), fill=chk_color, width=max(1, int(round(1.4 * S))))
+                draw.line((bars_cx - csz, cy + csz, bars_cx + csz, cy - csz), fill=chk_color, width=max(1, int(round(1.4 * S))))
+            else:
+                draw.line(
+                    [(bars_cx - 3.0 * S, cy + 0.1 * S), (bars_cx - 1.0 * S, cy + 2.2 * S), (bars_cx + 3.2 * S, cy - 2.2 * S)],
+                    fill=chk_color,
+                    width=max(1, int(round(1.4 * S))),
+                    joint="curve",
+                )
             return
 
         if self.state == "processing":
