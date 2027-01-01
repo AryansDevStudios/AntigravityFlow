@@ -13,12 +13,14 @@ Endpoints supported:
 
 import base64
 import email
+import hmac
 import http.client
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import io
 import json
 import os
 import re
+import secrets
 import ssl
 import sys
 import time
@@ -37,6 +39,137 @@ if PARENT_DIR not in sys.path:
 from batch_transcriber import transcribe_audio_batch
 
 PORT = 8000
+MAX_REQUEST_BYTES = 25 * 1024 * 1024  # 25 MB
+
+_RAW_ENV_TOKEN = os.environ.get("CASCADE_PROXY_TOKEN", "").strip()
+PROXY_TOKEN = _RAW_ENV_TOKEN or secrets.token_urlsafe(32)
+TOKEN_WAS_GENERATED = not bool(_RAW_ENV_TOKEN)
+
+
+def _is_loopback_host(host_header: str) -> bool:
+    raw = (host_header or "").strip()
+    if not raw or any(ch.isspace() for ch in raw) or "@" in raw:
+        return False
+    if raw.startswith("["):
+        end = raw.find("]")
+        if end == -1:
+            return False
+        hostname = raw[1:end].lower()
+        rest = raw[end + 1:]
+        if rest:
+            if not re.fullmatch(r":\d{1,5}", rest):
+                return False
+            port = int(rest[1:])
+            if not (1 <= port <= 65535):
+                return False
+    else:
+        if raw.count(":") > 1:
+            return False
+        if ":" in raw:
+            hostname, port_str = raw.rsplit(":", 1)
+            if not port_str.isascii() or not port_str.isdigit():
+                return False
+            port = int(port_str)
+            if not (1 <= port <= 65535):
+                return False
+        else:
+            hostname = raw
+        hostname = hostname.lower()
+    return hostname in ("127.0.0.1", "localhost", "::1")
+
+
+def _parse_grpc_web_response(raw: bytes) -> dict:
+    if not raw:
+        return {}
+    if raw.lstrip().startswith(b"{"):
+        try:
+            obj = json.loads(raw.decode("utf-8", errors="replace"))
+            return obj if isinstance(obj, dict) else {}
+        except Exception:
+            return {}
+    pos = 0
+    n = len(raw)
+    merged: dict = {}
+    while pos + 5 <= n:
+        flag = raw[pos]
+        length = int.from_bytes(raw[pos + 1:pos + 5], "big")
+        pos += 5
+        if length < 0 or pos + length > n:
+            break
+        payload = raw[pos:pos + length]
+        pos += length
+        if flag & 0x80:
+            continue
+        if flag == 0:
+            try:
+                obj = json.loads(payload.decode("utf-8", errors="replace"))
+            except Exception:
+                continue
+            if isinstance(obj, dict):
+                if isinstance(obj.get("response"), str) and isinstance(merged.get("response"), str):
+                    merged_copy = dict(obj)
+                    merged_copy["response"] = merged["response"] + obj["response"]
+                    merged.update(merged_copy)
+                else:
+                    merged.update(obj)
+    return merged
+
+
+def _build_chat_prompt(messages: list, save_media_fn=None) -> tuple[str, list]:
+    sys_msgs = []
+    turns = []
+    media_items = []
+    for m in messages:
+        if not isinstance(m, dict):
+            continue
+        role = str(m.get("role") or "").strip().lower()
+        content = m.get("content")
+        text = ""
+        if isinstance(content, str):
+            text = content
+        elif isinstance(content, list):
+            text_parts = []
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "text":
+                    t = part.get("text", "")
+                    if isinstance(t, str) and t:
+                        text_parts.append(t)
+                elif part.get("type") == "image_url" and save_media_fn is not None:
+                    url_info = part.get("image_url")
+                    url_str = url_info.get("url", "") if isinstance(url_info, dict) else ""
+                    if isinstance(url_str, str) and url_str.startswith("data:"):
+                        match = re.match(r"data:(image/[a-zA-Z0-9_\-\.]+);base64,(.+)", url_str, re.DOTALL)
+                        if match:
+                            mime = match.group(1)
+                            b64 = match.group(2)
+                            media_uri = save_media_fn(mime, b64)
+                            if media_uri:
+                                media_items.append({"mimeType": mime, "uri": media_uri})
+            if text_parts:
+                text = " ".join(text_parts)
+        if not text:
+            continue
+        if role == "system":
+            sys_msgs.append(text)
+        elif role == "user":
+            turns.append(("user", text))
+        elif role == "assistant":
+            turns.append(("assistant", text))
+        elif role:
+            turns.append((role, text))
+
+    if not sys_msgs and len(turns) == 1 and turns[0][0] == "user":
+        return turns[0][1], media_items
+
+    sections = []
+    if sys_msgs:
+        sections.append(f"System:\n{' '.join(sys_msgs)}")
+    for role, text in turns:
+        label = role.capitalize()
+        sections.append(f"{label}:\n{text}")
+    return "\n\n".join(sections), media_items
 
 # Model mappings (OpenAI model name -> Antigravity internal enum)
 MODEL_MAP = {
@@ -132,8 +265,30 @@ def convert_audio_to_pcm16_16k(audio_bytes: bytes) -> bytes:
 class AntigravitySessionManager:
     def __init__(self):
         self.port = 57071
+        self.scheme = "https"
         self.csrf_token = ""
         self.refresh_credentials()
+
+    def _probe_port_scheme(self, port: int):
+        for scheme in ("https", "http"):
+            conn = None
+            try:
+                if scheme == "https":
+                    conn = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=0.2)
+                else:
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=0.2)
+                conn.request("GET", "/")
+                conn.getresponse()
+                return scheme
+            except Exception:
+                continue
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+        return None
 
     def refresh_credentials(self):
         server_proc = None
@@ -150,24 +305,23 @@ class AntigravitySessionManager:
             self.csrf_token = match.group(1)
             
         self.port = 57071
+        self.scheme = "https"
         try:
             conns = [c for c in psutil.net_connections(kind='tcp') if c.pid == server_proc.pid and c.status == 'LISTEN']
             ports = [c.laddr.port for c in conns if c.laddr.ip in ('127.0.0.1', '::1', '0.0.0.0')]
             if 57071 in ports:
-                self.port = 57071
-            elif ports:
-                for p in ports:
-                    try:
-                        conn = http.client.HTTPSConnection('127.0.0.1', p, context=ctx, timeout=0.2)
-                        conn.request('GET', '/')
-                        res = conn.getresponse()
-                        conn.close()
-                        self.port = p
-                        break
-                    except Exception:
-                        continue
+                ordered_ports = [57071] + [p for p in ports if p != 57071]
+            else:
+                ordered_ports = ports
+            for p in ordered_ports:
+                scheme = self._probe_port_scheme(p)
+                if scheme:
+                    self.port = p
+                    self.scheme = scheme
+                    break
         except Exception:
             self.port = 57071
+            self.scheme = "https"
 
     def call_rpc(self, method: str, payload: dict, timeout: float = 15.0) -> dict:
         body = json.dumps(payload).encode('utf-8')
@@ -177,15 +331,15 @@ class AntigravitySessionManager:
             'x-codeium-csrf-token': self.csrf_token,
             'x-grpc-web': '1'
         }
-        conn = http.client.HTTPSConnection('127.0.0.1', self.port, context=ctx, timeout=timeout)
+        if self.scheme == "http":
+            conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=timeout)
+        else:
+            conn = http.client.HTTPSConnection('127.0.0.1', self.port, context=ctx, timeout=timeout)
         try:
             conn.request('POST', f'/exa.language_server_pb.LanguageServerService/{method}', body=frame, headers=headers)
             res = conn.getresponse()
             raw = res.read()
-            if len(raw) >= 5:
-                length = int.from_bytes(raw[1:5], 'big')
-                return json.loads(raw[5:5+length].decode('utf-8'))
-            return {}
+            return _parse_grpc_web_response(raw)
         finally:
             conn.close()
 
@@ -322,7 +476,6 @@ class AntigravitySessionManager:
             'cascadeConfig': {
                 'plannerConfig': {
                     'planModel': model_enum,
-                    'toolConfig': {'runCommand': {'autoCommandConfig': {'autoExecutionPolicy': 'CASCADE_COMMANDS_AUTO_EXECUTION_EAGER'}}},
                     'useAiCredits': False
                 }
             }
@@ -369,16 +522,34 @@ class OpenAIProxyHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', '*')
         self.end_headers()
         self.wfile.write(body)
 
+    def _authorize_request(self) -> bool:
+        if not _is_loopback_host(self.headers.get('Host', '')):
+            self._send_json(403, {"error": {"message": "Forbidden: non-loopback Host header"}})
+            return False
+        if self.headers.get('Origin') is not None:
+            self._send_json(403, {"error": {"message": "Forbidden: browser Origin header rejected"}})
+            return False
+        auth = (self.headers.get('Authorization') or '').strip()
+        if not auth[:7].lower() == 'bearer ':
+            self._send_json(401, {"error": {"message": "Unauthorized: missing Bearer token"}})
+            return False
+        provided = auth[7:].strip()
+        if not provided or not hmac.compare_digest(provided.encode('utf-8'), PROXY_TOKEN.encode('utf-8')):
+            self._send_json(401, {"error": {"message": "Unauthorized: invalid Bearer token"}})
+            return False
+        return True
+
     def do_OPTIONS(self):
-        self._send_json(200, {})
+        if not self._authorize_request():
+            return
+        self._send_json(405, {"error": {"message": "CORS preflight not enabled"}})
 
     def do_GET(self):
+        if not self._authorize_request():
+            return
         parsed = urllib.parse.urlparse(self.path)
         
         # Endpoint: Models
@@ -409,10 +580,23 @@ class OpenAIProxyHandler(BaseHTTPRequestHandler):
         self._send_json(404, {"error": {"message": f"Endpoint not found: {self.path}"}})
 
     def do_POST(self):
+        if not self._authorize_request():
+            return
         parsed = urllib.parse.urlparse(self.path)
         content_type = self.headers.get('Content-Type', '')
-        content_len = int(self.headers.get('Content-Length', 0))
-        post_body = self.rfile.read(content_len)
+        raw_content_len = self.headers.get('Content-Length')
+        if raw_content_len is None:
+            content_len = 0
+        else:
+            raw_content_len = raw_content_len.strip()
+            if not raw_content_len or not raw_content_len.isascii() or not raw_content_len.isdigit():
+                self._send_json(400, {"error": {"message": "Invalid Content-Length header"}})
+                return
+            content_len = int(raw_content_len)
+            if content_len > MAX_REQUEST_BYTES:
+                self._send_json(413, {"error": {"message": "Request body exceeds 25 MB limit"}})
+                return
+        post_body = self.rfile.read(content_len) if content_len > 0 else b""
 
         # -------------------------------------------------------------
         # Endpoint: Google Search Grounding via POST (/v1/search)
@@ -435,26 +619,33 @@ class OpenAIProxyHandler(BaseHTTPRequestHandler):
         # Endpoint 1: Audio Speech-to-Text (/v1/audio/transcriptions)
         # -------------------------------------------------------------
         if parsed.path in ('/v1/audio/transcriptions', '/audio/transcriptions'):
-            if 'multipart/form-data' not in content_type:
+            if 'multipart/form-data' not in content_type.lower():
                 self._send_json(400, {"error": {"message": "Expected multipart/form-data with audio file"}})
                 return
 
             try:
-                msg = email.message_from_bytes(f"Content-Type: {content_type}\r\n\r\n".encode('latin-1') + post_body)
+                safe_ct = re.sub(r'[\r\n]+', ' ', content_type)
+                msg = email.message_from_bytes(f"Content-Type: {safe_ct}\r\n\r\n".encode('latin-1', errors='replace') + post_body)
                 fields = {}
                 files = {}
                 for part in msg.walk():
                     cd = part.get("Content-Disposition", "")
                     if "filename=" in cd:
+                        payload_bytes = part.get_payload(decode=True)
+                        if payload_bytes is None:
+                            continue
                         name_match = re.search(r'name="([^"]+)"', cd)
                         filename_match = re.search(r'filename="([^"]+)"', cd)
                         field_name = name_match.group(1) if name_match else "file"
                         filename = filename_match.group(1) if filename_match else "audio.wav"
-                        files[field_name] = (filename, part.get_payload(decode=True))
+                        files[field_name] = (filename, payload_bytes)
                     elif "form-data" in cd:
                         name_match = re.search(r'name="([^"]+)"', cd)
                         if name_match:
-                            fields[name_match.group(1)] = part.get_payload(decode=True).decode('utf-8', errors='ignore').strip()
+                            payload_bytes = part.get_payload(decode=True)
+                            if payload_bytes is None:
+                                continue
+                            fields[name_match.group(1)] = payload_bytes.decode('utf-8', errors='replace').strip()
 
                 audio_file_tuple = files.get('file') or files.get('audio')
                 if not audio_file_tuple or not audio_file_tuple[1]:
@@ -504,46 +695,9 @@ class OpenAIProxyHandler(BaseHTTPRequestHandler):
             media_items = []
             
             if messages:
-                sys_msgs = []
-                user_msgs = []
-                for m in messages:
-                    role = m.get('role')
-                    content = m.get('content')
-                    if role == 'system':
-                        if isinstance(content, str):
-                            sys_msgs.append(content)
-                    elif role == 'user':
-                        if isinstance(content, str):
-                            user_msgs.append(content)
-                        elif isinstance(content, list):
-                            text_parts = []
-                            for part in content:
-                                if isinstance(part, dict):
-                                    if part.get('type') == 'text':
-                                        text_parts.append(part.get('text', ''))
-                                    elif part.get('type') == 'image_url':
-                                        url_info = part.get('image_url', {})
-                                        url_str = url_info.get('url', '')
-                                        if url_str.startswith('data:'):
-                                            match = re.match(r'data:(image/[a-zA-Z0-9_\-\.]+);base64,(.+)', url_str)
-                                            if match:
-                                                mime = match.group(1)
-                                                b64 = match.group(2)
-                                                media_uri = session_mgr.save_media_artifact(mime, b64)
-                                                if media_uri:
-                                                    media_items.append({'mimeType': mime, 'uri': media_uri})
-                                        elif os.path.isfile(url_str):
-                                            mime = 'image/jpeg' if url_str.lower().endswith(('.jpg', '.jpeg')) else 'image/png'
-                                            with open(url_str, 'rb') as f:
-                                                b64 = base64.b64encode(f.read()).decode('ascii')
-                                            media_uri = session_mgr.save_media_artifact(mime, b64)
-                                            if media_uri:
-                                                media_items.append({'mimeType': mime, 'uri': media_uri})
-                            if text_parts:
-                                user_msgs.append(' '.join(text_parts))
-
-                last_user = user_msgs[-1] if user_msgs else ''
-                full_prompt = f"System:\n{' '.join(sys_msgs)}\n\nUser:\n{last_user}" if sys_msgs else last_user
+                full_prompt, media_items = _build_chat_prompt(
+                    messages, save_media_fn=session_mgr.save_media_artifact
+                )
             else:
                 full_prompt = req_data.get('prompt', '')
                 
@@ -605,6 +759,10 @@ def run():
     print(f"[*] Search Grounding API:      http://127.0.0.1:{PORT}/v1/search")
     print(f"[*] Audio ASR endpoint:        http://127.0.0.1:{PORT}/v1/audio/transcriptions")
     print(f"[*] Models list:               http://127.0.0.1:{PORT}/v1/models")
+    if TOKEN_WAS_GENERATED:
+        print(f"[*] Generated bearer token (CASCADE_PROXY_TOKEN): {PROXY_TOKEN}")
+    else:
+        print("[*] Bearer token auth enabled via CASCADE_PROXY_TOKEN")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

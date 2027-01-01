@@ -113,6 +113,8 @@ jobs:
             name: 'Windows x64 (AMD64)'
           - arch: arm64
             python_version: '3.12'
+            # Intentionally 'x64': windows-latest runs x64, PyInstaller cannot cross-compile ARM64,
+            # and x64 wheels cover native deps (e.g. sounddevice/winrt) via Windows ARM64 emulation.
             python_arch: 'x64'
             electron_script: 'dist:arm64'
             label: 'arm'

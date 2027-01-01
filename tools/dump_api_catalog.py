@@ -491,7 +491,7 @@ def dump_catalog(
         "### 4.2 Daemon `/auth/login/*`, `/livetalk/*` & `/desktop/*` HTTP Control Routes (`daemon.py`)",
         "",
         "- `POST /auth/login/start`, `GET /auth/login/status`, `POST /auth/login/auth-code-mode`, `POST /auth/login/code`, `POST /auth/login/cancel`.",
-        "- `POST /livetalk/start`, `/livetalk/stop`, `/livetalk/toggle`, `/livetalk/mute`, `/livetalk/speaker-mute`, `/livetalk/speed`, `/livetalk/voice`, `/livetalk/model`, `/livetalk/policy`, `/livetalk/text`, `/livetalk/new-chat`, `/livetalk/approval`, `/livetalk/client-state`, `GET /livetalk/status`, `GET /livetalk/stream` (NDJSON).",
+        "- `POST /livetalk/start`, `/livetalk/stop`, `/livetalk/toggle`, `/livetalk/mute`, `/livetalk/speaker-mute`, `/livetalk/speed`, `/livetalk/voice`, `/livetalk/model`, `/livetalk/policy`, `/livetalk/text`, `/livetalk/new-chat`, `/livetalk/approval`, `/livetalk/client-state`, `GET /livetalk/status`, `GET /livetalk/events` (NDJSON).",
         "- `GET /desktop/windows`, `GET /desktop/clipboard`, `POST /desktop/inspect`, `/desktop/launch`, `/desktop/act`, `/desktop/seq` (with PowerShell 5.1 `{\"value\":[...]}` unwrap), `/desktop/sound`, `/desktop/system`, `/desktop/camera`, `/desktop/clipboard`, `/desktop/livetalk`.",
         "",
     ])

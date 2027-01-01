@@ -10,8 +10,6 @@
       StrCpy $INSTDIR "$LocalAppData\Programs\${PRODUCT_FILENAME}"
     ${endif}
   !endif
-  ; Ensure background Python daemon releases any lingering locks before upgrade/uninstall runs
-  nsExec::Exec 'taskkill /IM "AntigravityFlowDaemon.exe" /T /F'
 !macroend
 
 !macro customCheckAppRunning
@@ -41,9 +39,9 @@
     ${endIf}
   ${endIf}
 
-  nsExec::Exec 'taskkill /IM "AntigravityFlowDaemon.exe" /T /F'
+  nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /IM "AntigravityFlowDaemon.exe" /T /F /fi "USERNAME eq %USERNAME%"`
   Sleep 350
-  nsExec::Exec 'taskkill /IM "AntigravityFlowDaemon.exe" /T /F'
+  nsExec::Exec `"$SYSDIR\cmd.exe" /c taskkill /IM "AntigravityFlowDaemon.exe" /T /F /fi "USERNAME eq %USERNAME%"`
   Sleep 250
 !macroend
 
@@ -63,7 +61,7 @@
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AntigravityFlowDaemon"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "com.antigravityflow.app"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.AntigravityFlow"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "AntigravityFlow"
+  ; Preserve StartupApproved\Run\AntigravityFlow across upgrades so Task Manager-disabled autostart stays disabled
 
   ; Register unified instant Windows logon startup (Daemon-first HKCU Run + zero-delay Task Scheduler LogonTrigger)
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AntigravityFlow" '"$INSTDIR\resources\bin\AntigravityFlowDaemon\AntigravityFlowDaemon.exe" --autostart'
