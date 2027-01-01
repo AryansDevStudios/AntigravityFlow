@@ -1686,7 +1686,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         this.prefetchMap = new Map();
         this._maxPrefetchAhead = 2;
         this._activeStatusLabel = 'Speaking...';
-        this._playSessionId = 0;
+        this._utteranceId = 0;
+        this._chunkSeq = 0;
+        this._streamActive = false;
+        this._emittedFirstStreamChunk = false;
 
         this.audioPlayer.addEventListener('ended', () => {
           if (!this.isPlaying || this.isPaused) return;
@@ -1806,22 +1809,83 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           }
         }
         if (currentChunk) chunks.push(currentChunk);
-        return chunks.filter(c => c && c.length >= 2 && /[a-zA-Z0-9\p{L}\p{N}]/u.test(c));
+        return chunks.filter(c => c && /[a-zA-Z0-9\p{L}\p{N}]/u.test(c));
+      }
+
+      beginStream() {
+        this.cancel();
+        this._streamActive = true;
+        this._emittedFirstStreamChunk = false;
+      }
+
+      _drainStreamBuffer(forceAll = false) {
+        if (!this.enabled || !this.bufferedText) return;
+        // Hold back incomplete fenced code blocks so we never read raw code syntax aloud
+        const fenceCount = (this.bufferedText.match(/```/g) || []).length;
+        if (!forceAll && (fenceCount % 2) === 1) return;
+
+        while (this.bufferedText) {
+          const isFirst = !this._emittedFirstStreamChunk;
+          let cutIdx = -1;
+
+          if (forceAll) {
+            cutIdx = this.bufferedText.length;
+          } else {
+            // 1. Complete sentence boundary (. ! ? । or newline)
+            const sentMatch = this.bufferedText.match(/^[\s\S]*?([.!?।]+(?:\s|$)|\r?\n+)/);
+            if (sentMatch && sentMatch[0].trim().length >= (isFirst ? 6 : 12)) {
+              cutIdx = sentMatch[0].length;
+            } else if (isFirst) {
+              // 2. For very first audio chunk, speak on first clause break once >= 28 chars
+              const clauseMatch = this.bufferedText.match(/^[\s\S]{28,}?[,;:—–](?:\s|$)/);
+              if (clauseMatch) {
+                cutIdx = clauseMatch[0].length;
+              } else if (this.bufferedText.length >= 85) {
+                // 3. Fallback word-boundary flush so speech starts before a long first sentence ends
+                const sp = this.bufferedText.lastIndexOf(' ', 85);
+                if (sp >= 20) cutIdx = sp + 1;
+              }
+            } else if (this.bufferedText.length >= 180) {
+              const sp = this.bufferedText.lastIndexOf(' ', 180);
+              if (sp >= 60) cutIdx = sp + 1;
+            }
+          }
+
+          if (cutIdx <= 0) break;
+          const rawPiece = this.bufferedText.slice(0, cutIdx);
+          this.bufferedText = this.bufferedText.slice(cutIdx);
+          const cleaned = this.cleanChunk(rawPiece);
+          if (cleaned && /[a-zA-Z0-9\p{L}\p{N}]/u.test(cleaned)) {
+            this._emittedFirstStreamChunk = true;
+            this.enqueue(cleaned);
+          }
+          if (forceAll) break;
+        }
       }
 
       feedToken(token) {
-        // Text reveals smoothly word-by-word via streamText(); full speech starts immediately at t=0 via speakFullText().
+        if (!this.enabled || !token) return;
+        if (!this._streamActive) this.beginStream();
+        this.bufferedText += String(token);
+        this._drainStreamBuffer(false);
       }
 
       flush() {
-        // No-op: handled by speakFullText() sentence pipeline
+        if (!this.enabled) {
+          this.bufferedText = '';
+          this._streamActive = false;
+          return;
+        }
+        this._drainStreamBuffer(true);
+        this.bufferedText = '';
+        this._streamActive = false;
       }
 
       _cacheKey(chunkText, serviceName, voiceName, rateStr) {
         return `${serviceName}|${voiceName}|${rateStr}|${chunkText}`;
       }
 
-      _synthesizeChunk(chunkText, expectedSid, overrideService = null) {
+      _synthesizeChunk(chunkText, expectedUtteranceId, overrideService = null) {
         const svc = normalizeTtsServiceName(overrideService || this.service);
         const useGemini = svc === 'gemini-byok' || (svc === 'auto' && Boolean(assistantVoiceBundle.byok_configured));
         const voice = svc === 'windows-native'
@@ -1848,7 +1912,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             res = null;
           }
 
-          if (expectedSid !== this._playSessionId || !this.isPlaying) return null;
+          if (expectedUtteranceId !== this._utteranceId || !this.isPlaying) return null;
 
           // Defense-in-depth: if Edge Neural failed/timed out at IPC layer, retry on Windows Native local voice
           if ((!res || !res.success) && svc !== 'windows-native') {
@@ -1882,12 +1946,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         return reqPromise;
       }
 
-      _schedulePrefetch(expectedSid) {
+      _schedulePrefetch(expectedUtteranceId) {
         const count = Math.min(this._maxPrefetchAhead, this.queue.length);
         for (let i = 0; i < count; i++) {
           const nextText = this.queue[i];
           if (nextText) {
-            this._synthesizeChunk(nextText, expectedSid).catch(() => {});
+            this._synthesizeChunk(nextText, expectedUtteranceId).catch(() => {});
           }
         }
       }
@@ -1907,18 +1971,19 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           return;
         }
 
-        const sid = ++this._playSessionId;
+        const uttId = this._utteranceId;
+        const myChunkSeq = ++this._chunkSeq;
         this.isPlaying = true;
         this._activeStatusLabel = this.service === 'windows-native' ? 'Speaking (On-Device)...' : 'Speaking...';
         this.updatePillUI(true, false, this._activeStatusLabel);
         const textToSpeak = this.queue.shift();
 
         // Launch concurrent synthesis of upcoming sentences right away while Chunk 0 synthesizes/plays
-        this._schedulePrefetch(sid);
+        this._schedulePrefetch(uttId);
 
         try {
-          const synth = await this._synthesizeChunk(textToSpeak, sid);
-          if (sid !== this._playSessionId || !this.isPlaying) return;
+          const synth = await this._synthesizeChunk(textToSpeak, uttId);
+          if (uttId !== this._utteranceId || myChunkSeq !== this._chunkSeq || !this.isPlaying) return;
           if (synth && synth.audioSrc) {
             if (synth.engine === 'windows-native') {
               this._activeStatusLabel = (this.service === 'windows-native')
@@ -1936,7 +2001,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           console.error('TTS playback error:', e);
         }
 
-        if (sid !== this._playSessionId || !this.isPlaying) return;
+        if (uttId !== this._utteranceId || myChunkSeq !== this._chunkSeq || !this.isPlaying) return;
         this.playNext();
       }
 
@@ -1957,7 +2022,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
 
       cancel() {
-        this._playSessionId++;
+        this._utteranceId++;
+        this._chunkSeq++;
+        this._streamActive = false;
+        this._emittedFirstStreamChunk = false;
         this.queue = [];
         this.bufferedText = '';
         this.prefetchMap.clear();
@@ -2378,13 +2446,48 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             s.setThinking(evt.thinking);
           } else if (evt.type === 'intel' && typeof s.setIntel === 'function') {
             s.setIntel(evt.screen_intel || null, evt.steps || []);
+          } else if (evt.type === 'delta' && evt.text && typeof s.appendLiveDelta === 'function') {
+            s.appendLiveDelta(evt.text, Boolean(entry.shouldSpeak));
           }
         });
       }
 
+      let liveStreamRaw = '';
+      let liveStreamStarted = false;
+      let liveTokensEl = null;
+
       const bubbleApi = {
         cardId,
         bubble,
+        hasLiveStreamed: () => liveStreamStarted,
+        appendLiveDelta: (deltaText, autoSpeak = false) => {
+          if (!deltaText) return;
+          if (!liveStreamStarted) {
+            liveStreamStarted = true;
+            liveStreamRaw = '';
+            badgeEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span><span>STREAMING</span>`;
+            textContainerEl.innerHTML = `<span class="streamed-tokens font-sans whitespace-pre-wrap break-words [overflow-wrap:anywhere] inline-block max-w-full"></span><span class="streaming-cursor inline-block w-1.5 h-3.5 bg-amber-400 animate-pulse ml-0.5 rounded-sm align-middle"></span>`;
+            liveTokensEl = textContainerEl.querySelector('.streamed-tokens');
+            if (autoSpeak && ttsQueue.enabled) {
+              ttsQueue.beginStream();
+            }
+          }
+          liveStreamRaw += deltaText;
+          currentRawText = liveStreamRaw;
+          if (liveTokensEl) liveTokensEl.textContent = liveStreamRaw;
+          if (autoSpeak && ttsQueue.enabled) {
+            ttsQueue.feedToken(deltaText);
+          }
+          scrollToBottom();
+          autoGrowWindow();
+        },
+        finalizeLiveStream: (finalRaw, citations = []) => {
+          liveStreamStarted = false;
+          liveTokensEl = null;
+          bubbleApi.renderInstant(finalRaw || liveStreamRaw, citations);
+          scrollToBottom();
+          autoGrowWindow();
+        },
         setStatus: (label, stage = '') => {
           if (badgeEl && label) {
             const shortBadge = stage === 'tool' ? 'RUNNING TOOL' : (stage === 'web' ? 'SEARCHING' : (stage === 'screen' ? 'SCREEN' : 'THINKING'));
@@ -2908,7 +3011,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             thinking_signature: res.thinking_signature || ''
           });
         }
-        await streamer.streamText(res.response, res.citations || [], res.steps || [], res.screen_intel, shouldSpeak);
+        if (streamer.hasLiveStreamed && streamer.hasLiveStreamed()) {
+          if (shouldSpeak) ttsQueue.flush();
+          streamer.finalizeLiveStream(res.response, res.citations || []);
+        } else {
+          await streamer.streamText(res.response, res.citations || [], res.steps || [], res.screen_intel, shouldSpeak);
+        }
         refreshHistoryList().catch(() => {});
       } else {
         streamer.error(res.error || 'Failed to get response.');
@@ -2967,7 +3075,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       const qStreamId = `st_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const qStreamMap = window.__agStreamHandlers || (window.__agStreamHandlers = new Map());
-      qStreamMap.set(qStreamId, { streamer, chatGen: myChatGen });
+      qStreamMap.set(qStreamId, { streamer, chatGen: myChatGen, shouldSpeak });
       try {
         if (window.api && window.api.queryAssistant) {
           const res = await window.api.queryAssistant({

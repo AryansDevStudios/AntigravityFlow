@@ -540,8 +540,9 @@ def paste_cleanly(text: str, mode: str = "auto"):
         return
 
     norm_mode = str(mode or "auto").strip().lower()
-    has_newlines = ("\n" in text) or ("\r" in text)
-    if norm_mode == "unicode" or (norm_mode == "auto" and not has_newlines and len(text) <= 180):
+    # Default 'auto' uses atomic preserved-clipboard Ctrl+V so dictated text lands all at once
+    # with zero character/chunk typing lag. Zero-clipboard SendInput Unicode stays opt-in.
+    if norm_mode == "unicode":
         if type_unicode_text(text):
             return
 

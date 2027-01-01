@@ -3509,6 +3509,15 @@ def test_gemini_byok_service_and_routing():
     assert "byok_model_ns" in open(os.path.join(ROOT_DIR, "edge_tts_service.py"), encoding="utf-8").read()
     assert "$0.75 text in / $3 audio in / $12 audio out" in idx_src
     assert "byok-modal-dont-ask" not in idx_src, "Startup modal should permanently dismiss on skip/close without requiring a checkbox"
+
+    # 7. Real-time StreamModelResponse + TTS utteranceId prefetch fix + atomic default dictation paste
+    sys_src = open(os.path.join(ROOT_DIR, "system_context.py"), encoding="utf-8").read()
+    assert 'if norm_mode == "unicode":' in sys_src, "auto paste mode must use atomic preserved-clipboard Ctrl+V"
+    llm_src = open(os.path.join(ROOT_DIR, "llm_refiner.py"), encoding="utf-8").read()
+    assert "def stream_model_response(" in llm_src
+    asst_py_src = open(os.path.join(ROOT_DIR, "assistant_service.py"), encoding="utf-8").read()
+    assert "stream_model_response(" in asst_py_src and '"delta"' in asst_py_src
+    assert "_utteranceId" in asst_src and "beginStream()" in asst_src and "appendLiveDelta" in asst_src
     print("[PASS] Gemini BYOK Vault (DPAPI), SMART Setup, Auto Fallback Chain & UI/Packaging Parity")
 
 

@@ -2121,7 +2121,7 @@
                 <span class="text-slate-300 inline-flex items-center" data-icon="keyboard" data-icon-class="w-3.5 h-3.5"></span> Text Insertion Engine
               </label>
               <select id="cfg-paste-insertion-mode" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer">
-                <option value="auto">Auto (Zero-Clipboard Unicode / Snapshotted Paste)</option>
+                <option value="auto">Auto (Instant Atomic Paste — Preserves Clipboard, Recommended)</option>
                 <option value="unicode">Zero-Clipboard SendInput Unicode (Leaves Clipboard Untouched)</option>
                 <option value="clipboard">Clipboard Snapshot &amp; Paste (Restores Text/Images/HTML)</option>
               </select>
@@ -3636,9 +3636,9 @@
             <div>
               <label for="ob-paste-mode" class="block text-slate-200 font-semibold mb-1">Text Insertion Method</label>
               <select id="ob-paste-mode" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
-                <option value="auto">Smart Auto — Keeps your clipboard untouched when possible (Recommended)</option>
+                <option value="auto">Instant Atomic Paste — Fast &amp; Preserves Clipboard (Recommended)</option>
                 <option value="unicode">Zero-Clipboard Unicode Typing — Never overwrites copied items</option>
-                <option value="clipboard">Clipboard Snapshot &amp; Paste — Fastest for huge paragraphs</option>
+                <option value="clipboard">Clipboard Snapshot &amp; Paste — Same atomic paste for all sizes</option>
               </select>
             </div>
 

@@ -2758,6 +2758,138 @@ def call_model_response(
     return result
 
 
+def stream_model_response(
+    port: int,
+    csrf_token: str,
+    model_id: str,
+    prompt: str = "",
+    system_prompt: str = "",
+    messages: list = None,
+    thinking_level: str = "",
+    media: list = None,
+    timeout: float = 45.0,
+    on_delta=None,
+    on_thinking=None,
+    cancel_event=None,
+) -> dict:
+    """Streams token deltas from LanguageServerService/StreamModelResponse (no tools)."""
+    headers = {
+        "content-type": "application/grpc-web+json",
+        "x-codeium-csrf-token": csrf_token,
+        "x-grpc-web": "1",
+    }
+    active_msgs = _sanitize_messages(messages)
+    body = {"model": model_id}
+    if system_prompt:
+        body["systemPrompt"] = system_prompt
+    if active_msgs:
+        body["messages"] = active_msgs
+        if media and not any(isinstance(m, dict) and m.get("media") for m in active_msgs):
+            body["media"] = media
+    else:
+        flat_prompt, flat_media = _messages_to_prompt_and_media(
+            None, fallback_prompt=prompt, fallback_media=media
+        )
+        if system_prompt:
+            sys_block = f"[SYSTEM INSTRUCTIONS]\n{system_prompt.strip()}\n[END SYSTEM INSTRUCTIONS]"
+            flat_prompt = f"{sys_block}\n\n{flat_prompt}".strip() if flat_prompt else sys_block
+        if flat_prompt:
+            body["prompt"] = flat_prompt
+        if flat_media:
+            body["media"] = flat_media
+    if thinking_level:
+        body["thinkingLevel"] = thinking_level
+
+    from urllib.parse import unquote
+    base_url = get_server_base_url(port)
+    frame = make_grpc_web_frame(json.dumps(body).encode("utf-8"))
+    req = urllib.request.Request(
+        f"{base_url}/StreamModelResponse",
+        data=frame,
+        headers=headers,
+        method="POST",
+    )
+    ssl_ctx = ssl._create_unverified_context() if base_url.startswith("https://") else None
+
+    text_chunks = []
+    think_chunks = []
+    stop_reason = ""
+    grpc_status = None
+    grpc_message = ""
+    try:
+        with urllib.request.urlopen(req, context=ssl_ctx, timeout=timeout) as resp:
+            if resp.status != 200:
+                return {"ok": False, "status": resp.status, "grpcStatus": None, "grpcMessage": f"HTTP {resp.status}"}
+            grpc_status = resp.getheader("grpc-status")
+            grpc_message = resp.getheader("grpc-message") or ""
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    break
+                hdr = resp.read(5)
+                if not hdr or len(hdr) < 5:
+                    break
+                flag = hdr[0]
+                ln = int.from_bytes(hdr[1:5], "big")
+                if ln <= 0:
+                    continue
+                payload = resp.read(ln)
+                if len(payload) < ln:
+                    break
+                if flag & 0x80:
+                    for line in payload.decode("utf-8", errors="ignore").splitlines():
+                        if ":" in line:
+                            k, v = line.split(":", 1)
+                            kl = k.strip().lower()
+                            if kl == "grpc-status":
+                                grpc_status = v.strip()
+                            elif kl == "grpc-message":
+                                grpc_message = unquote(v.strip())
+                    continue
+                try:
+                    msg = json.loads(payload.decode("utf-8"))
+                except Exception:
+                    continue
+                d_think = msg.get("deltaThinking")
+                if d_think:
+                    think_chunks.append(d_think)
+                    if callable(on_thinking):
+                        try:
+                            on_thinking("".join(think_chunks))
+                        except Exception:
+                            pass
+                d_text = msg.get("deltaText")
+                if d_text:
+                    text_chunks.append(d_text)
+                    if callable(on_delta):
+                        try:
+                            on_delta(d_text)
+                        except Exception:
+                            pass
+                if msg.get("stopReason"):
+                    stop_reason = msg["stopReason"]
+    except Exception as e:
+        return {"ok": False, "status": 0, "grpcStatus": grpc_status, "grpcMessage": str(e)}
+
+    if grpc_status not in (None, "", "0"):
+        return {"ok": False, "status": 200, "grpcStatus": grpc_status, "grpcMessage": grpc_message or f"gRPC {grpc_status}"}
+    full_text = "".join(text_chunks).strip()
+    if not full_text:
+        return {"ok": False, "status": 200, "grpcStatus": grpc_status, "grpcMessage": grpc_message or "Empty stream response"}
+    return {
+        "ok": True,
+        "response": full_text,
+        "thinking": "".join(think_chunks).strip(),
+        "thinkingSignature": "",
+        "thinkingRedacted": False,
+        "toolCalls": [],
+        "stopReason": stop_reason,
+        "stopMessage": "",
+        "usage": {},
+        "servedModel": model_id,
+        "streamed": True,
+    }
+
+
 def _invoke_get_model_response(port: int, csrf_token: str, full_prompt: str, model_id: str, timeout: float = 12.0, system_prompt: str = "") -> str:
     """Executes unary GetModelResponse validating HTTP 200 and gRPC status cleanly."""
     if system_prompt:

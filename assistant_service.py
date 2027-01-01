@@ -3926,16 +3926,61 @@ def query_gemini_assistant(
 
         if cancel_event is not None and cancel_event.is_set():
             return {"success": False, "cancelled": True, "error": "Interrupted by user"}
+
+        lower_clean = clean_prompt.lower()
+        is_explanatory_query = bool(re.match(r"^(how to|how do i|how can i|what is|what are|what does|what command|which command|explain|show me|give me|draft|write a script|create a script|generate a script|example of|tutorial)\b", lower_clean))
+        action_verbs = ("create", "make", "write", "open", "launch", "run", "execute", "delete", "remove", "save", "start", "kill", "search", "list", "check", "find", "count", "click", "type", "scroll", "press", "screenshot", "capture", "install", "edit", "read")
+        user_wants_action = (not is_explanatory_query) and any(re.search(r'\b' + v + r'\b', lower_clean) for v in action_verbs)
+        has_path_or_url = bool(re.search(r'[a-zA-Z]:\\|https?://|/\w+/\w+', clean_prompt))
+
         _emit_stream_event(on_event, "status", stage="model", label="Thinking...")
-        res_obj = _invoke_assistant_model(
-            clean_prompt,
-            target_model,
-            media_items=media_items,
-            system_prompt=system_prompt_full,
-            messages=working_messages,
-            tools=tools_def,
-            thinking_level=target_thinking_level,
-        )
+
+        # Real-time token streaming via StreamModelResponse for conversational/explanatory turns
+        # (Antigravity's StreamModelResponse rejects tools/toolChoice, so action turns use GetModelResponse)
+        res_obj = None
+        if callable(on_event) and (not tools_def or (not user_wants_action and not has_path_or_url)):
+            try:
+                s_port, s_csrf = llm_refiner.discover_server(raise_on_error=False, auto_start=False)
+                if s_port and s_csrf:
+                    s_cat = llm_refiner._read_live_models_cache()
+                    s_models = s_cat.get("allModels") or []
+                    s_default = (
+                        s_cat.get("defaultAssistantModel")
+                        or llm_refiner.select_preferred_flash_lite_model(s_models)
+                        or llm_refiner.PRIMARY_MODEL
+                    )
+                    s_model = llm_refiner.resolve_model_id(target_model, s_default)
+                    s_tl = llm_refiner.resolve_thinking_level_enum(s_model, target_thinking_level or "")
+                    s_msgs = list(working_messages) if working_messages else None
+                    s_res = llm_refiner.stream_model_response(
+                        port=s_port,
+                        csrf_token=s_csrf,
+                        model_id=s_model,
+                        prompt=clean_prompt,
+                        system_prompt=system_prompt_full,
+                        messages=s_msgs,
+                        thinking_level=s_tl,
+                        media=media_items,
+                        timeout=60.0,
+                        on_delta=lambda d: _emit_stream_event(on_event, "delta", text=d),
+                        on_thinking=lambda t: _emit_stream_event(on_event, "thinking", thinking=t),
+                        cancel_event=cancel_event,
+                    )
+                    if s_res.get("ok") and s_res.get("response"):
+                        res_obj = s_res
+            except Exception:
+                res_obj = None
+
+        if res_obj is None:
+            res_obj = _invoke_assistant_model(
+                clean_prompt,
+                target_model,
+                media_items=media_items,
+                system_prompt=system_prompt_full,
+                messages=working_messages,
+                tools=tools_def,
+                thinking_level=target_thinking_level,
+            )
         if cancel_event is not None and cancel_event.is_set():
             return {"success": False, "cancelled": True, "error": "Interrupted by user"}
         if not res_obj.get("ok") or (not res_obj.get("response") and not res_obj.get("toolCalls")):
@@ -3946,16 +3991,11 @@ def query_gemini_assistant(
 
         current_resp = res_obj.get("response") or ""
         thinking_parts = [res_obj["thinking"]] if res_obj.get("thinking") else []
-        if thinking_parts:
+        if thinking_parts and not res_obj.get("streamed"):
             _emit_stream_event(on_event, "thinking", thinking=thinking_parts[0])
         current_sig = res_obj.get("thinkingSignature") or ""
         current_tool_calls = res_obj.get("toolCalls") or []
         served_model = res_obj.get("servedModel") or target_model
-
-        lower_clean = clean_prompt.lower()
-        is_explanatory_query = bool(re.match(r"^(how to|how do i|how can i|what is|what are|what does|what command|which command|explain|show me|give me|draft|write a script|create a script|generate a script|example of|tutorial)\b", lower_clean))
-        action_verbs = ("create", "make", "write", "open", "launch", "run", "execute", "delete", "remove", "save", "start", "kill", "search", "list", "check", "find", "count")
-        user_wants_action = (not is_explanatory_query) and any(re.search(r'\b' + v + r'\b', lower_clean) for v in action_verbs)
 
         state_ctx = {
             "conversation_id": conv_id,
