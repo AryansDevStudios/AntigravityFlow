@@ -1645,56 +1645,9 @@
         }
       }
 
-      function isOverlayEditableEl(el) {
-        if (!el || el.nodeType !== 1) return false;
-        const tag = String(el.tagName || '').toUpperCase();
-        if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
-        if (tag === 'INPUT') {
-          const tp = String(el.type || 'text').toLowerCase();
-          return !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'file', 'color', 'hidden'].includes(tp);
-        }
-        return Boolean(el.isContentEditable);
-      }
-
-      (function wireNonActivatingOverlayFocus() {
-        if (!api || typeof api.setOverlayFocusable !== 'function') return;
-        let releaseTimer = null;
-        const cancelRelease = () => {
-          if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = null; }
-        };
-        const releaseIfIdle = (delayMs = 120) => {
-          cancelRelease();
-          releaseTimer = setTimeout(() => {
-            releaseTimer = null;
-            if (!isOverlayEditableEl(document.activeElement)) {
-              api.setOverlayFocusable(false);
-            }
-          }, delayMs);
-        };
-        document.addEventListener('pointerdown', (e) => {
-          if (isOverlayEditableEl(e.target)) {
-            cancelRelease();
-            api.setOverlayFocusable(true);
-          }
-        }, true);
-        document.addEventListener('focusout', () => releaseIfIdle(120), true);
-        window.addEventListener('blur', () => {
-          cancelRelease();
-          api.setOverlayFocusable(false);
-        });
-      })();
-
       btnEnd.addEventListener('click', endCallAndClose);
       window.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        if (isOverlayEditableEl(document.activeElement)) {
-          try { document.activeElement.blur(); } catch (_) {}
-          if (api && typeof api.setOverlayFocusable === 'function') {
-            api.setOverlayFocusable(false);
-          }
-          return;
-        }
-        endCallAndClose();
+        if (e.key === 'Escape') endCallAndClose();
       });
 
       // Boot live session cleanly

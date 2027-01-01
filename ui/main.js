@@ -1004,7 +1004,7 @@ if (!gotTheLock) {
 } else {
   app.on('second-instance', (event, argv) => {
     if (Array.isArray(argv) && argv.includes('--summon-assistant')) {
-      showAssistantWindow(false);
+      showAssistantWindow(true);
       if (assistantWindow && !assistantWindow.isDestroyed()) {
         const dispatchFocus = () => {
           try {
@@ -1165,7 +1165,7 @@ if (!gotTheLock) {
     startDaemonVoiceStream();
 
     if (wantsSummonAssistant) {
-      showAssistantWindow(false);
+      showAssistantWindow(true);
       if (assistantWindow && !assistantWindow.isDestroyed()) {
         assistantWindow.webContents.once('did-finish-load', () => {
           try {
@@ -1464,7 +1464,6 @@ async function openArtifactPreviewWindow(rawTarget) {
       minWidth: 480,
       minHeight: 340,
       show: false,
-      focusable: false,
       frame: true,
       autoHideMenuBar: true,
       backgroundColor: '#0d0e12',
@@ -1488,11 +1487,8 @@ async function openArtifactPreviewWindow(rawTarget) {
   if (artifactPreviewWindow && !artifactPreviewWindow.isDestroyed()) {
     artifactPreviewWindow.setTitle(`${fileName} — AntigravityFlow`);
     artifactPreviewWindow.webContents.send('artifact-data', payload);
-    if (typeof artifactPreviewWindow.showInactive === 'function') {
-      artifactPreviewWindow.showInactive();
-    } else {
-      artifactPreviewWindow.show();
-    }
+    artifactPreviewWindow.show();
+    artifactPreviewWindow.focus();
   }
   return { success: true, filePath };
 }
@@ -1838,7 +1834,6 @@ function createAssistantWindow() {
     maxWidth: 1120,
     maxHeight: 960,
     show: false,
-    focusable: false,
     frame: false,
     transparent: true,
     alwaysOnTop: savedCfg.assistant_always_on_top !== false,
@@ -1916,16 +1911,14 @@ function createAssistantWindow() {
   });
 }
 
-function showAssistantWindow(focus = false) {
+function showAssistantWindow(focus = true) {
   if (!assistantWindow || assistantWindow.isDestroyed()) {
     createAssistantWindow();
   }
   if (focus) {
-    try { assistantWindow.setFocusable(true); } catch (_) {}
     assistantWindow.show();
     assistantWindow.focus();
   } else {
-    try { assistantWindow.setFocusable(false); } catch (_) {}
     assistantWindow.showInactive();
   }
 }
@@ -1933,7 +1926,6 @@ function showAssistantWindow(focus = false) {
 function hideAssistantWindow() {
   stopActiveDictationOnWindowClose('assistant_hidden');
   if (assistantWindow && !assistantWindow.isDestroyed()) {
-    try { assistantWindow.setFocusable(false); } catch (_) {}
     assistantWindow.hide();
   }
 }
@@ -1941,16 +1933,15 @@ function hideAssistantWindow() {
 function toggleAssistantWindow() {
   if (!assistantWindow || assistantWindow.isDestroyed()) {
     createAssistantWindow();
-    showAssistantWindow(false);
+    showAssistantWindow();
     return;
   }
   if (assistantWindow.isVisible()) {
     stopActiveDictationOnWindowClose('assistant_toggled_off');
-    try { assistantWindow.setFocusable(false); } catch (_) {}
     assistantWindow.hide();
   } else {
-    try { assistantWindow.setFocusable(false); } catch (_) {}
-    assistantWindow.showInactive();
+    assistantWindow.show();
+    assistantWindow.focus();
   }
 }
 
@@ -2049,7 +2040,6 @@ function createLiveTalkWindow() {
     maxWidth: 760,
     maxHeight: 680,
     show: false,
-    focusable: false,
     frame: false,
     transparent: true,
     alwaysOnTop: savedCfg.livetalk_always_on_top !== false,
@@ -2147,11 +2137,9 @@ function showLiveTalkWindow(autoStart = false, opts = {}) {
   }
   const stealFocus = Boolean(opts && opts.stealFocus);
   if (stealFocus) {
-    try { livetalkWindow.setFocusable(true); } catch (_) {}
     livetalkWindow.show();
     livetalkWindow.focus();
   } else if (typeof livetalkWindow.showInactive === 'function') {
-    try { livetalkWindow.setFocusable(false); } catch (_) {}
     livetalkWindow.showInactive();
   } else {
     livetalkWindow.show();
@@ -2174,9 +2162,6 @@ function hideLiveTalkWindow() {
   stopDirectLiveTalkWs();
   stopDaemonLiveTalkStream();
   if (livetalkWindow && !livetalkWindow.isDestroyed()) {
-    try {
-      livetalkWindow.setFocusable(false);
-    } catch (_) {}
     try {
       livetalkWindow.webContents.send('livetalk-event', { type: 'window_hidden' });
     } catch (_) {}
@@ -2459,8 +2444,8 @@ function startAssistantBridgeServer() {
             res.writeHead(200, { 'Content-Type': 'application/json' });
             return res.end(JSON.stringify({ success: true }));
           } else if (data.action === 'summon') {
-            // Quick tap: show assistant without stealing focus from the active window
-            showAssistantWindow(false);
+            // Quick tap: summon assistant and focus prompt immediately for typing!
+            showAssistantWindow(true);
             if (assistantWindow && !assistantWindow.isDestroyed()) {
               assistantWindow.webContents.send('assistant-focus-prompt');
             }
@@ -3731,40 +3716,9 @@ ipcMain.handle('get-available-models', async (event, opts) => {
 // ===========================================================================
 // Desktop Gemini Assistant & System Controls Handlers
 // ===========================================================================
-function resolveAuthorizedOverlayWindow(event) {
-  try {
-    const sender = event && event.sender;
-    const url = String((event && event.senderFrame && event.senderFrame.url) || '');
-    if (!sender || !url.startsWith('file://')) return null;
-    if (assistantWindow && !assistantWindow.isDestroyed() && sender === assistantWindow.webContents) {
-      return /\/assistant\.html(?:[?#]|$)/i.test(url) ? assistantWindow : null;
-    }
-    if (livetalkWindow && !livetalkWindow.isDestroyed() && sender === livetalkWindow.webContents) {
-      return /\/livetalk\.html(?:[?#]|$)/i.test(url) ? livetalkWindow : null;
-    }
-  } catch (_) {}
-  return null;
-}
-
-ipcMain.on('set-overlay-focusable-sync', (event, focusable) => {
-  const win = resolveAuthorizedOverlayWindow(event);
-  if (!win) {
-    event.returnValue = false;
-    return;
-  }
-  const flag = Boolean(focusable);
-  try {
-    win.setFocusable(flag);
-    if (flag) win.focus();
-    event.returnValue = true;
-  } catch (_) {
-    event.returnValue = false;
-  }
-});
-
 ipcMain.handle('open-assistant', (event, opts) => {
   const wasReady = Boolean(assistantWindow && !assistantWindow.isDestroyed() && !assistantWindow.webContents.isLoading());
-  showAssistantWindow(Boolean(opts && opts.focus));
+  showAssistantWindow();
   const convId = opts && opts.conversationId ? String(opts.conversationId) : '';
   if (convId && assistantWindow && !assistantWindow.isDestroyed()) {
     const dispatch = () => {

@@ -3961,59 +3961,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     }
 
-    // Keep overlay non-activating (WS_EX_NOACTIVATE) for clicks/buttons/sliders/dragging;
-    // temporarily enable OS focus only while actively interacting with a text input or dropdown.
-    function isOverlayEditableEl(el) {
-      if (!el || el.nodeType !== 1) return false;
-      const tag = String(el.tagName || '').toUpperCase();
-      if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
-      if (tag === 'INPUT') {
-        const tp = String(el.type || 'text').toLowerCase();
-        return !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'file', 'color', 'hidden'].includes(tp);
-      }
-      return Boolean(el.isContentEditable);
-    }
-
-    (function wireNonActivatingOverlayFocus() {
-      if (!window.api || typeof window.api.setOverlayFocusable !== 'function') return;
-      let releaseTimer = null;
-      const cancelRelease = () => {
-        if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = null; }
-      };
-      const releaseIfIdle = (delayMs = 120) => {
-        cancelRelease();
-        releaseTimer = setTimeout(() => {
-          releaseTimer = null;
-          if (!isOverlayEditableEl(document.activeElement)) {
-            window.api.setOverlayFocusable(false);
-          }
-        }, delayMs);
-      };
-      document.addEventListener('pointerdown', (e) => {
-        if (isOverlayEditableEl(e.target)) {
-          cancelRelease();
-          window.api.setOverlayFocusable(true);
-        }
-      }, true);
-      document.addEventListener('focusout', () => releaseIfIdle(120), true);
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && isOverlayEditableEl(document.activeElement)) {
-          try { document.activeElement.blur(); } catch (_) {}
-          releaseIfIdle(0);
-        }
-      }, true);
-      window.addEventListener('blur', () => {
-        cancelRelease();
-        window.api.setOverlayFocusable(false);
-      });
-    })();
-
-    // Focus prompt listener (only focuses when the overlay already holds keyboard focus)
+    // Focus prompt listener (quick tap <300ms of Win+Ctrl)
     if (window.api && window.api.onAssistantFocusPrompt) {
       window.api.onAssistantFocusPrompt(() => {
-        if (!document.hasFocus()) return;
         setTimeout(() => {
-          if (document.hasFocus()) inputField.focus();
+          inputField.focus();
         }, 50);
       });
     }
