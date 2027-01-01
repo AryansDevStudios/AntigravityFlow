@@ -27,6 +27,119 @@ import system_context
 user32 = ctypes.windll.user32 if os.name == "nt" else None
 kernel32 = ctypes.windll.kernel32 if os.name == "nt" else None
 shell32 = ctypes.windll.shell32 if os.name == "nt" else None
+ole32 = ctypes.windll.ole32 if os.name == "nt" else None
+try:
+    dwmapi = ctypes.windll.dwmapi if os.name == "nt" else None
+except Exception:
+    dwmapi = None
+_WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM) if os.name == "nt" else None
+
+
+def _configure_win32_signatures():
+    """Configures 64-bit-safe ctypes argtypes/restype so handles and HWNDs are never truncated to c_int."""
+    if os.name != "nt":
+        return
+    if kernel32 is not None:
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.GetCurrentThreadId.argtypes = []
+        kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+    if user32 is not None:
+        user32.GetForegroundWindow.argtypes = []
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        user32.FindWindowW.restype = wintypes.HWND
+        user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        user32.GetAncestor.restype = wintypes.HWND
+        user32.IsWindow.argtypes = [wintypes.HWND]
+        user32.IsWindow.restype = wintypes.BOOL
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.IsIconic.argtypes = [wintypes.HWND]
+        user32.IsIconic.restype = wintypes.BOOL
+        if hasattr(user32, "IsHungAppWindow"):
+            user32.IsHungAppWindow.argtypes = [wintypes.HWND]
+            user32.IsHungAppWindow.restype = wintypes.BOOL
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextLengthW.restype = ctypes.c_int
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.ShowWindow.restype = wintypes.BOOL
+        user32.BringWindowToTop.argtypes = [wintypes.HWND]
+        user32.BringWindowToTop.restype = wintypes.BOOL
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+        if hasattr(user32, "SwitchToThisWindow"):
+            user32.SwitchToThisWindow.argtypes = [wintypes.HWND, wintypes.BOOL]
+            user32.SwitchToThisWindow.restype = None
+        user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+        user32.AttachThreadInput.restype = wintypes.BOOL
+        user32.AllowSetForegroundWindow.argtypes = [wintypes.DWORD]
+        user32.AllowSetForegroundWindow.restype = wintypes.BOOL
+        user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.PostMessageW.restype = wintypes.BOOL
+        user32.SendMessageTimeoutW.argtypes = [
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            ctypes.c_void_p,
+            wintypes.UINT,
+            wintypes.UINT,
+            ctypes.c_void_p,
+        ]
+        user32.SendMessageTimeoutW.restype = ctypes.c_size_t
+        user32.SendInput.argtypes = [wintypes.UINT, ctypes.c_void_p, ctypes.c_int]
+        user32.SendInput.restype = wintypes.UINT
+        user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+        user32.SetCursorPos.restype = wintypes.BOOL
+        user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+        user32.GetSystemMetrics.restype = ctypes.c_int
+        user32.LockWorkStation.argtypes = []
+        user32.LockWorkStation.restype = wintypes.BOOL
+        if _WNDENUMPROC is not None:
+            user32.EnumWindows.argtypes = [_WNDENUMPROC, wintypes.LPARAM]
+            user32.EnumWindows.restype = wintypes.BOOL
+        if hasattr(user32, "SetThreadDpiAwarenessContext"):
+            user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+            user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+    if shell32 is not None:
+        shell32.ShellExecuteW.argtypes = [
+            wintypes.HWND,
+            wintypes.LPCWSTR,
+            wintypes.LPCWSTR,
+            wintypes.LPCWSTR,
+            wintypes.LPCWSTR,
+            ctypes.c_int,
+        ]
+        shell32.ShellExecuteW.restype = wintypes.HINSTANCE
+    if dwmapi is not None:
+        dwmapi.DwmGetWindowAttribute.argtypes = [
+            wintypes.HWND,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+        ]
+        dwmapi.DwmGetWindowAttribute.restype = ctypes.c_long
+    if ole32 is not None:
+        ole32.PropVariantClear.argtypes = [ctypes.c_void_p]
+        ole32.PropVariantClear.restype = ctypes.c_long
+
+
+_configure_win32_signatures()
 
 _SOM_STATE_LOCK = threading.Lock()
 _SOM_LAST_MARKS = []
@@ -121,6 +234,7 @@ _VK_MAP = {
     "plus": 0xBB,
     "equal": 0xBB,
     "minus": 0xBD,
+    "-": 0xBD,
     "comma": 0xBC,
     "period": 0xBE,
     "slash": 0xBF,
@@ -623,8 +737,9 @@ def _get_process_name_for_pid(pid: int) -> str:
 
 
 def _is_window_cloaked(hwnd: int) -> bool:
+    if dwmapi is None:
+        return False
     try:
-        dwmapi = ctypes.windll.dwmapi
         cloaked = wintypes.DWORD(0)
         hr = dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
         return hr == 0 and bool(cloaked.value)
@@ -761,8 +876,6 @@ def list_open_windows(max_windows: int = 80) -> dict:
     limit = max(5, min(200, int(max_windows or 80)))
 
     with _per_monitor_dpi_context():
-        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
-
         def _enum_cb(hwnd, _lparam):
             if len(results) >= limit:
                 return False
@@ -797,7 +910,7 @@ def list_open_windows(max_windows: int = 80) -> dict:
             })
             return True
 
-        user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
+        user32.EnumWindows(_WNDENUMPROC(_enum_cb), 0)
 
     seen_hw = {int(w.get("hwnd", 0)) for w in results}
     for sw in _get_shell_tray_windows():
@@ -1302,7 +1415,8 @@ def click_ui_element(
 
     q_norm = _normalize_match_text(query)
     q_tokens = [tok for tok in q_norm.split() if len(tok) >= 2]
-    q_cons = [_consonant_key(tok) for tok in q_tokens if len(tok) >= 4]
+    q_token_pairs = [(tok, _consonant_key(tok) if len(tok) >= 4 else "") for tok in q_tokens]
+    has_q_cons = any(qc for _, qc in q_token_pairs)
 
     def _pick_best(cands):
         picked = None
@@ -1326,8 +1440,15 @@ def click_ui_element(
             elif q_tokens and all(tok in enorm for tok in q_tokens):
                 score = 11
             else:
-                ewords = [w for w in enorm.split() if len(w) >= 3]
-                if q_cons and ewords and all(any(difflib.SequenceMatcher(None, qc, _consonant_key(ew)).ratio() >= 0.8 or difflib.SequenceMatcher(None, qt, ew).ratio() >= 0.78 for ew in ewords) for qt, qc in zip(q_tokens, q_cons)):
+                ewords = [w for w in enorm.split() if len(w) >= 2]
+                if has_q_cons and ewords and all(
+                    any(
+                        (qc and len(ew) >= 3 and difflib.SequenceMatcher(None, qc, _consonant_key(ew)).ratio() >= 0.8)
+                        or difflib.SequenceMatcher(None, qt, ew).ratio() >= 0.78
+                        for ew in ewords
+                    )
+                    for qt, qc in q_token_pairs
+                ):
                     score = 10
             if score > 0 and etype in ("tabitem", "button", "hyperlink", "listitem", "menuitem", "edit"):
                 score += 2
@@ -1386,10 +1507,23 @@ def parse_hotkey_string(keys) -> list:
         raw = str(keys or "").strip()
         if not raw:
             return []
-        if "+" not in raw and "-" not in raw and " " in raw:
+        if "+" in raw:
+            parts = [p.strip().lower() for p in raw.split("+") if p.strip()]
+        elif "-" in raw:
+            if raw == "-":
+                parts = ["-"]
+            elif raw.endswith("--"):
+                prefix = [p.strip().lower() for p in raw[:-2].split("-") if p.strip()]
+                parts = prefix + ["-"]
+            elif raw.endswith("-"):
+                prefix = [p.strip().lower() for p in raw[:-1].split("-") if p.strip()]
+                parts = prefix + ["-"]
+            else:
+                parts = [p.strip().lower() for p in raw.split("-") if p.strip()]
+        elif " " in raw:
             parts = [p.strip().lower() for p in raw.split() if p.strip()]
         else:
-            parts = [p.strip().lower() for p in raw.replace("-", "+").split("+") if p.strip()]
+            parts = [raw.lower()]
     if not parts:
         return []
     vks = []
@@ -1719,6 +1853,7 @@ def _enumerate_coreaudio_endpoint(data_flow: int = 0, target_device: str = "") -
     pk = _PROPERTYKEY(GUID("{A45C254E-DF1C-4EFD-8020-67D146A850E0}"), 14)
 
     def _dev_name(dev_obj) -> str:
+        pv = None
         try:
             ps = dev_obj.OpenPropertyStore(0)
             pv = ps.GetValue(byref(pk))
@@ -1726,6 +1861,12 @@ def _enumerate_coreaudio_endpoint(data_flow: int = 0, target_device: str = "") -
                 return ctypes.wstring_at(pv.val)
         except Exception:
             pass
+        finally:
+            if pv is not None and ole32 is not None:
+                try:
+                    ole32.PropVariantClear(ctypes.byref(pv))
+                except Exception:
+                    pass
         return ""
 
     comtypes.CoInitialize()

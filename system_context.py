@@ -292,16 +292,19 @@ def set_private_clipboard(text: str) -> bool:
             return False
         ptr = kernel32.GlobalLock(h_mem)
         if not ptr:
+            kernel32.GlobalFree(h_mem)
             return False
         ctypes.memmove(ptr, encoded, len(encoded))
         kernel32.GlobalUnlock(h_mem)
-        user32.SetClipboardData(CF_UNICODETEXT, h_mem)
+        if not user32.SetClipboardData(CF_UNICODETEXT, h_mem):
+            kernel32.GlobalFree(h_mem)
+            return False
 
         # 2. Exclude from monitor processing (Win+V filter)
         if CF_EXCLUDE_CLIPBOARD:
             h_ex = kernel32.GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 4)
-            if h_ex:
-                user32.SetClipboardData(CF_EXCLUDE_CLIPBOARD, h_ex)
+            if h_ex and not user32.SetClipboardData(CF_EXCLUDE_CLIPBOARD, h_ex):
+                kernel32.GlobalFree(h_ex)
 
         # 3. CanIncludeInClipboardHistory = 0 (Explicitly disables Win+V recording)
         if CF_CAN_INCLUDE_HISTORY:
@@ -311,7 +314,8 @@ def set_private_clipboard(text: str) -> bool:
                 if ptr_hist:
                     ctypes.memset(ptr_hist, 0, 4)
                     kernel32.GlobalUnlock(h_hist)
-                user32.SetClipboardData(CF_CAN_INCLUDE_HISTORY, h_hist)
+                if not user32.SetClipboardData(CF_CAN_INCLUDE_HISTORY, h_hist):
+                    kernel32.GlobalFree(h_hist)
 
         # 4. CanUploadToCloudClipboard = 0
         if CF_CAN_UPLOAD_CLOUD:
@@ -321,7 +325,8 @@ def set_private_clipboard(text: str) -> bool:
                 if ptr_cloud:
                     ctypes.memset(ptr_cloud, 0, 4)
                     kernel32.GlobalUnlock(h_cloud)
-                user32.SetClipboardData(CF_CAN_UPLOAD_CLOUD, h_cloud)
+                if not user32.SetClipboardData(CF_CAN_UPLOAD_CLOUD, h_cloud):
+                    kernel32.GlobalFree(h_cloud)
 
         return True
     except Exception:
@@ -491,22 +496,48 @@ def _restore_clipboard_snapshot(snapshot: list) -> bool:
 
 
 def build_unicode_sendinput_batch(text: str) -> tuple:
-    """Builds atomic KEYEVENTF_UNICODE SendInput array from UTF-16 code units."""
-    encoded = str(text or "").encode("utf-16-le")
-    code_units = [int.from_bytes(encoded[i : i + 2], "little") for i in range(0, len(encoded), 2)]
-    arr = (_INPUT * (len(code_units) * 2))()
+    """Builds atomic KEYEVENTF_UNICODE SendInput array from UTF-16 code units, mapping newlines to VK_RETURN."""
+    normalized = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+    tokens = []
+    for part in normalized.split("\n"):
+        if part:
+            encoded = part.encode("utf-16-le")
+            for i in range(0, len(encoded), 2):
+                tokens.append(("uni", int.from_bytes(encoded[i : i + 2], "little")))
+        tokens.append(("enter", 0x0D))
+    if tokens:
+        tokens.pop()
+    scan_enter = 0
+    if any(kind == "enter" for kind, _ in tokens):
+        try:
+            scan_enter = int(user32.MapVirtualKeyW(0x0D, 0))
+        except Exception:
+            scan_enter = 0
+    arr = (_INPUT * (len(tokens) * 2))()
     idx = 0
-    for unit in code_units:
-        for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
-            arr[idx].type = INPUT_KEYBOARD
-            arr[idx].union.ki = _KEYBDINPUT(
-                wVk=0,
-                wScan=unit,
-                dwFlags=flags,
-                time=0,
-                dwExtraInfo=SYNTHETIC_KEY_EXTRA_INFO,
-            )
-            idx += 1
+    for kind, val in tokens:
+        if kind == "enter":
+            for flags in (0, KEYEVENTF_KEYUP):
+                arr[idx].type = INPUT_KEYBOARD
+                arr[idx].union.ki = _KEYBDINPUT(
+                    wVk=val,
+                    wScan=scan_enter,
+                    dwFlags=flags,
+                    time=0,
+                    dwExtraInfo=SYNTHETIC_KEY_EXTRA_INFO,
+                )
+                idx += 1
+        else:
+            for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                arr[idx].type = INPUT_KEYBOARD
+                arr[idx].union.ki = _KEYBDINPUT(
+                    wVk=0,
+                    wScan=val,
+                    dwFlags=flags,
+                    time=0,
+                    dwExtraInfo=SYNTHETIC_KEY_EXTRA_INFO,
+                )
+                idx += 1
     return arr, ctypes.sizeof(_INPUT)
 
 
@@ -610,7 +641,13 @@ def paste_cleanly(text: str, mode: str = "auto"):
                         if saved_clip:
                             set_private_clipboard(saved_clip)
                         else:
-                            if user32.OpenClipboard(0):
+                            opened = False
+                            for _ in range(5):
+                                if user32.OpenClipboard(0):
+                                    opened = True
+                                    break
+                                time.sleep(0.01)
+                            if opened:
                                 try:
                                     user32.EmptyClipboard()
                                 finally:
