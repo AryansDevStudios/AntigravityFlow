@@ -201,6 +201,21 @@ function computeFileSha256(filePath) {
   });
 }
 
+function computeFileSha256Sync(filePath) {
+  const hash = crypto.createHash('sha256');
+  const fd = fs.openSync(filePath, 'r');
+  const buf = Buffer.allocUnsafe(64 * 1024);
+  try {
+    let bytesRead;
+    while ((bytesRead = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+      hash.update(buf.subarray(0, bytesRead));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('hex').toLowerCase();
+}
+
 function httpRequestWithRedirects(urlStr, options = {}, redirectCount = 0) {
   return new Promise((resolve, reject) => {
     let parsed;
@@ -208,6 +223,9 @@ function httpRequestWithRedirects(urlStr, options = {}, redirectCount = 0) {
       parsed = new URL(urlStr);
     } catch (e) {
       return reject(e);
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return reject(new Error(`Unsupported update URL protocol: ${parsed.protocol}`));
     }
     const client = parsed.protocol === 'http:' ? http : https;
     const reqOpts = {
@@ -228,15 +246,25 @@ function httpRequestWithRedirects(urlStr, options = {}, redirectCount = 0) {
           return reject(new Error('Too many redirects while contacting update server.'));
         }
         const nextUrl = new URL(res.headers.location, urlStr).toString();
+        let nextParsed;
+        try {
+          nextParsed = new URL(nextUrl);
+        } catch (e) {
+          return reject(e);
+        }
+        if (nextParsed.protocol !== 'https:' && nextParsed.protocol !== 'http:') {
+          return reject(new Error(`Unsupported redirect protocol: ${nextParsed.protocol}`));
+        }
+        if (parsed.protocol === 'https:' && nextParsed.protocol === 'http:') {
+          return reject(new Error('Refused insecure HTTPS-to-HTTP redirect from update server.'));
+        }
         const nextHeaders = { ...(options.headers || {}) };
         // Drop API-specific and conditional headers across CDN redirects
-        try {
-          if (new URL(nextUrl).hostname !== parsed.hostname) {
-            delete nextHeaders.Authorization;
-            delete nextHeaders['X-GitHub-Api-Version'];
-            delete nextHeaders['If-None-Match'];
-          }
-        } catch (_) {}
+        if (nextParsed.hostname !== parsed.hostname) {
+          delete nextHeaders.Authorization;
+          delete nextHeaders['X-GitHub-Api-Version'];
+          delete nextHeaders['If-None-Match'];
+        }
         httpRequestWithRedirects(nextUrl, { ...options, headers: nextHeaders }, redirectCount + 1)
           .then(resolve)
           .catch(reject);
@@ -723,19 +751,19 @@ function createUpdater({
         // Background auto-checks respect user's Skipped Version choice
         const isSkipped = Boolean(skippedVer && compareSemver(picked.version, skippedVer) === 0);
         if (isSkipped && !manual) {
-            return broadcast({
+          return broadcast({
             status: 'up-to-date',
             lastCheckedAt: checkedAt,
             checkSource,
-            availableVersion: picked.version,
+            availableVersion: null,
             releaseName: rel.name || rel.tag_name,
             releaseNotes: rel.body || '',
             publishedAt: rel.published_at || null,
             releaseUrl: rel.html_url || `https://github.com/${repoSlug}/releases`,
             prerelease: picked.isPrerelease,
-            assetName: asset ? asset.name : null,
-            assetUrl: asset ? asset.browser_download_url : null,
-            assetSize: asset ? Number(asset.size || 0) : 0,
+            assetName: null,
+            assetUrl: null,
+            assetSize: 0,
             skippedVersion: skippedVer,
             error: null,
           });
@@ -755,7 +783,7 @@ function createUpdater({
               const sizeOk = st.size > 0 && (!asset.size || st.size === Number(asset.size));
               if (sizeOk && verifyPeExecutableHeader(cachedPath)) {
                 const actualSha = await computeFileSha256(cachedPath);
-                if (!expectedSha || actualSha === expectedSha) {
+                if (expectedSha && actualSha === expectedSha) {
                   const nextState = broadcast({
                     status: 'downloaded',
                     lastCheckedAt: checkedAt,
@@ -881,6 +909,9 @@ function createUpdater({
           { name: state.assetName, digest: null },
           activeReleaseAssets
         );
+        if (!expectedSha) {
+          throw new Error('Missing SHA-256 checksum for this release asset. Update blocked for security.');
+        }
 
         const { res } = await httpRequestWithRedirects(state.assetUrl, {
           timeout: DOWNLOAD_TIMEOUT_MS,
@@ -958,7 +989,10 @@ function createUpdater({
         }
 
         const actualSha = await computeFileSha256(partPath);
-        if (expectedSha && actualSha !== expectedSha) {
+        if (!expectedSha) {
+          throw new Error('Missing expected SHA-256 checksum. Update blocked for security.');
+        }
+        if (actualSha !== expectedSha) {
           throw new Error(`Checksum mismatch (expected ${expectedSha.slice(0, 12)}..., got ${actualSha.slice(0, 12)}...).`);
         }
 
@@ -1259,11 +1293,12 @@ function createUpdater({
       if (!verifyPeExecutableHeader(filePath)) {
         return { success: false, error: 'Installer verification failed (invalid PE executable).' };
       }
-      if (state.expectedSha256) {
-        const actualSha = await computeFileSha256(filePath);
-        if (actualSha !== state.expectedSha256) {
-          return { success: false, error: 'Installer SHA-256 verification failed. Please re-download.' };
-        }
+      if (!state.expectedSha256) {
+        return { success: false, error: 'Installer SHA-256 checksum is missing. Please re-check for updates.' };
+      }
+      const actualSha = await computeFileSha256(filePath);
+      if (actualSha !== String(state.expectedSha256).trim().toLowerCase()) {
+        return { success: false, error: 'Installer SHA-256 verification failed. Please re-download.' };
       }
     } catch (e) {
       return { success: false, error: e.message };
@@ -1328,7 +1363,14 @@ function createUpdater({
     const cfg = typeof readConfig === 'function' ? readConfig() : {};
     if (!cfg.auto_install_on_quit) return false;
     try {
+      if (!state.expectedSha256) {
+        return false;
+      }
       if (!fs.existsSync(state.downloadedFilePath) || !verifyPeExecutableHeader(state.downloadedFilePath)) {
+        return false;
+      }
+      const actualSha = computeFileSha256Sync(state.downloadedFilePath);
+      if (actualSha !== String(state.expectedSha256).trim().toLowerCase()) {
         return false;
       }
       return spawnDetachedWindowsUpdateHelper({

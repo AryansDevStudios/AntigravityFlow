@@ -363,7 +363,7 @@ class DirectVoiceWsClient {
         const statusLine = lines[0] || '';
         const acceptHdr = lines.find((l) => l.toLowerCase().startsWith('sec-websocket-accept:'));
         const acceptVal = acceptHdr ? acceptHdr.split(':').slice(1).join(':').trim() : '';
-        if (!statusLine.includes(' 101 ') || (acceptVal && acceptVal !== expectedAccept)) {
+        if (!statusLine.includes(' 101 ') || !acceptVal || acceptVal !== expectedAccept) {
           this.onEvent({ type: 'error', error: `Antigravity Voice handshake rejected (${statusLine})` });
           this.close(false);
           return;
@@ -448,7 +448,7 @@ class DirectVoiceWsClient {
       this._rxBuf = this._rxBuf.subarray(offset + maskLen + len);
 
       if (opcode === 0x8) {
-        this.close(false);
+        this.close(true);
         return;
       }
       if (opcode === 0x9) {

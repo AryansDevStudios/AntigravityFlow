@@ -15,6 +15,7 @@ const BASE_DIR = path.join(__dirname, '..');
 const APPDATA_DIR = process.env.APPDATA;
 const DATA_DIR = APPDATA_DIR ? path.join(APPDATA_DIR, 'AntigravityFlow') : path.join(BASE_DIR, 'data');
 const RECORDINGS_DIR = path.join(DATA_DIR, 'recordings');
+const DB_PATH = path.join(DATA_DIR, 'flow.db');
 const HISTORY_PATH = path.join(DATA_DIR, 'history.json');
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const VOCAB_PATH = path.join(DATA_DIR, 'vocabulary.json');
@@ -302,20 +303,34 @@ function decryptLegacyAudioBuffer(encBuffer) {
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
 
+function resolveSafeRecordingPath(id, ext = '.enc') {
+  const idStr = String(id === null || id === undefined ? '' : id).trim();
+  if (!/^[1-9]\d*$/.test(idStr)) {
+    throw new Error('Invalid recording id.');
+  }
+  const baseDir = path.resolve(RECORDINGS_DIR);
+  const target = path.resolve(baseDir, `${idStr}${ext}`);
+  if (!target.startsWith(baseDir + path.sep)) {
+    throw new Error('Invalid recording path.');
+  }
+  return { idStr, target };
+}
+
 async function decryptRecordingBuffer(id) {
-  const encPath = path.join(RECORDINGS_DIR, `${id}.enc`);
+  const { idStr, target: encPath } = resolveSafeRecordingPath(id, '.enc');
   if (!fs.existsSync(encPath)) {
     throw new Error('Recording audio file not found on disk.');
   }
   const encBuffer = fs.readFileSync(encPath);
   if (encBuffer.length >= 4 && encBuffer.subarray(0, 4).equals(VAULT_MAGIC_V2)) {
     try {
-      const daemonRes = await callDaemonControl('/assistant/audio/decrypt', { id }, 8000);
+      const safeId = Number.isSafeInteger(Number(idStr)) ? Number(idStr) : idStr;
+      const daemonRes = await callDaemonControl('/assistant/audio/decrypt', { id: safeId }, 8000);
       if (daemonRes && daemonRes.success && daemonRes.wav_base64) {
         return Buffer.from(daemonRes.wav_base64, 'base64');
       }
     } catch (_) {}
-    const stdout = await runBackendCommand('decrypt-audio', [String(id)], { timeout: 10000 });
+    const stdout = await runBackendCommand('decrypt-audio', [idStr], { timeout: 10000 });
     const parsed = parseBackendJson(stdout);
     if (!parsed || !parsed.success || !parsed.wav_base64) {
       throw new Error((parsed && parsed.error) || 'Failed to unwrap DPAPI audio vault.');
@@ -376,7 +391,9 @@ function getBackendExecutable() {
           'llm_refiner.py', 'edge_tts_service.py', 'quota_service.py',
           'formatter.py', 'retranscribe.py', 'system_context.py',
           'batch_transcriber.py', 'accumulator.py', 'dsp_pipeline.py',
-          'context_peeker.py', 'pill.py', 'prompts.py', 'crypto_audio.py'
+          'context_peeker.py', 'pill.py', 'prompts.py', 'crypto_audio.py',
+          'desktop_control.py', 'mcp_desktop.py', 'livetalk_service.py',
+          'gemini_byok_service.py', 'offline_fallback.py'
         ];
         const hasNewerPy = pySources.some((f) => {
           const p = path.join(BASE_DIR, f);
@@ -1252,7 +1269,11 @@ const PREVIEWABLE_TEXT_EXTS = new Set([
   'go', 'java', 'kt', 'rb', 'php', 'env', 'gitignore', 'diff', 'patch', 'svg'
 ]);
 const PREVIEWABLE_IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']);
-const BLOCKED_EXTERNAL_EXEC_EXTS = new Set(['exe', 'msi', 'com', 'scr', 'bat', 'cmd', 'vbs', 'vbe', 'ps1', 'psm1', 'wsf', 'wsh', 'hta', 'reg', 'lnk']);
+const BLOCKED_EXTERNAL_EXEC_EXTS = new Set([
+  'exe', 'msi', 'com', 'scr', 'bat', 'cmd', 'vbs', 'vbe', 'ps1', 'psm1',
+  'wsf', 'wsh', 'hta', 'reg', 'lnk', 'url', 'jse', 'jar', 'msc', 'chm',
+  'pif', 'py', 'js', 'scf', 'application', 'gadget'
+]);
 
 function resolveArtifactFilePath(rawTarget) {
   let s = String(rawTarget || '').trim();
@@ -2292,6 +2313,20 @@ async function captureCleanScreenshot() {
 let activeCameraProbeWc = null;
 let camProbeChain = Promise.resolve();
 
+function resolveSafeCameraSavePath(savePath) {
+  const defaultPath = path.join(DATA_DIR, 'live_camera.jpg');
+  const raw = String(savePath || '').trim();
+  if (!raw) return defaultPath;
+  const baseDir = path.resolve(DATA_DIR);
+  const resolved = path.resolve(raw);
+  const baseCmp = process.platform === 'win32' ? baseDir.toLowerCase() : baseDir;
+  const resCmp = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  if (!resCmp.startsWith(baseCmp + path.sep)) {
+    return defaultPath;
+  }
+  return resolved;
+}
+
 function captureCameraSnapshot(preferIndex = -1, savePath = '') {
   const runOnce = async () => {
     let camWin = null;
@@ -2317,8 +2352,8 @@ function captureCameraSnapshot(preferIndex = -1, savePath = '') {
         return { success: false, error: (res && res.error) || 'Webcam capture failed', cameras_checked: (res && res.cameras_checked) || [] };
       }
       const b64 = String(res.dataUrl).split(',', 2)[1];
-      const targetPath = String(savePath || '').trim() || path.join(DATA_DIR, 'live_camera.jpg');
-      fs.mkdirSync(path.dirname(path.resolve(targetPath)), { recursive: true });
+      const targetPath = resolveSafeCameraSavePath(savePath);
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
       const tmpPath = `${targetPath}.${process.pid}.tmp`;
       fs.writeFileSync(tmpPath, Buffer.from(b64, 'base64'));
       fs.renameSync(tmpPath, targetPath);
@@ -2357,9 +2392,32 @@ function startAssistantBridgeServer() {
       return res.end(JSON.stringify({ success: false, error: auth.error }));
     }
     if (req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => body += chunk);
+      const MAX_BRIDGE_BODY_BYTES = 16 * 1024 * 1024;
+      const contentLen = Number(req.headers['content-length'] || 0);
+      if (Number.isFinite(contentLen) && contentLen > MAX_BRIDGE_BODY_BYTES) {
+        res.writeHead(413, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ success: false, error: 'Request body too large' }));
+        req.destroy();
+        return;
+      }
+      let bodyBytes = 0;
+      let bodyTooLarge = false;
+      const chunks = [];
+      req.on('data', (chunk) => {
+        if (bodyTooLarge) return;
+        bodyBytes += chunk.length;
+        if (bodyBytes > MAX_BRIDGE_BODY_BYTES) {
+          bodyTooLarge = true;
+          res.writeHead(413, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ success: false, error: 'Request body too large' }));
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
       req.on('end', async () => {
+        if (bodyTooLarge) return;
+        const body = Buffer.concat(chunks).toString('utf8');
         try {
           const data = JSON.parse(body || '{}');
           if (data.action === 'show' || data.action === 'toggle') {
@@ -2459,7 +2517,7 @@ function startAssistantBridgeServer() {
           } else if (data.action === 'capture-camera') {
             const camRes = await captureCameraSnapshot(
               data.prefer_index !== undefined ? Number(data.prefer_index) : -1,
-              String(data.save_path || '')
+              resolveSafeCameraSavePath(data.save_path)
             );
             res.writeHead(camRes.success ? 200 : 500, { 'Content-Type': 'application/json' });
             return res.end(JSON.stringify(camRes));
@@ -2611,14 +2669,18 @@ ipcMain.handle('delete-history-item', async (event, id) => {
       }
     } catch (_) {}
 
+    if (fs.existsSync(DB_PATH)) {
+      return { success: false, error: 'Database is currently unavailable. Could not delete dictation record.' };
+    }
+    const { idStr } = resolveSafeRecordingPath(id, '.enc');
     if (fs.existsSync(HISTORY_PATH)) {
       const raw = fs.readFileSync(HISTORY_PATH, 'utf-8');
       let items = JSON.parse(raw || '[]');
-      items = items.filter(item => item.id !== id);
+      items = items.filter(item => String(item && item.id) !== idStr);
       fs.writeFileSync(HISTORY_PATH, JSON.stringify(items, null, 2), 'utf-8');
     }
     for (const ext of ['.wav.enc', '.enc']) {
-      const encPath = path.join(RECORDINGS_DIR, `${id}${ext}`);
+      const { target: encPath } = resolveSafeRecordingPath(idStr, ext);
       if (fs.existsSync(encPath)) {
         try { fs.unlinkSync(encPath); } catch (_) {}
       }
@@ -2646,6 +2708,9 @@ ipcMain.handle('clear-history', async () => {
       }
     } catch (_) {}
 
+    if (fs.existsSync(DB_PATH)) {
+      return { success: false, error: 'Database is currently unavailable. Could not clear dictation history.' };
+    }
     fs.writeFileSync(HISTORY_PATH, JSON.stringify([], null, 2), 'utf-8');
     if (fs.existsSync(RECORDINGS_DIR)) {
       const files = fs.readdirSync(RECORDINGS_DIR);
@@ -2986,7 +3051,7 @@ ipcMain.handle('get-vocabulary', async () => {
     if (fs.existsSync(VOCAB_PATH)) {
       const raw = fs.readFileSync(VOCAB_PATH, 'utf-8');
       const parsed = JSON.parse(raw || '{}');
-      if (parsed && Object.keys(parsed).length > 0) {
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         return { success: true, data: parsed };
       }
     }
@@ -3099,7 +3164,7 @@ ipcMain.handle('get-audio-url', async (event, id) => {
 // Extract / Export decrypted WAV file to user-chosen path
 ipcMain.handle('extract-audio', async (event, id) => {
   try {
-    const encPath = path.join(RECORDINGS_DIR, `${id}.enc`);
+    const { idStr, target: encPath } = resolveSafeRecordingPath(id, '.enc');
     if (!fs.existsSync(encPath)) {
       return { success: false, error: 'Recording not found.' };
     }
@@ -3107,7 +3172,7 @@ ipcMain.handle('extract-audio', async (event, id) => {
     const parentWin = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow : undefined;
     const { canceled, filePath } = await dialog.showSaveDialog(parentWin, {
       title: 'Export Dictation Audio (.wav)',
-      defaultPath: `Dictation_${id}.wav`,
+      defaultPath: `Dictation_${idStr}.wav`,
       filters: [{ name: 'WAV Audio', extensions: ['wav'] }]
     });
 
@@ -3423,11 +3488,17 @@ function callDaemonStream(endpoint, payload, onEvent, timeoutMs = 120000, _retri
     const postData = JSON.stringify(payload || {});
     let finalResult = null;
     let settled = false;
+    let gotResponse = false;
+    let gotAnyData = false;
     let lineBuf = '';
 
-    const finishErr = (err) => {
+    const finishErr = (err, { preConnect = false } = {}) => {
       if (settled) return;
       settled = true;
+      if (err && typeof err === 'object') {
+        err.receivedData = gotAnyData;
+        err.canFallback = Boolean(preConnect && !gotResponse && !gotAnyData);
+      }
       reject(err);
     };
     const finishOk = (res) => {
@@ -3448,6 +3519,7 @@ function callDaemonStream(endpoint, payload, onEvent, timeoutMs = 120000, _retri
     };
     if (timeoutMs && timeoutMs > 0) streamOpts.timeout = timeoutMs;
     const req = http.request(streamOpts, (res) => {
+      gotResponse = true;
       if ((res.statusCode === 401 || res.statusCode === 403) && !_retriedAuth) {
         res.resume();
         settled = true;
@@ -3460,6 +3532,7 @@ function callDaemonStream(endpoint, payload, onEvent, timeoutMs = 120000, _retri
       }
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
+        if (chunk && chunk.length > 0) gotAnyData = true;
         lineBuf += chunk;
         let idx;
         while ((idx = lineBuf.indexOf('\n')) !== -1) {
@@ -3493,7 +3566,11 @@ function callDaemonStream(endpoint, payload, onEvent, timeoutMs = 120000, _retri
       });
     });
     if (!timeoutMs || timeoutMs <= 0) req.setTimeout(0);
-    req.on('error', finishErr);
+    req.on('error', (err) => {
+      const code = err && err.code;
+      const isPreConnect = !gotResponse && (code === 'ECONNREFUSED' || code === 'ENOENT');
+      finishErr(err, { preConnect: isPreConnect });
+    });
     req.on('timeout', () => {
       req.destroy();
       finishErr(new Error('Daemon stream timed out'));
@@ -3714,7 +3791,7 @@ ipcMain.handle('livetalk-control', async (event, req) => {
   if (action === 'new-chat' && reqPayload.client_audio === undefined) {
     reqPayload.client_audio = true;
   }
-  if (action === 'new-chat' || action === 'voice') {
+  if (action === 'new-chat') {
     stopDirectLiveTalkWs();
   }
   if (action === 'speed' && liveTalkWsClient && liveTalkWsClient.connected) {
@@ -3725,7 +3802,13 @@ ipcMain.handle('livetalk-control', async (event, req) => {
     if (res && res.success) {
       if (action === 'model' && liveTalkWsClient && liveTalkWsClient.connected && Number(res.plan_model_int) > 0) {
         liveTalkWsClient.sendSettingsUpdate({ planModel: Number(res.plan_model_int) });
-      } else if ((action === 'voice' || action === 'new-chat') && res.client_audio && res.ws_url && res.ls_csrf) {
+      } else if (action === 'voice') {
+        if (res.client_audio && res.ws_url && res.ls_csrf) {
+          connectDirectLiveTalkWs(res, true);
+        } else if (!res.client_audio) {
+          stopDirectLiveTalkWs();
+        }
+      } else if (action === 'new-chat' && res.client_audio && res.ws_url && res.ls_csrf) {
         connectDirectLiveTalkWs(res, true);
       }
     }
@@ -4092,7 +4175,12 @@ ipcMain.handle('query-assistant', async (event, params) => {
         sendToAllWindows('conversations-updated', { conversation_id: streamed.conversation_id || cleanParams.conversation_id || '' });
         return streamed;
       }
-    } catch (_) {}
+      return { success: false, error: 'Assistant stream returned an invalid payload.' };
+    } catch (err) {
+      if (!err || !err.canFallback || err.receivedData) {
+        return { success: false, error: (err && err.message) || 'Assistant stream interrupted.' };
+      }
+    }
   }
   const fallbackRes = await callDaemonOrCli('/assistant/query', 'query', cleanParams, streamTimeoutMs);
   if (fallbackRes && typeof fallbackRes === 'object' && ('success' in fallbackRes)) {
@@ -4114,7 +4202,12 @@ ipcMain.handle('resolve-assistant-approval', async (event, params) => {
         sendToAllWindows('conversations-updated', { conversation_id: streamed.conversation_id || '' });
         return streamed;
       }
-    } catch (_) {}
+      return { success: false, error: 'Approval stream returned an invalid payload.' };
+    } catch (err) {
+      if (!err || !err.canFallback || err.receivedData) {
+        return { success: false, error: (err && err.message) || 'Approval stream interrupted.' };
+      }
+    }
   }
   const fallbackApr = await callDaemonOrCli('/assistant/approval/resolve', 'approval-resolve', cleanParams, streamTimeoutMs);
   sendToAllWindows('conversations-updated', { conversation_id: (fallbackApr && fallbackApr.conversation_id) || '' });
@@ -4191,23 +4284,43 @@ ipcMain.handle('execute-system-command', async (event, payload) => {
       return daemonRes;
     }
   } catch (_) {}
-  // Check user execution policy in Settings
+  // Check user execution policy in Settings (fail closed when daemon is unreachable)
   try {
-    if (fs.existsSync(CONFIG_PATH)) {
-      const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8') || '{}');
-      if (cfg.enable_system_commands === false || String(cfg.ai_execution_mode || '').toLowerCase() === 'disabled') {
-        return {
-          success: false,
-          stdout: '',
-          stderr: 'System command execution is disabled by user policy in Settings.',
-          exit_code: -1,
-          duration: '0.00',
-          command: cleanCmd,
-          shell: shellType
-        };
-      }
+    if (!fs.existsSync(CONFIG_PATH)) {
+      return {
+        success: false,
+        stdout: '',
+        stderr: 'System command execution blocked while daemon is unavailable (execution policy could not be verified).',
+        exit_code: -1,
+        duration: '0.00',
+        command: cleanCmd,
+        shell: shellType
+      };
     }
-  } catch (_) {}
+    const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8') || '{}') || {};
+    const execMode = String(cfg.ai_execution_mode || '').toLowerCase();
+    if (cfg.enable_system_commands === false || execMode !== 'unrestricted') {
+      return {
+        success: false,
+        stdout: '',
+        stderr: 'System command execution is blocked while daemon is unavailable under current execution policy (requires Unrestricted mode).',
+        exit_code: -1,
+        duration: '0.00',
+        command: cleanCmd,
+        shell: shellType
+      };
+    }
+  } catch (err) {
+    return {
+      success: false,
+      stdout: '',
+      stderr: `Unable to verify execution policy: ${err.message}`,
+      exit_code: -1,
+      duration: '0.00',
+      command: cleanCmd,
+      shell: shellType
+    };
+  }
 
   // Direct hidden execution via Node.js (zero console window popup)
   return new Promise((resolve) => {
@@ -4663,8 +4776,8 @@ ipcMain.handle('export-diagnostics-bundle', async () => {
       arch: process.arch,
       platform: process.platform,
       os_release: osMod.release(),
-      daemon_status: daemonStatus,
-      audio_devices: audioDevs,
+      daemon_status: daemonStatus ? JSON.parse(redactDiagText(JSON.stringify(daemonStatus))) : null,
+      audio_devices: audioDevs ? JSON.parse(redactDiagText(JSON.stringify(audioDevs))) : null,
       sanitized_config: JSON.parse(redactDiagText(JSON.stringify(cfgCopy))),
     };
     fs.writeFileSync(path.join(stageDir, 'diagnostics_summary.json'), JSON.stringify(summary, null, 2), 'utf-8');
@@ -4719,8 +4832,20 @@ ipcMain.handle('import-settings-bundle', async () => {
     }
 
     let mergedCfg = null;
-    if (parsed.config && typeof parsed.config === 'object') {
-      mergedCfg = updateConfigAtomic(parsed.config);
+    if (parsed.config && typeof parsed.config === 'object' && !Array.isArray(parsed.config)) {
+      const allowedConfig = {};
+      for (const [key, val] of Object.entries(parsed.config)) {
+        if (Object.prototype.hasOwnProperty.call(DEFAULT_APP_CONFIG, key)) {
+          allowedConfig[key] = val;
+        } else if (
+          (key === 'assistantBounds' || key === 'livetalkBounds')
+          && val && typeof val === 'object' && !Array.isArray(val)
+        ) {
+          allowedConfig[key] = val;
+        }
+      }
+      mergedCfg = updateConfigAtomic(allowedConfig);
+      applyAssistantWindowAppearance(mergedCfg);
       if (mergedCfg.start_on_login !== undefined) {
         await setSystemAutostart(Boolean(mergedCfg.start_on_login));
       }
