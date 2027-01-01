@@ -231,8 +231,10 @@ class FloatingPill:
 
             GetWindowLongPtr = getattr(user32, 'GetWindowLongPtrW', user32.GetWindowLongW)
             SetWindowLongPtr = getattr(user32, 'SetWindowLongPtrW', user32.SetWindowLongW)
+            self._configure_noactivate_win32_apis(user32, GetWindowLongPtr, SetWindowLongPtr)
             cur_style = GetWindowLongPtr(self.target_hwnd, GWL_EXSTYLE)
             SetWindowLongPtr(self.target_hwnd, GWL_EXSTYLE, cur_style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+            self._flush_noactivate_frame(user32, self.target_hwnd)
             self._install_session_shutdown_hook(user32, GetWindowLongPtr, SetWindowLongPtr)
         except Exception:
             pass
@@ -294,8 +296,92 @@ class FloatingPill:
         self._sync_geometry_for_active_monitor(recenter_if_unpositioned=True)
         self._pump_ui_queue()
 
+    @staticmethod
+    def _configure_noactivate_win32_apis(user32, get_long_ptr, set_long_ptr):
+        """Sets 64-bit-safe signatures for non-activating Win32 window calls."""
+        if os.name != "nt":
+            return
+        try:
+            get_long_ptr.argtypes = [wintypes.HWND, ctypes.c_int]
+            get_long_ptr.restype = ctypes.c_ssize_t
+            set_long_ptr.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+            set_long_ptr.restype = ctypes.c_void_p
+            user32.SetWindowPos.argtypes = [
+                wintypes.HWND,
+                wintypes.HWND,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                wintypes.UINT,
+            ]
+            user32.SetWindowPos.restype = wintypes.BOOL
+            user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+            user32.ShowWindow.restype = wintypes.BOOL
+        except Exception:
+            pass
+
+    @staticmethod
+    def _flush_noactivate_frame(user32, hwnd):
+        if os.name != "nt" or not hwnd:
+            return
+        try:
+            HWND_TOPMOST = wintypes.HWND(-1)
+            SWP_NOSIZE = 0x0001
+            SWP_NOMOVE = 0x0002
+            SWP_NOACTIVATE = 0x0010
+            SWP_FRAMECHANGED = 0x0020
+            user32.SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            )
+        except Exception:
+            pass
+
+    @staticmethod
+    def _show_hwnd_noactivate(hwnd):
+        """Shows a topmost Win32 window without stealing keyboard or foreground focus."""
+        if os.name != "nt" or not hwnd:
+            return False
+        try:
+            user32 = ctypes.windll.user32
+            SW_SHOWNOACTIVATE = 4
+            HWND_TOPMOST = wintypes.HWND(-1)
+            SWP_NOSIZE = 0x0001
+            SWP_NOMOVE = 0x0002
+            SWP_NOACTIVATE = 0x0010
+            SWP_SHOWWINDOW = 0x0040
+            user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+            user32.SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _hide_hwnd(hwnd):
+        """Explicitly hides a Win32 window even if Tk's internal state remained 'withdrawn'."""
+        if os.name != "nt" or not hwnd:
+            return
+        try:
+            ctypes.windll.user32.ShowWindow(hwnd, 0)  # SW_HIDE
+        except Exception:
+            pass
+
     def _install_session_shutdown_hook(self, user32, get_long_ptr, set_long_ptr):
-        """Accepts Windows WM_QUERYENDSESSION immediately so background daemon never vetoes OS shutdown."""
+        """Accepts WM_QUERYENDSESSION immediately and refuses click activation (WM_MOUSEACTIVATE -> MA_NOACTIVATE)."""
         self._wndproc_ref = None
         self._orig_wndproc = None
         self._endsession_dispatched = False
@@ -305,6 +391,8 @@ class FloatingPill:
             GWLP_WNDPROC = -4
             WM_QUERYENDSESSION = 0x0011
             WM_ENDSESSION = 0x0016
+            WM_MOUSEACTIVATE = 0x0021
+            MA_NOACTIVATE = 3
             WNDPROC_T = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
             user32.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
             user32.CallWindowProcW.restype = ctypes.c_ssize_t
@@ -318,6 +406,8 @@ class FloatingPill:
                 return
 
             def _wnd_proc(hwnd, msg, wparam, lparam):
+                if msg == WM_MOUSEACTIVATE:
+                    return MA_NOACTIVATE
                 if msg == WM_QUERYENDSESSION:
                     return 1
                 if msg == WM_ENDSESSION:
@@ -408,12 +498,14 @@ class FloatingPill:
             WS_EX_TRANSPARENT = 0x00000020
             GetWindowLongPtr = getattr(user32, 'GetWindowLongPtrW', user32.GetWindowLongW)
             SetWindowLongPtr = getattr(user32, 'SetWindowLongPtrW', user32.SetWindowLongW)
+            self._configure_noactivate_win32_apis(user32, GetWindowLongPtr, SetWindowLongPtr)
             cur_style = GetWindowLongPtr(cap_hwnd, GWL_EXSTYLE)
             SetWindowLongPtr(
                 cap_hwnd,
                 GWL_EXSTYLE,
                 cur_style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT,
             )
+            self._flush_noactivate_frame(user32, cap_hwnd)
             self._caption_win = win
             self._caption_canvas = canv
             self._caption_hwnd = cap_hwnd
@@ -1253,6 +1345,7 @@ class FloatingPill:
         try:
             if self._caption_win and self._caption_win.winfo_exists():
                 self._caption_win.withdraw()
+            self._hide_hwnd(self._caption_hwnd)
         except Exception:
             pass
 
@@ -1286,8 +1379,9 @@ class FloatingPill:
                     self._caption_photo.paste(img)
             self._caption_visible = True
             self._position_caption_window()
-            self._caption_win.deiconify()
-            self._caption_win.attributes('-topmost', True)
+            if not self._show_hwnd_noactivate(self._caption_hwnd):
+                self._caption_win.deiconify()
+                self._caption_win.attributes('-topmost', True)
             self._apply_window_alpha()
         except Exception:
             pass
@@ -1611,8 +1705,9 @@ class FloatingPill:
             self._show_time = time.time()
             self._last_active_time = time.time()
             self._non_recording_ticks = 0
-            self.root.deiconify()
-            self.root.attributes('-topmost', True)
+            if not self._show_hwnd_noactivate(self.target_hwnd):
+                self.root.deiconify()
+                self.root.attributes('-topmost', True)
             if not self.is_visible:
                 self.is_visible = True
             self._update_caption_overlay()
@@ -1640,6 +1735,7 @@ class FloatingPill:
             if self.root and self.root.winfo_exists():
                 self.root.withdraw()
                 self.root.update_idletasks()
+            self._hide_hwnd(self.target_hwnd)
             self._hide_caption_now()
         except Exception:
             pass

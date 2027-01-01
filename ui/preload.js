@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld('api', {
   resizeAssistant: (size) => ipcRenderer.invoke('resize-assistant', size),
   getAssistantBounds: () => ipcRenderer.invoke('get-assistant-bounds'),
   setAssistantAppearance: (cfg) => ipcRenderer.invoke('set-assistant-appearance', cfg),
+  setOverlayFocusable: (flag) => ipcRenderer.sendSync('set-overlay-focusable-sync', Boolean(flag)),
   previewPill: (opts) => ipcRenderer.invoke('preview-pill', opts),
   refinePrompt: (params) => ipcRenderer.invoke('refine-prompt', params),
   webSearch: (query) => ipcRenderer.invoke('web-search', query),
