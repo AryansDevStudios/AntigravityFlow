@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld('api', {
   pickAssistantImage: () => ipcRenderer.invoke('pick-assistant-image'),
   executeSystemCommand: (command) => ipcRenderer.invoke('execute-system-command', command),
   captureScreenshot: () => ipcRenderer.invoke('capture-screenshot'),
+  writeClipboardText: (text) => ipcRenderer.invoke('write-clipboard-text', text),
   readClipboardImage: () => ipcRenderer.invoke('read-clipboard-image'),
   pasteToActiveWindow: (text) => ipcRenderer.invoke('paste-to-active-window', text),
   // Edge TTS Online Speech Engine

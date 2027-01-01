@@ -1242,7 +1242,26 @@ if (!gotTheLock) {
           return false;
         }
       };
+      const isLocalAppSender = (wc) => {
+        try {
+          if (!wc) return false;
+          const known = [
+            mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
+            assistantWindow && !assistantWindow.isDestroyed() ? assistantWindow.webContents : null,
+            livetalkWindow && !livetalkWindow.isDestroyed() ? livetalkWindow.webContents : null,
+            artifactPreviewWindow && !artifactPreviewWindow.isDestroyed() ? artifactPreviewWindow.webContents : null,
+          ];
+          if (!known.includes(wc)) return false;
+          const url = String(wc.getURL() || '');
+          return url.startsWith('file://') && /\/(?:index|assistant|livetalk|artifact-preview)\.html(?:[?#]|$)/i.test(url);
+        } catch (_) {
+          return false;
+        }
+      };
       session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+        if (permission === 'clipboard-sanitized-write' && isLocalAppSender(webContents)) {
+          return callback(true);
+        }
         if ((permission === 'media' || permission === 'audioCapture') && isLiveTalkSender(webContents)) {
           return callback(true);
         }
@@ -4353,6 +4372,20 @@ ipcMain.handle('execute-system-command', async (event, payload) => {
 
 ipcMain.handle('capture-screenshot', async () => {
   return await captureCleanScreenshot();
+});
+
+ipcMain.handle('write-clipboard-text', (event, text) => {
+  try {
+    const url = String((event && event.senderFrame && event.senderFrame.url) || '');
+    if (url && !url.startsWith('file://')) {
+      return { success: false, error: 'Blocked clipboard write from non-local frame.' };
+    }
+    clipboard.writeText(String(text ?? ''));
+    return { success: true };
+  } catch (err) {
+    console.error('[Clipboard] Error writing text:', err);
+    return { success: false, error: err && err.message ? err.message : 'Failed to copy text' };
+  }
 });
 
 ipcMain.handle('read-clipboard-image', () => {

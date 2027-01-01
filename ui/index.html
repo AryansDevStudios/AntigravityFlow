@@ -7513,13 +7513,30 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
     }
 
+    async function copyTextSafe(text) {
+      const val = String(text ?? '');
+      if (window.api && typeof window.api.writeClipboardText === 'function') {
+        try {
+          const res = await window.api.writeClipboardText(val);
+          if (res && res.success) return true;
+        } catch (_) {}
+      }
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(val);
+          return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+
     // Copy Text to Clipboard
     async function copyDictationText(id, btnElem) {
       const target = allHistory.find(i => i.id === id);
       if (!target) return;
-      try {
-        await navigator.clipboard.writeText(target.text);
-      } catch (_) {
+      const ok = await copyTextSafe(target.text);
+      if (!ok) {
+        if (typeof showToast === 'function') showToast('Failed to copy text to clipboard.', 'error');
         return;
       }
       announceSr('Copied dictation to clipboard');
@@ -9254,10 +9271,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         pre.parentNode.insertBefore(wrap, pre);
         wrap.appendChild(hdr);
         wrap.appendChild(pre);
-        hdr.querySelector('.btn-dcode-copy')?.addEventListener('click', (ev) => {
-          navigator.clipboard.writeText(rawCode).catch(() => {});
-          ev.currentTarget.textContent = 'Copied';
-          setTimeout(() => { ev.currentTarget.innerHTML = `${uiIcon('copy', 'w-2.5 h-2.5')} Copy`; }, 1200);
+        hdr.querySelector('.btn-dcode-copy')?.addEventListener('click', async (ev) => {
+          const btn = ev.currentTarget;
+          const ok = await copyTextSafe(rawCode);
+          btn.textContent = ok ? 'Copied' : 'Failed';
+          setTimeout(() => { btn.innerHTML = `${uiIcon('copy', 'w-2.5 h-2.5')} Copy`; }, 1200);
         });
         hdr.querySelector('.btn-dcode-run')?.addEventListener('click', async (ev) => {
           const b = ev.currentTarget;
@@ -9366,11 +9384,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       let latestRaw = '';
       let streamTimer = null;
 
-      wrap.querySelector('.btn-d-copy')?.addEventListener('click', (ev) => {
+      wrap.querySelector('.btn-d-copy')?.addEventListener('click', async (ev) => {
         if (!latestRaw) return;
-        navigator.clipboard.writeText(latestRaw);
         const btn = ev.currentTarget;
-        btn.innerHTML = `${uiIcon('check', 'w-3 h-3 text-emerald-400')}<span>Copied</span>`;
+        const ok = await copyTextSafe(latestRaw);
+        btn.innerHTML = ok
+          ? `${uiIcon('check', 'w-3 h-3 text-emerald-400')}<span>Copied</span>`
+          : `${uiIcon('alert-triangle', 'w-3 h-3 text-rose-400')}<span>Failed</span>`;
         setTimeout(() => { btn.innerHTML = `${uiIcon('copy', 'w-3 h-3')}<span>Copy</span>`; }, 1200);
       });
       wrap.querySelector('.btn-d-paste')?.addEventListener('click', async (ev) => {

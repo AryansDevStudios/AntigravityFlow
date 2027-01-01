@@ -2137,6 +2137,23 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       highlightCode
     } = window.AGMarkdown;
 
+    async function copyTextSafe(text) {
+      const val = String(text ?? '');
+      if (window.api && typeof window.api.writeClipboardText === 'function') {
+        try {
+          const res = await window.api.writeClipboardText(val);
+          if (res && res.success) return true;
+        } catch (_) {}
+      }
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(val);
+          return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+
     function enhanceCodeBlocks(container) {
       container.querySelectorAll('pre').forEach(pre => {
         if (pre.dataset.enhanced) return;
@@ -2181,7 +2198,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             <span class="text-[8.5px] text-slate-400 shrink-0">${lineCount}L</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button class="btn-copy-code px-2 py-0.5 rounded-md border border-white/10 text-slate-300 hover:text-white hover:bg-white/10 transition font-mono text-[9px] cursor-pointer flex items-center gap-1">
+            <button type="button" class="btn-copy-code px-2 py-0.5 rounded-md border border-white/10 text-slate-300 hover:text-white hover:bg-white/10 transition font-mono text-[9px] cursor-pointer flex items-center gap-1">
               ${uiIcon('copy', 'w-2.5 h-2.5')}<span>Copy</span>
             </button>
             ${canRun ? `
@@ -2197,11 +2214,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         wrapper.appendChild(pre);
 
         // Copy button action
-        header.querySelector('.btn-copy-code')?.addEventListener('click', () => {
-          navigator.clipboard.writeText(rawCode).catch(() => {});
+        header.querySelector('.btn-copy-code')?.addEventListener('click', async () => {
           const b = header.querySelector('.btn-copy-code');
-          b.innerHTML = `${uiIcon('check', 'w-2.5 h-2.5 text-emerald-400')}<span>Copied</span>`;
-          setTimeout(() => b.innerHTML = `${uiIcon('copy', 'w-2.5 h-2.5')}<span>Copy</span>`, 1500);
+          const ok = await copyTextSafe(rawCode);
+          if (!b) return;
+          if (ok) {
+            b.innerHTML = `${uiIcon('check', 'w-2.5 h-2.5 text-emerald-400')}<span>Copied</span>`;
+          } else {
+            b.innerHTML = `${uiIcon('alert-triangle', 'w-2.5 h-2.5 text-rose-400')}<span>Failed</span>`;
+          }
+          setTimeout(() => { b.innerHTML = `${uiIcon('copy', 'w-2.5 h-2.5')}<span>Copy</span>`; }, 1500);
         });
 
         // Inline silent execution in console drawer inside this card (zero black popup windows!)
@@ -2255,10 +2277,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
                 </div>
                 <pre class="!p-2 !rounded-lg bg-black/45 border border-white/[0.06] text-[9px] text-slate-200 max-h-40 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words custom-scroll">${escapeHtml(outStr)}</pre>
               `;
-              drawer.querySelector('.btn-copy-exec')?.addEventListener('click', (ev) => {
-                navigator.clipboard.writeText(outStr).catch(() => {});
+              drawer.querySelector('.btn-copy-exec')?.addEventListener('click', async (ev) => {
                 const btn = ev.currentTarget;
-                btn.innerHTML = `${uiIcon('check', 'w-2.5 h-2.5 text-emerald-400')}<span>Copied</span>`;
+                const ok = await copyTextSafe(outStr);
+                if (ok) {
+                  btn.innerHTML = `${uiIcon('check', 'w-2.5 h-2.5 text-emerald-400')}<span>Copied</span>`;
+                } else {
+                  btn.innerHTML = `${uiIcon('alert-triangle', 'w-2.5 h-2.5 text-rose-400')}<span>Failed</span>`;
+                }
                 setTimeout(() => { btn.innerHTML = `${uiIcon('copy', 'w-2.5 h-2.5')}<span>Copy</span>`; }, 1200);
               });
               drawer.querySelector('.btn-hide-exec')?.addEventListener('click', () => {
@@ -2347,9 +2373,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       const copyBtn = bubble.querySelector('.btn-copy-user-msg');
       if (copyBtn) {
-        copyBtn.addEventListener('click', () => {
-          navigator.clipboard.writeText(text).catch(() => {});
-          copyBtn.innerHTML = `${uiIcon('check', 'w-2.5 h-2.5 text-emerald-400')}<span>Copied</span>`;
+        copyBtn.addEventListener('click', async () => {
+          const ok = await copyTextSafe(text);
+          copyBtn.innerHTML = ok
+            ? `${uiIcon('check', 'w-2.5 h-2.5 text-emerald-400')}<span>Copied</span>`
+            : `${uiIcon('alert-triangle', 'w-2.5 h-2.5 text-rose-400')}<span>Failed</span>`;
           setTimeout(() => {
             copyBtn.innerHTML = `${uiIcon('copy', 'w-2.5 h-2.5')}<span>Copy</span>`;
           }, 1500);
@@ -2430,10 +2458,12 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
         const btnCopy = bubble.querySelector('.btn-copy-bubble');
         if (btnCopy) {
-          btnCopy.addEventListener('click', () => {
-            navigator.clipboard.writeText(rawTextToCopy).catch(() => {});
-            btnCopy.innerHTML = `${uiIcon('check', 'w-3 h-3 text-emerald-400')}<span>Copied</span>`;
-            setTimeout(() => btnCopy.innerHTML = `${uiIcon('copy', 'w-3 h-3')}<span>Copy</span>`, 1500);
+          btnCopy.addEventListener('click', async () => {
+            const ok = await copyTextSafe(rawTextToCopy);
+            btnCopy.innerHTML = ok
+              ? `${uiIcon('check', 'w-3 h-3 text-emerald-400')}<span>Copied</span>`
+              : `${uiIcon('alert-triangle', 'w-3 h-3 text-rose-400')}<span>Failed</span>`;
+            setTimeout(() => { btnCopy.innerHTML = `${uiIcon('copy', 'w-3 h-3')}<span>Copy</span>`; }, 1500);
           });
         }
 
@@ -2681,7 +2711,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
                           ${s.command ? `
                             <div class="intel-code-box flex items-center justify-between bg-[#111318] rounded px-2 py-1 border border-white/10 font-mono text-[9px] text-amber-300 select-text min-w-0 max-w-full overflow-hidden">
                               <span class="min-w-0 flex-1 truncate" title="${escapeHtml(s.command)}">${escapeHtml(s.command)}</span>
-                              <button type="button" class="ml-2 text-slate-400 hover:text-white shrink-0 cursor-pointer inline-flex items-center" onclick="navigator.clipboard.writeText(this.parentElement.querySelector('span').title).catch(() => {}); this.dataset.copied='1'; this.innerHTML=uiIcon('check','w-3 h-3 text-emerald-400'); setTimeout(()=>this.innerHTML=uiIcon('copy','w-3 h-3'),1200);" title="Copy Command">${uiIcon('copy', 'w-3 h-3')}</button>
+                              <button type="button" class="ml-2 text-slate-400 hover:text-white shrink-0 cursor-pointer inline-flex items-center" onclick="copyTextSafe(this.parentElement.querySelector('span').title).then((ok)=>{ this.dataset.copied=ok?'1':'0'; this.innerHTML=uiIcon(ok?'check':'alert-triangle', ok?'w-3 h-3 text-emerald-400':'w-3 h-3 text-rose-400'); setTimeout(()=>this.innerHTML=uiIcon('copy','w-3 h-3'),1200); });" title="Copy Command">${uiIcon('copy', 'w-3 h-3')}</button>
                             </div>
                           ` : ''}
 

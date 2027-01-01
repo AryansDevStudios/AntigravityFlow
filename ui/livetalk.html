@@ -1437,24 +1437,45 @@
         detailsLabel.textContent = state.detailsOpen ? 'Hide written Cascade response' : 'Show written Cascade response';
       });
 
-      btnCopyDetails?.addEventListener('click', () => {
+      async function copyTextSafe(text) {
+        const val = String(text ?? '');
+        if (api && typeof api.writeClipboardText === 'function') {
+          try {
+            const res = await api.writeClipboardText(val);
+            if (res && res.success) return true;
+          } catch (_) {}
+        }
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          try {
+            await navigator.clipboard.writeText(val);
+            return true;
+          } catch (_) {}
+        }
+        return false;
+      }
+
+      btnCopyDetails?.addEventListener('click', async () => {
         const txt = String(state.lastPlannerText || detailsBody?.innerText || '').trim();
         if (!txt) return;
-        navigator.clipboard.writeText(txt);
-        btnCopyDetails.innerHTML = `${window.uiIcon('check', 'w-3 h-3 text-emerald-400')}<span>Copied</span>`;
+        const ok = await copyTextSafe(txt);
+        btnCopyDetails.innerHTML = ok
+          ? `${window.uiIcon('check', 'w-3 h-3 text-emerald-400')}<span>Copied</span>`
+          : `${window.uiIcon('alert-triangle', 'w-3 h-3 text-rose-400')}<span>Failed</span>`;
         setTimeout(() => {
           btnCopyDetails.innerHTML = `${window.uiIcon('copy', 'w-3 h-3')}<span>Copy</span>`;
         }, 1200);
       });
 
-      btnCopyTranscript?.addEventListener('click', () => {
+      btnCopyTranscript?.addEventListener('click', async () => {
         const lines = Array.from(captionsList.children || [])
           .filter((el) => el && el !== placeholder && el.innerText && el.innerText.trim())
           .map((el) => el.innerText.trim());
         const combined = lines.join('\n\n') || String(state.lastPlannerText || '').trim();
         if (!combined) return;
-        navigator.clipboard.writeText(combined);
-        btnCopyTranscript.innerHTML = window.uiIcon('check', 'w-3.5 h-3.5 text-emerald-400');
+        const ok = await copyTextSafe(combined);
+        btnCopyTranscript.innerHTML = ok
+          ? window.uiIcon('check', 'w-3.5 h-3.5 text-emerald-400')
+          : window.uiIcon('alert-triangle', 'w-3.5 h-3.5 text-rose-400');
         setTimeout(() => {
           btnCopyTranscript.innerHTML = window.uiIcon('copy', 'w-3.5 h-3.5');
         }, 1200);

@@ -205,11 +205,25 @@
         btnMode.textContent = showingRaw ? 'Rendered' : 'Source';
       });
 
-      btnCopy.addEventListener('click', () => {
+      btnCopy.addEventListener('click', async () => {
         const txt = (currentData && currentData.content) ? String(currentData.content) : (pathEl.textContent || '');
         if (!txt) return;
-        navigator.clipboard.writeText(txt).catch(() => {});
-        btnCopy.innerHTML = `${window.uiIcon ? window.uiIcon('check', 'w-3 h-3 text-emerald-400') : ''}<span>Copied</span>`;
+        let ok = false;
+        if (api && typeof api.writeClipboardText === 'function') {
+          try {
+            const res = await api.writeClipboardText(txt);
+            ok = Boolean(res && res.success);
+          } catch (_) {}
+        }
+        if (!ok && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          try {
+            await navigator.clipboard.writeText(txt);
+            ok = true;
+          } catch (_) {}
+        }
+        btnCopy.innerHTML = ok
+          ? `${window.uiIcon ? window.uiIcon('check', 'w-3 h-3 text-emerald-400') : ''}<span>Copied</span>`
+          : `${window.uiIcon ? window.uiIcon('alert-triangle', 'w-3 h-3 text-rose-400') : ''}<span>Failed</span>`;
         setTimeout(() => {
           btnCopy.innerHTML = `${window.uiIcon ? window.uiIcon('copy', 'w-3 h-3') : ''}<span>Copy All</span>`;
         }, 1400);
