@@ -208,7 +208,7 @@
       btnCopy.addEventListener('click', () => {
         const txt = (currentData && currentData.content) ? String(currentData.content) : (pathEl.textContent || '');
         if (!txt) return;
-        navigator.clipboard.writeText(txt);
+        navigator.clipboard.writeText(txt).catch(() => {});
         btnCopy.innerHTML = `${window.uiIcon ? window.uiIcon('check', 'w-3 h-3 text-emerald-400') : ''}<span>Copied</span>`;
         setTimeout(() => {
           btnCopy.innerHTML = `${window.uiIcon ? window.uiIcon('copy', 'w-3 h-3') : ''}<span>Copy All</span>`;

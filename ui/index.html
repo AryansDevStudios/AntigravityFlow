@@ -4807,13 +4807,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       populateMonitorScreenResSelect(document.getElementById('ai-mirror-screen-res'), targetVal);
     }
 
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.value = val;
+    };
+
     function populateConfigUI(cfg) {
       if (!cfg) cfg = currentConfig;
       
-      const setVal = (id, val) => {
-        const el = document.getElementById(id);
-        if (el) el.value = val;
-      };
       const setCheck = (id, val) => {
         const el = document.getElementById(id);
         if (el) el.checked = val;
@@ -7516,7 +7517,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     async function copyDictationText(id, btnElem) {
       const target = allHistory.find(i => i.id === id);
       if (!target) return;
-      await navigator.clipboard.writeText(target.text);
+      try {
+        await navigator.clipboard.writeText(target.text);
+      } catch (_) {
+        return;
+      }
       announceSr('Copied dictation to clipboard');
       if (btnElem) {
         const origHtml = btnElem.innerHTML;
@@ -7595,8 +7600,24 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         updateTopStats(allHistory);
       }, 220);
       try {
-        window.api?.deleteHistoryItem?.(id)?.catch?.(() => {});
-      } catch (_) {}
+        const resPromise = window.api?.deleteHistoryItem?.(id);
+        if (resPromise && typeof resPromise.then === 'function') {
+          resPromise.then((res) => {
+            if (res && res.success === false) {
+              showToast(`Failed to delete dictation: ${res.error || 'Unknown error'}`, 'error');
+              loadData();
+              return;
+            }
+            if (typeof loadStorageStats === 'function') loadStorageStats();
+          }).catch((err) => {
+            showToast(`Failed to delete dictation: ${(err && err.message) || 'Unknown error'}`, 'error');
+            loadData();
+          });
+        }
+      } catch (err) {
+        showToast(`Failed to delete dictation: ${(err && err.message) || 'Unknown error'}`, 'error');
+        loadData();
+      }
     }
 
     // Render Insights Metrics & Heatmap (100% Real Accurate Analytics)
@@ -9113,7 +9134,19 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     function dashChatRenderPinnedBar() {
       const bar = document.getElementById('dash-chat-pinned-bar');
       if (!bar) return;
-      const list = Array.isArray(currentConfig.pinned_prompts) ? currentConfig.pinned_prompts : [];
+      const rawList = Array.isArray(currentConfig.assistant_pinned_prompts) ? currentConfig.assistant_pinned_prompts : [];
+      const list = rawList.map((entry) => {
+        if (typeof entry === 'string') {
+          const txt = entry.trim();
+          return txt ? { title: txt, prompt: txt } : null;
+        }
+        if (entry && typeof entry === 'object') {
+          const prompt = String(entry.prompt || entry.title || '').trim();
+          const title = String(entry.title || prompt).trim();
+          return prompt ? { title, prompt } : null;
+        }
+        return null;
+      }).filter(Boolean);
       if (!list.length) {
         bar.classList.add('hidden');
         bar.innerHTML = '';
@@ -9121,14 +9154,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
       bar.classList.remove('hidden');
       bar.innerHTML = list.map((p, idx) => `
-        <button type="button" data-dash-pin-idx="${idx}" class="px-2.5 py-1 rounded-lg bg-[#161822] hover:bg-[#1e2230] border border-[#262a3a] text-[10.5px] text-amber-300 whitespace-nowrap cursor-pointer transition shrink-0" title="${escapeHtml(p.prompt || '')}">${escapeHtml(p.title || p.prompt || 'Snippet')}</button>
+        <button type="button" data-dash-pin-idx="${idx}" class="px-2.5 py-1 rounded-lg bg-[#161822] hover:bg-[#1e2230] border border-[#262a3a] text-[10.5px] text-amber-300 whitespace-nowrap cursor-pointer transition shrink-0" title="${escapeHtml(p.prompt)}">${escapeHtml(p.title)}</button>
       `).join('');
       bar.querySelectorAll('[data-dash-pin-idx]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const item = list[Number(btn.dataset.dashPinIdx)];
           const inp = document.getElementById('dash-chat-input');
           if (item && inp) {
-            inp.value = item.prompt || '';
+            inp.value = item.prompt;
             inp.focus();
           }
         });
@@ -9222,7 +9255,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         wrap.appendChild(hdr);
         wrap.appendChild(pre);
         hdr.querySelector('.btn-dcode-copy')?.addEventListener('click', (ev) => {
-          navigator.clipboard.writeText(rawCode);
+          navigator.clipboard.writeText(rawCode).catch(() => {});
           ev.currentTarget.textContent = 'Copied';
           setTimeout(() => { ev.currentTarget.innerHTML = `${uiIcon('copy', 'w-2.5 h-2.5')} Copy`; }, 1200);
         });
@@ -9735,7 +9768,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             bubbleApi.error(e.message || String(e));
           } finally {
             map.delete(sid);
-            dashChatBusy = false;
+            if (myGen === dashChatGen) dashChatBusy = false;
           }
         });
         return;
@@ -9819,7 +9852,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         if (myGen === dashChatGen) bubbleApi.error(e.message || String(e));
       } finally {
         map.delete(sid);
-        dashChatBusy = false;
+        if (myGen === dashChatGen) dashChatBusy = false;
         inp?.focus();
       }
     }
@@ -9836,8 +9869,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     document.getElementById('btn-dash-new-chat')?.addEventListener('click', dashStartNewChat);
     document.getElementById('dash-chat-search')?.addEventListener('input', () => dashRefreshConversations());
     document.getElementById('btn-dash-clear-chats')?.addEventListener('click', async () => {
+      const ok = await showConfirmDialog({
+        title: 'Clear All AI Chats?',
+        message: 'Permanently delete all saved AI assistant conversations? This cannot be undone.',
+        confirmText: 'Clear All Chats',
+        danger: true,
+      });
+      if (!ok) return;
       await window.api?.clearAssistantConversations?.();
       dashStartNewChat();
+      showToast('All AI chats cleared.', 'success');
     });
     document.getElementById('dash-chat-model')?.addEventListener('change', updateDashChatThinkingVisibility);
     document.getElementById('btn-dash-chat-vision')?.addEventListener('click', () => { dashChatScreenVision = !dashChatScreenVision; dashSyncToggleVisuals(); });

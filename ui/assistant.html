@@ -2198,7 +2198,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
         // Copy button action
         header.querySelector('.btn-copy-code')?.addEventListener('click', () => {
-          navigator.clipboard.writeText(rawCode);
+          navigator.clipboard.writeText(rawCode).catch(() => {});
           const b = header.querySelector('.btn-copy-code');
           b.innerHTML = `${uiIcon('check', 'w-2.5 h-2.5 text-emerald-400')}<span>Copied</span>`;
           setTimeout(() => b.innerHTML = `${uiIcon('copy', 'w-2.5 h-2.5')}<span>Copy</span>`, 1500);
@@ -2256,7 +2256,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
                 <pre class="!p-2 !rounded-lg bg-black/45 border border-white/[0.06] text-[9px] text-slate-200 max-h-40 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words custom-scroll">${escapeHtml(outStr)}</pre>
               `;
               drawer.querySelector('.btn-copy-exec')?.addEventListener('click', (ev) => {
-                navigator.clipboard.writeText(outStr);
+                navigator.clipboard.writeText(outStr).catch(() => {});
                 const btn = ev.currentTarget;
                 btn.innerHTML = `${uiIcon('check', 'w-2.5 h-2.5 text-emerald-400')}<span>Copied</span>`;
                 setTimeout(() => { btn.innerHTML = `${uiIcon('copy', 'w-2.5 h-2.5')}<span>Copy</span>`; }, 1200);
@@ -2348,7 +2348,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const copyBtn = bubble.querySelector('.btn-copy-user-msg');
       if (copyBtn) {
         copyBtn.addEventListener('click', () => {
-          navigator.clipboard.writeText(text);
+          navigator.clipboard.writeText(text).catch(() => {});
           copyBtn.innerHTML = `${uiIcon('check', 'w-2.5 h-2.5 text-emerald-400')}<span>Copied</span>`;
           setTimeout(() => {
             copyBtn.innerHTML = `${uiIcon('copy', 'w-2.5 h-2.5')}<span>Copy</span>`;
@@ -2431,7 +2431,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const btnCopy = bubble.querySelector('.btn-copy-bubble');
         if (btnCopy) {
           btnCopy.addEventListener('click', () => {
-            navigator.clipboard.writeText(rawTextToCopy);
+            navigator.clipboard.writeText(rawTextToCopy).catch(() => {});
             btnCopy.innerHTML = `${uiIcon('check', 'w-3 h-3 text-emerald-400')}<span>Copied</span>`;
             setTimeout(() => btnCopy.innerHTML = `${uiIcon('copy', 'w-3 h-3')}<span>Copy</span>`, 1500);
           });
@@ -2681,7 +2681,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
                           ${s.command ? `
                             <div class="intel-code-box flex items-center justify-between bg-[#111318] rounded px-2 py-1 border border-white/10 font-mono text-[9px] text-amber-300 select-text min-w-0 max-w-full overflow-hidden">
                               <span class="min-w-0 flex-1 truncate" title="${escapeHtml(s.command)}">${escapeHtml(s.command)}</span>
-                              <button type="button" class="ml-2 text-slate-400 hover:text-white shrink-0 cursor-pointer inline-flex items-center" onclick="navigator.clipboard.writeText(this.parentElement.querySelector('span').title); this.dataset.copied='1'; this.innerHTML=uiIcon('check','w-3 h-3 text-emerald-400'); setTimeout(()=>this.innerHTML=uiIcon('copy','w-3 h-3'),1200);" title="Copy Command">${uiIcon('copy', 'w-3 h-3')}</button>
+                              <button type="button" class="ml-2 text-slate-400 hover:text-white shrink-0 cursor-pointer inline-flex items-center" onclick="navigator.clipboard.writeText(this.parentElement.querySelector('span').title).catch(() => {}); this.dataset.copied='1'; this.innerHTML=uiIcon('check','w-3 h-3 text-emerald-400'); setTimeout(()=>this.innerHTML=uiIcon('copy','w-3 h-3'),1200);" title="Copy Command">${uiIcon('copy', 'w-3 h-3')}</button>
                             </div>
                           ` : ''}
 
@@ -3019,7 +3019,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
             if (myChatGen === chatGeneration) streamer.error(aprErr.message || String(aprErr));
           } finally {
             streamMap.delete(aprStreamId);
-            isProcessing = false;
+            if (myChatGen === chatGeneration) isProcessing = false;
             inputField.focus();
           }
         });
@@ -3127,7 +3127,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         }
       } finally {
         qStreamMap.delete(qStreamId);
-        isProcessing = false;
+        if (myChatGen === chatGeneration) isProcessing = false;
         inputField.focus();
         if (pendingVoiceQuery && myChatGen === chatGeneration) {
           const nextQ = pendingVoiceQuery;
@@ -3401,16 +3401,6 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
 
     chatStream.addEventListener('click', (e) => {
-      const unpin = e.target.closest('.btn-unpin-chip');
-      if (unpin) {
-        const idx = parseInt(unpin.dataset.pinIdx || '-1', 10);
-        if (idx >= 0 && idx < pinnedPrompts.length) {
-          pinnedPrompts.splice(idx, 1);
-          refreshStarterChipsRows();
-          window.api?.saveConfig?.({ assistant_pinned_prompts: pinnedPrompts }).catch(() => {});
-        }
-        return;
-      }
       const chip = e.target.closest('.btn-starter-chip');
       if (!chip || !inputField) return;
       const promptText = chip.dataset.starterPrompt || '';

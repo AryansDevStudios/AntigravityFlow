@@ -39,7 +39,26 @@
         }
       }
 
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const waitForVideoFrame = (vid, timeoutMs = 1500) => new Promise((resolve) => {
+        if (vid.readyState >= 2) {
+          resolve();
+          return;
+        }
+        let done = false;
+        let timer = null;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (timer) clearTimeout(timer);
+          vid.removeEventListener('loadeddata', finish);
+          vid.removeEventListener('canplay', finish);
+          resolve();
+        };
+        vid.addEventListener('loadeddata', finish, { once: true });
+        vid.addEventListener('canplay', finish, { once: true });
+        timer = setTimeout(finish, timeoutMs);
+        if (vid.readyState >= 2) finish();
+      });
       const video = document.createElement('video');
       video.muted = true;
       video.playsInline = true;
@@ -65,7 +84,7 @@
           });
           video.srcObject = stream;
           await video.play();
-          await sleep(360);
+          await waitForVideoFrame(video, 1500);
 
           const vw = Math.max(160, video.videoWidth || 640);
           const vh = Math.max(120, video.videoHeight || 480);

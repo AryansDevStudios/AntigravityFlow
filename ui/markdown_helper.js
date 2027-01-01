@@ -15,13 +15,46 @@
       .replace(/'/g, '&#039;');
   }
 
+  function _decodeHtmlEntities(str) {
+    return String(str || '')
+      .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => {
+        const code = parseInt(hex, 16);
+        return (code >= 0 && code <= 0x10ffff) ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&#(\d+);?/g, (_, dec) => {
+        const code = parseInt(dec, 10);
+        return (code >= 0 && code <= 0x10ffff) ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&colon;/gi, ':')
+      .replace(/&tab;/gi, '')
+      .replace(/&newline;/gi, '');
+  }
+
+  function _isDangerousUri(rawVal) {
+    const decoded = _decodeHtmlEntities(rawVal).replace(/[\u0000-\u0020\u007f]+/g, '');
+    return /^(?:javascript|vbscript|data):/i.test(decoded);
+  }
+
   function sanitizeHtmlBasic(html) {
     if (!html) return '';
-    return String(html)
-      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-      .replace(/<(iframe|object|embed)\b[\s\S]*?<\/\1>/gi, '')
-      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1=$2#$2');
+    let out = String(html);
+    for (let pass = 0; pass < 3; pass++) {
+      const prev = out;
+      out = out
+        .replace(/<(script|iframe|object|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+        .replace(/<\/?(script|iframe|object|embed|meta|base|link|style)\b[^>]*\/?>/gi, '')
+        .replace(/([\s/"'])(?:on[a-z]+|formaction)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/gi, '$1')
+        .replace(/([\s/"'])(href|src|formaction)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi, (match, lead, attr, dq, sq, uq) => {
+          const val = dq !== undefined ? dq : (sq !== undefined ? sq : (uq || ''));
+          if (_isDangerousUri(val)) {
+            const q = dq !== undefined ? '"' : (sq !== undefined ? "'" : '"');
+            return `${lead}${attr}=${q}#${q}`;
+          }
+          return match;
+        });
+      if (out === prev) break;
+    }
+    return out;
   }
 
   function parseMarkdownWithMath(rawText) {

@@ -1476,13 +1476,13 @@
       btnMute.addEventListener('click', () => {
         state.muted = !state.muted;
         updateStatusUI({ muted: state.muted });
-        if (api.controlLiveTalk) api.controlLiveTalk('mute', { muted: state.muted }).then(updateStatusUI);
+        if (api.controlLiveTalk) api.controlLiveTalk('mute', { muted: state.muted }).then(updateStatusUI).catch(() => {});
       });
 
       btnSpeaker.addEventListener('click', () => {
         state.speakerMuted = !state.speakerMuted;
         updateStatusUI({ speaker_muted: state.speakerMuted });
-        if (api.controlLiveTalk) api.controlLiveTalk('speaker-mute', { muted: state.speakerMuted }).then(updateStatusUI);
+        if (api.controlLiveTalk) api.controlLiveTalk('speaker-mute', { muted: state.speakerMuted }).then(updateStatusUI).catch(() => {});
       });
 
       btnVoiceSpeed.addEventListener('click', (e) => {
@@ -1497,22 +1497,22 @@
       });
 
       voiceSelect.addEventListener('change', () => {
-        if (api.controlLiveTalk) api.controlLiveTalk('voice', { voice: voiceSelect.value }).then(updateStatusUI);
+        if (api.controlLiveTalk) api.controlLiveTalk('voice', { voice: voiceSelect.value }).then(updateStatusUI).catch(() => {});
       });
 
       speedButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
           const spd = Number(btn.dataset.speed || 1);
-          if (api.controlLiveTalk) api.controlLiveTalk('speed', { speed: spd }).then(updateStatusUI);
+          if (api.controlLiveTalk) api.controlLiveTalk('speed', { speed: spd }).then(updateStatusUI).catch(() => {});
         });
       });
 
       modelSelect.addEventListener('change', () => {
-        if (api.controlLiveTalk) api.controlLiveTalk('model', { model: modelSelect.value }).then(updateStatusUI);
+        if (api.controlLiveTalk) api.controlLiveTalk('model', { model: modelSelect.value }).then(updateStatusUI).catch(() => {});
       });
 
       policySelect.addEventListener('change', () => {
-        if (api.controlLiveTalk) api.controlLiveTalk('policy', { permission_preset: policySelect.value }).then(updateStatusUI);
+        if (api.controlLiveTalk) api.controlLiveTalk('policy', { permission_preset: policySelect.value }).then(updateStatusUI).catch(() => {});
       });
 
       function resetConversationUI(statusText) {
@@ -1542,7 +1542,7 @@
         state.sessionEpoch += 1;
         state.wsListening = false;
         refreshHeaderLabel();
-        if (api.controlLiveTalk) api.controlLiveTalk('new-chat', { client_audio: true }).then(updateStatusUI);
+        if (api.controlLiveTalk) api.controlLiveTalk('new-chat', { client_audio: true }).then(updateStatusUI).catch(() => {});
       }
 
       btnNewChat.addEventListener('click', startNewConversation);
@@ -1568,7 +1568,7 @@
         const prompt = (textInput.value || '').trim();
         textInput.value = '';
         if (api.controlLiveTalk) {
-          api.controlLiveTalk('text', { text: prompt || 'Look at my screen and help me with what is shown.', attach_screen: true });
+          api.controlLiveTalk('text', { text: prompt || 'Look at my screen and help me with what is shown.', attach_screen: true }).catch(() => {});
         }
       });
 
@@ -1578,7 +1578,7 @@
         if (!txt || !api.controlLiveTalk) return;
         textInput.value = '';
         textInput.blur();
-        api.controlLiveTalk('text', { text: txt, attach_screen: false });
+        api.controlLiveTalk('text', { text: txt, attach_screen: false }).catch(() => {});
       });
 
       btnApprove.addEventListener('click', () => {
@@ -1591,7 +1591,7 @@
           interaction_type: w.interaction_type || 'runCommand',
           command: w.command || '',
           approved: true,
-        });
+        }).catch(() => {});
       });
 
       btnDeny.addEventListener('click', () => {
@@ -1604,7 +1604,7 @@
           interaction_type: w.interaction_type || 'runCommand',
           command: w.command || '',
           approved: false,
-        });
+        }).catch(() => {});
       });
 
       async function endCallAndClose() {
@@ -1637,7 +1637,8 @@
         }).catch(() => {});
       }
       if (api.getConfig) {
-        api.getConfig().then((cfg) => {
+        api.getConfig().then((res) => {
+          const cfg = (res && res.data) || {};
           if (cfg && typeof cfg === 'object') {
             state.alwaysOnTop = cfg.livetalk_always_on_top !== false;
             state.configuredMicDevice = String(cfg.mic_device || '');
