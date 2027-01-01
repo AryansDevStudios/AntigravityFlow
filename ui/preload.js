@@ -87,6 +87,13 @@ contextBridge.exposeInMainWorld('api', {
   synthesizeSpeech: (params) => ipcRenderer.invoke('synthesize-speech', params),
   getSystemTheme: () => ipcRenderer.invoke('get-system-theme'),
 
+  // Bring Your Own Key (BYOK) Gemini API (DPAPI-encrypted in backend)
+  getByokStatus: () => ipcRenderer.invoke('byok-status'),
+  saveByokKey: (key) => ipcRenderer.invoke('byok-save-key', key),
+  clearByokKey: () => ipcRenderer.invoke('byok-clear-key'),
+  testByokKey: (key) => ipcRenderer.invoke('byok-test-key', key),
+  resetByokUsage: () => ipcRenderer.invoke('byok-usage-reset'),
+
   // App Info, Auto-Updater & Maintenance
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   getUpdateState: () => ipcRenderer.invoke('get-update-state'),

@@ -1970,8 +1970,10 @@
                 <div class="text-[11px] text-slate-400 mt-0.5">Choose Microsoft Edge Neural online or instant Windows Native On-Device character voices.</div>
               </div>
               <select id="cfg-tts-service" class="bg-[#181a22] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs font-medium focus:outline-none focus:border-emerald-500 cursor-pointer shrink-0">
-                <option value="edge-tts">Microsoft Edge Neural (Default — Auto Fallback)</option>
-                <option value="windows-native">Windows Native On-Device (~30ms Instant Local)</option>
+                <option value="auto">Auto (BYOK Gemini → Edge → Windows)</option>
+                <option value="gemini-byok">BYOK Gemini Expressive (Live WS / SSE)</option>
+                <option value="edge-tts">Microsoft Edge Neural (Free Online)</option>
+                <option value="windows-native">Windows Native On-Device (~30ms Local)</option>
               </select>
             </div>
 
@@ -2437,11 +2439,154 @@
           <button type="button" role="tab" aria-selected="true" data-stab="all" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 cursor-pointer transition inline-flex items-center gap-1.5">All Sections</button>
           <button type="button" role="tab" aria-selected="false" id="btn-stab-windows" data-stab="windows" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="layers" data-icon-class="w-3.5 h-3.5"></span><span>Pill Bar &amp; Windows</span></button>
           <button type="button" role="tab" aria-selected="false" data-stab="ai" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="shield" data-icon-class="w-3.5 h-3.5"></span><span>AI &amp; Permissions</span></button>
+          <button type="button" role="tab" aria-selected="false" id="btn-stab-byok" data-stab="byok" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="cpu" data-icon-class="w-3.5 h-3.5"></span><span>BYOK &amp; Models</span></button>
           <button type="button" role="tab" aria-selected="false" data-stab="privacy" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="lock" data-icon-class="w-3.5 h-3.5"></span><span>Privacy &amp; Vault</span></button>
           <button type="button" role="tab" aria-selected="false" id="btn-stab-history" data-stab="history" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="clock" data-icon-class="w-3.5 h-3.5"></span><span>History &amp; Storage</span></button>
           <button type="button" role="tab" aria-selected="false" data-stab="updates" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="rocket" data-icon-class="w-3.5 h-3.5"></span><span>Software Updates</span></button>
           <button type="button" role="tab" aria-selected="false" data-stab="system" class="btn-settings-tab px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-400 border border-[#20232c] hover:text-white cursor-pointer transition inline-flex items-center gap-1.5"><span data-icon="wrench" data-icon-class="w-3.5 h-3.5"></span><span>System &amp; Backup</span></button>
           <button type="button" id="btn-jump-dictation-tab" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-[#14151b] text-slate-300 border border-[#2b2e3b] hover:text-white hover:bg-[#1b1e28] cursor-pointer transition inline-flex items-center gap-1.5 ml-auto"><span data-icon="mic" data-icon-class="w-3.5 h-3.5"></span><span>Mic, Hotkeys &amp; Voices →</span></button>
+        </div>
+
+        <!-- BYOK GEMINI API KEY, MODEL ASSIGNMENT & BILLING PANEL -->
+        <div data-settings-section="byok" id="card-byok-settings" class="settings-card bg-[#14151b] p-5 rounded-2xl border border-[#20232c] space-y-4 text-xs">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#1f222d]">
+            <div>
+              <div class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2 flex-wrap">
+                <span class="text-amber-400 inline-flex items-center" data-icon="cpu" data-icon-class="w-4 h-4"></span>
+                <span>Bring Your Own Key (Gemini API) &amp; Model Routing</span>
+                <span id="byok-status-badge" class="text-[9px] font-mono text-slate-300 bg-slate-500/15 border border-slate-500/30 px-2 py-0.5 rounded-full">NOT SET UP</span>
+              </div>
+              <p class="text-[11px] text-slate-400 mt-1">
+                Optional Google AI Studio key for fast, expressive TTS (with Edge &amp; Windows fallbacks), plus opt-in STT and LiveTalk. Sealed locally via Windows DPAPI.
+              </p>
+            </div>
+            <button id="btn-byok-open-aistudio" type="button" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer shrink-0">
+              <span data-icon="external-link" data-icon-class="w-3.5 h-3.5"></span>
+              <span>Get Key at Google AI Studio</span>
+            </button>
+          </div>
+
+          <!-- API Key Storage Row -->
+          <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-2.5">
+            <label for="byok-api-key-input" class="block text-slate-200 font-semibold">Google Gemini API Key (Encrypted via Windows DPAPI)</label>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input id="byok-api-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Google AI Studio API key (never saved in plain text)" class="flex-1 min-w-0 bg-[#101217] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-500">
+              <button id="btn-byok-save-key" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap">Save Encrypted Key</button>
+              <button id="btn-byok-test-key" type="button" class="px-3 py-2 rounded-xl bg-[#14151b] hover:bg-[#1e212b] border border-[#2b2e3b] text-slate-200 text-xs font-semibold transition cursor-pointer whitespace-nowrap">Test Key</button>
+              <button id="btn-byok-clear-key" type="button" class="hidden px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium transition cursor-pointer whitespace-nowrap">Remove Key</button>
+            </div>
+            <div id="byok-test-status" class="hidden text-[11px] font-mono p-2 rounded-lg border"></div>
+          </div>
+
+          <!-- Explicit Provider & Model Selection Matrix -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <!-- Voice-to-Text (STT) -->
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-slate-200 font-semibold">Voice-to-Text (Dictation STT)</span>
+                <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">DEFAULT: ANTIGRAVITY</span>
+              </div>
+              <select id="cfg-stt-provider" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer focus:outline-none focus:border-emerald-500">
+                <option value="antigravity">Google Antigravity (Default — No API Key Needed)</option>
+                <option value="gemini_byok">BYOK Gemini Live STT (Optional — SMART + Vocab)</option>
+              </select>
+              <select id="cfg-byok-stt-model" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-200 text-xs cursor-pointer focus:outline-none focus:border-amber-500">
+                <option value="gemini-transcribe-live-1">gemini-transcribe-live-1 (Unlimited RPD • 50K TPM)</option>
+                <option value="gemini-3.5-transcribe-live">gemini-3.5-transcribe-live (Unlimited RPD • 20K TPM)</option>
+              </select>
+              <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                <input id="cfg-byok-stt-smart" type="checkbox" class="w-3.5 h-3.5 rounded cursor-pointer" checked>
+                <span>Enable SMART filler cleanup &amp; Vocabulary biasing (up to 1,000 terms)</span>
+              </label>
+            </div>
+
+            <!-- Text-to-Speech (TTS) -->
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-slate-200 font-semibold">Text-to-Speech (Voice Output)</span>
+                <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">DEFAULT: BYOK → EDGE → WIN</span>
+              </div>
+              <select id="cfg-byok-tts-service-mirror" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer focus:outline-none focus:border-amber-500">
+                <option value="auto">Auto (BYOK Gemini → Edge Neural → Windows SAPI)</option>
+                <option value="gemini-byok">BYOK Gemini Only (Fallback to Edge/Windows on Error)</option>
+                <option value="edge-tts">Microsoft Edge Neural (Free Online)</option>
+                <option value="windows-native">Windows On-Device SAPI (~30ms Offline)</option>
+              </select>
+              <select id="cfg-byok-tts-model" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-200 text-xs cursor-pointer focus:outline-none focus:border-amber-500">
+                <option value="gemini-4-live">gemini-4-live (Recommended — ~450ms, Unlimited RPD, 65K TPM)</option>
+                <option value="gemini-3.8-live">gemini-3.8-live (Live WS — Unlimited RPD, 65K TPM)</option>
+                <option value="gemini-3.8-flash-tts">gemini-3.8-flash-tts (SSE TTS — 10 RPD Free Tier)</option>
+                <option value="gemini-3.8-flash-lite-tts">gemini-3.8-flash-lite-tts (SSE TTS — 10 RPD Free Tier)</option>
+              </select>
+              <div class="flex items-center gap-2">
+                <select id="cfg-byok-tts-voice" class="flex-1 min-w-0 bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-200 text-xs cursor-pointer focus:outline-none focus:border-amber-500">
+                  <option value="Kore">Kore (Warm, Balanced)</option>
+                  <option value="Aoede">Aoede (Expressive, Bright)</option>
+                  <option value="Charon">Charon (Deep, Calm)</option>
+                  <option value="Puck">Puck (Lively, Friendly)</option>
+                  <option value="Fenrir">Fenrir (Strong, Crisp)</option>
+                  <option value="Leda">Leda (Soft, Clear)</option>
+                  <option value="Orus">Orus (Steady, Neutral)</option>
+                  <option value="Zephyr">Zephyr (Light, Natural)</option>
+                </select>
+                <button id="btn-byok-test-voice" type="button" class="px-3 py-2 rounded-xl bg-[#14151b] hover:bg-[#1e212b] border border-[#2b2e3b] text-emerald-300 text-xs font-semibold transition cursor-pointer whitespace-nowrap">Test Voice</button>
+              </div>
+            </div>
+
+            <!-- LiveTalk Provider -->
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-slate-200 font-semibold">Live Voice (LiveTalk Call)</span>
+                <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">DEFAULT: ANTIGRAVITY</span>
+              </div>
+              <select id="cfg-livetalk-provider" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer focus:outline-none focus:border-emerald-500">
+                <option value="antigravity">Google Antigravity Live (Default — Tools &amp; Desktop MCP)</option>
+                <option value="gemini_byok">BYOK Gemini Live (Standalone Audio Conversation)</option>
+              </select>
+              <select id="cfg-byok-live-model" class="w-full bg-[#14151b] border border-[#2b2e3b] rounded-xl px-3 py-2 text-slate-200 text-xs cursor-pointer focus:outline-none focus:border-amber-500">
+                <option value="gemini-4-live">gemini-4-live (Recommended — 65K TPM)</option>
+                <option value="gemini-3.8-live">gemini-3.8-live (65K TPM)</option>
+                <option value="gemini-3.1-flash-live-preview">gemini-3.1-flash-live-preview</option>
+                <option value="gemini-4-live-translate">gemini-4-live-translate (Audio Translation, 20K TPM)</option>
+              </select>
+              <p class="text-[11px] text-slate-400">BYOK LiveTalk handles natural voice chat without requiring Antigravity Desktop. Windows Desktop MCP tools remain powered by Antigravity Live.</p>
+            </div>
+
+            <!-- Clear Ownership Guide: Antigravity vs Anthropic vs BYOK -->
+            <div class="p-3.5 rounded-xl bg-[#181a22] border border-[#242733] space-y-2">
+              <div class="text-slate-200 font-semibold">Which Models Use Which Provider?</div>
+              <ul class="space-y-1.5 text-[11px] text-slate-300 leading-relaxed">
+                <li><strong class="text-emerald-300">Google Antigravity (local sign-in, no API key):</strong> Core AI Chat, dictation polish, coding, web search, <strong>default STT</strong>, <strong>default LiveTalk</strong>, and all <strong>Anthropic Claude (Sonnet / Opus)</strong> &amp; GPT models shown in your Antigravity quota.</li>
+                <li><strong class="text-amber-300">BYOK Gemini API (your Google AI Studio key):</strong> Only Gemini audio endpoints you select — <strong>default TTS</strong> (with Edge/Windows fallbacks), optional <strong>Gemini Transcribe Live STT</strong>, and optional <strong>Gemini LiveTalk</strong>.</li>
+                <li><strong class="text-slate-200">Zero-Key Fallbacks:</strong> <strong>Microsoft Edge Neural TTS</strong> (online fallback #1) and <strong>Windows OneCore / SAPI5</strong> (offline fallback #2).</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- API Usage, Billing & Privacy Details -->
+          <div class="p-3.5 rounded-xl bg-[#101217] border border-[#242733] space-y-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="text-slate-200 font-semibold">How Your API Key Is Used, Tokens &amp; Billing</div>
+              <span class="text-[10px] font-mono text-slate-400">Reset: Midnight UTC-8 (Google AI Studio)</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] text-slate-400 leading-relaxed">
+              <div class="space-y-1">
+                <div><strong class="text-slate-200">Endpoints called:</strong> <code class="font-mono text-amber-300">GET /v1beta/models</code> (key check), <code class="font-mono text-amber-300">BidiGenerateContent</code> WebSocket (Live TTS / STT / LiveTalk), and <code class="font-mono text-amber-300">streamGenerateContent?alt=sse</code> (if you pick dedicated SSE TTS).</div>
+                <div><strong class="text-slate-200">Privacy:</strong> Stored encrypted via Windows DPAPI (<code class="font-mono">gemini_byok.dpapi</code>). Never written to <code class="font-mono">config.json</code> or logs. Note: Google AI Studio <strong>Free Tier</strong> may use prompts/audio to improve Google models — use Paid Tier for sensitive data and keep secret redaction enabled.</div>
+              </div>
+              <div class="space-y-1">
+                <div><strong class="text-slate-200">Typical token usage:</strong> <code class="font-mono">gemini-4-live</code> TTS uses ~1,650 tokens/short reply (~5,400/long paragraph) inside <code class="font-mono">65K TPM</code> (<strong>Unlimited RPD</strong> on Free Tier). <code class="font-mono">gemini-transcribe-live-1</code> uses ~28 tok/sec inside <code class="font-mono">50K TPM</code> (<strong>Unlimited RPD</strong>).</div>
+                <div><strong class="text-slate-200">Dedicated TTS billing (Jan 1, 2027+):</strong> <code class="font-mono">gemini-3.8-flash-tts</code> is capped at <strong>10 RPD</strong> on Free Tier; Standard Paid Tier is <strong>$1.00 / 1M</strong> input text tokens and <strong>$18.00 / 1M</strong> output audio tokens (~$0.027/min).</div>
+              </div>
+            </div>
+            <div class="pt-2 border-t border-[#1f222d] flex items-center justify-between gap-2 flex-wrap">
+              <div class="text-[11px] font-mono text-slate-300">
+                Today's local usage (<span id="byok-usage-date">—</span>):
+              </div>
+              <button id="btn-byok-usage-reset" type="button" class="px-2.5 py-1 rounded-lg bg-[#181a22] hover:bg-[#232632] border border-[#2b2e3b] text-slate-300 text-[10px] font-mono cursor-pointer">Reset Counter</button>
+            </div>
+            <div id="byok-usage-body" class="text-[11px] font-mono text-slate-400">No BYOK calls recorded today.</div>
+          </div>
         </div>
 
         <!-- 1. FLOATING PILL BAR & LIVE CAPTION CUSTOMIZATION CARD -->
@@ -3301,6 +3446,57 @@
     </div>
   </div>
 
+  <!-- Optional Startup BYOK Gemini Setup Modal (shown only if no key configured & not dismissed) -->
+  <div id="byok-startup-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-xl bg-[#13141b] border border-[#282b3a] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-6 py-4 border-b border-[#1f222d] bg-[#161822] flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/35 flex items-center justify-center text-amber-300 shrink-0">
+            <span data-icon="cpu" data-icon-class="w-4 h-4"></span>
+          </div>
+          <div class="min-w-0">
+            <h2 class="text-sm font-bold text-white tracking-tight">Enable Expressive Voices with Your Own Gemini Key</h2>
+            <p class="text-[11px] text-slate-400 mt-0.5">Optional upgrade — skip anytime to stay on free Edge TTS &amp; Antigravity.</p>
+          </div>
+        </div>
+        <button id="btn-byok-modal-close" type="button" class="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer" title="Skip for now"><span data-icon="x" data-icon-class="w-4 h-4"></span></button>
+      </div>
+      <div class="px-6 py-4 space-y-3.5 overflow-y-auto text-xs text-slate-300">
+        <p class="leading-relaxed">
+          AntigravityFlow uses <strong class="text-emerald-300">Google Antigravity</strong> (no API key needed) for core AI chat, coding, <strong>Anthropic Claude &amp; GPT models</strong> via your Antigravity quota, <strong>default Voice-to-Text</strong>, and <strong>default LiveTalk</strong>.
+        </p>
+        <p class="leading-relaxed">
+          Adding your own <strong class="text-amber-300">Google AI Studio Gemini key</strong> (DPAPI-encrypted on this PC) unlocks fast, expressive <strong class="text-white">gemini-4-live</strong> text-to-speech (~450ms, unlimited daily calls within 65K TPM), falling back automatically to <strong>Microsoft Edge Neural</strong> and <strong>Windows On-Device SAPI</strong>.
+        </p>
+        <div class="p-3 rounded-xl bg-[#101217] border border-[#242733] text-[11px] text-slate-400 space-y-1">
+          <div><strong class="text-slate-200">Billing &amp; Tokens:</strong> Free Tier includes <code class="font-mono text-amber-300">gemini-4-live</code> (65K TPM, ~1,650–5,400 tok/reply, Unlimited RPD) and <code class="font-mono text-amber-300">gemini-transcribe-live-1</code> (50K TPM, ~28 tok/s). Dedicated <code class="font-mono">gemini-3.8-flash-tts</code> is 10 RPD on Free Tier ($1/$18 per 1M tokens on Paid Tier, Jan 2027).</div>
+          <div><strong class="text-slate-200">Privacy:</strong> Stored locally with Windows DPAPI. Free-Tier requests may be used by Google to improve models.</div>
+        </div>
+        <div class="space-y-2">
+          <div class="flex items-center gap-2">
+            <input id="byok-modal-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste Google AI Studio key (optional)" class="flex-1 min-w-0 bg-[#101217] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-amber-500">
+            <button id="btn-byok-modal-save" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap">Test &amp; Save</button>
+          </div>
+          <div id="byok-modal-status" class="hidden text-[11px] font-mono p-2 rounded-lg border"></div>
+        </div>
+        <label class="flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer">
+          <input id="byok-modal-dont-ask" type="checkbox" class="w-3.5 h-3.5 rounded cursor-pointer">
+          <span>Don't show this prompt on startup again</span>
+        </label>
+      </div>
+      <div class="px-6 py-3.5 border-t border-[#1f222d] bg-[#161822] flex items-center justify-between gap-2 flex-wrap">
+        <button id="btn-byok-modal-aistudio" type="button" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer">
+          <span data-icon="external-link" data-icon-class="w-3.5 h-3.5"></span>
+          <span>Open Google AI Studio</span>
+        </button>
+        <div class="flex items-center gap-2">
+          <button id="btn-byok-modal-settings" type="button" class="px-3 py-1.5 rounded-xl bg-[#181a22] hover:bg-[#232632] border border-[#2b2e3b] text-slate-200 text-xs font-medium transition cursor-pointer">Full Model Settings</button>
+          <button id="btn-byok-modal-skip" type="button" class="px-4 py-1.5 rounded-xl bg-[#1e222e] hover:bg-[#282d3d] border border-[#343a4d] text-white text-xs font-semibold transition cursor-pointer">Skip for Now</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- First-Launch 8-Step Quick Setup Wizard Modal -->
   <div id="onboarding-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
     <div class="w-full max-w-2xl bg-[#13141b] border border-[#282b3a] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
@@ -3536,7 +3732,9 @@
             <div>
               <label for="ob-tts-service" class="block text-slate-200 font-semibold mb-1">Which voice speech engine would you like for AI spoken replies?</label>
               <select id="ob-tts-service" class="w-full bg-[#111218] border border-[#2b2e3b] rounded-xl px-3 py-2 text-white text-xs cursor-pointer">
-                <option value="edge-tts">Microsoft Edge Neural Voices + Offline Fallback (Natural &amp; Expressive)</option>
+                <option value="auto">Auto: BYOK Gemini → Edge Neural → Windows SAPI (Default)</option>
+                <option value="gemini-byok">BYOK Gemini Expressive (Fallback to Edge / Windows)</option>
+                <option value="edge-tts">Microsoft Edge Neural Voices + Offline Fallback (Free Online)</option>
                 <option value="windows-native">Windows On-Device SAPI Speech (Instant · 100% Offline)</option>
               </select>
             </div>
@@ -4459,28 +4657,49 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
     let loadedTtsVoices = null;
     let loadedLocalTtsVoices = null;
+    let loadedGeminiTtsVoices = null;
+    let latestByokStatus = { configured: false, masked: '', usage_today: { date: '', models: {} } };
+
+    function normalizeTtsSvcUI(raw) {
+      const v = String(raw || '').trim().toLowerCase();
+      if (v === 'windows-native' || v === 'windows') return 'windows-native';
+      if (v === 'gemini-byok' || v === 'gemini') return 'gemini-byok';
+      if (v === 'edge-tts' || v === 'edge') return 'edge-tts';
+      return 'auto';
+    }
+
+    function ttsBadgeLabel(svc) {
+      const s = normalizeTtsSvcUI(svc);
+      if (s === 'windows-native') return 'ON-DEVICE SAPI';
+      if (s === 'gemini-byok') return 'BYOK GEMINI → FALLBACK';
+      if (s === 'edge-tts') return 'EDGE NEURAL + LOCAL';
+      return 'AUTO: BYOK → EDGE → WIN';
+    }
 
     async function loadTtsVoicesToUI(selectedVoice, service = null, targetSelectId = 'cfg-tts-voice') {
       const voiceSel = document.getElementById(targetSelectId);
       if (!voiceSel) return;
-      const activeSvc = (service || document.getElementById('cfg-tts-service')?.value || currentConfig?.tts_service || 'edge-tts') === 'windows-native'
-        ? 'windows-native'
-        : 'edge-tts';
+      const activeSvc = normalizeTtsSvcUI(service || document.getElementById('cfg-tts-service')?.value || currentConfig?.tts_service || 'auto');
 
       try {
-        if ((!loadedTtsVoices || !loadedLocalTtsVoices) && window.api && window.api.getTtsVoices) {
+        if ((!loadedTtsVoices || !loadedLocalTtsVoices || !loadedGeminiTtsVoices) && window.api && window.api.getTtsVoices) {
           const res = await window.api.getTtsVoices();
           if (res && res.success) {
             if (Array.isArray(res.voices) && res.voices.length > 0) loadedTtsVoices = res.voices;
             if (Array.isArray(res.local_voices)) loadedLocalTtsVoices = res.local_voices;
+            if (Array.isArray(res.gemini_voices)) loadedGeminiTtsVoices = res.gemini_voices;
+            if (typeof res.byok_configured === 'boolean') latestByokStatus.configured = res.byok_configured;
           }
         }
       } catch (_) {}
 
-      const sourceList = activeSvc === 'windows-native' ? (loadedLocalTtsVoices || []) : (loadedTtsVoices || []);
+      const useGeminiList = activeSvc === 'gemini-byok' || (activeSvc === 'auto' && latestByokStatus.configured);
+      const sourceList = activeSvc === 'windows-native'
+        ? (loadedLocalTtsVoices || [])
+        : (useGeminiList ? (loadedGeminiTtsVoices || []) : (loadedTtsVoices || []));
       const defaultVoice = activeSvc === 'windows-native'
         ? ((sourceList[0] && sourceList[0].id) || '')
-        : 'en-IN-NeerjaNeural';
+        : (useGeminiList ? 'Kore' : 'en-IN-NeerjaNeural');
       const targetVoice = (selectedVoice !== undefined && selectedVoice !== null && selectedVoice !== '')
         ? selectedVoice
         : defaultVoice;
@@ -4741,17 +4960,27 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const asstPrompt = cfg.ai_assistant_system_prompt || savedAsstPresets[asstMode] || ASST_PRESETS[asstMode] || ASST_PRESETS.general;
       setVal('cfg-asst-prompt', asstPrompt);
 
-      // Voice Engine (Edge Neural Default vs Windows Native On-Device) & Theme Settings
-      const ttsServiceChoice = (cfg.tts_service === 'windows-native') ? 'windows-native' : 'edge-tts';
+      // Voice Engine (Auto BYOK -> Edge -> Windows) & BYOK Model Routing Settings
+      const ttsServiceChoice = normalizeTtsSvcUI(cfg.tts_service || 'auto');
       setVal('cfg-tts-service', ttsServiceChoice);
+      setVal('cfg-byok-tts-service-mirror', ttsServiceChoice);
       const ttsEngineBadge = document.getElementById('badge-tts-engine');
       if (ttsEngineBadge) {
-        ttsEngineBadge.textContent = ttsServiceChoice === 'windows-native' ? 'ON-DEVICE SAPI' : 'NEURAL + LOCAL FALLBACK';
+        ttsEngineBadge.textContent = ttsBadgeLabel(ttsServiceChoice);
       }
       const desiredVoice = ttsServiceChoice === 'windows-native'
         ? (cfg.tts_local_voice || '')
-        : (cfg.tts_voice || 'en-IN-NeerjaNeural');
+        : ((ttsServiceChoice === 'gemini-byok' || (ttsServiceChoice === 'auto' && latestByokStatus.configured))
+            ? (cfg.byok_tts_voice || 'Kore')
+            : (cfg.tts_voice || 'en-IN-NeerjaNeural'));
       loadTtsVoicesToUI(desiredVoice, ttsServiceChoice);
+      setVal('cfg-stt-provider', cfg.stt_provider === 'gemini_byok' ? 'gemini_byok' : 'antigravity');
+      setVal('cfg-byok-stt-model', cfg.byok_stt_model || 'gemini-transcribe-live-1');
+      setCheck('cfg-byok-stt-smart', cfg.byok_stt_smart_mode !== false);
+      setVal('cfg-byok-tts-model', cfg.byok_tts_model || 'gemini-4-live');
+      setVal('cfg-byok-tts-voice', cfg.byok_tts_voice || 'Kore');
+      setVal('cfg-livetalk-provider', cfg.livetalk_provider === 'gemini_byok' ? 'gemini_byok' : 'antigravity');
+      setVal('cfg-byok-live-model', cfg.byok_live_model || 'gemini-4-live');
       setCheck('cfg-tts-enabled', cfg.tts_enabled !== false);
       setCheck('cfg-tts-auto-speak-voice', cfg.tts_auto_speak_voice !== false);
 
@@ -5076,18 +5305,21 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       const asstPromptEl = document.getElementById('cfg-asst-prompt');
       const asstPromptVal = (asstPromptEl && asstPromptEl.value.trim()) ? asstPromptEl.value.trim() : (currentConfig.ai_assistant_system_prompt || ASST_PRESETS[asstMode] || ASST_PRESETS.general);
 
-      // Voice Engine (Edge Neural vs Windows Native) & Theme values
+      // Voice Engine (Auto BYOK -> Edge -> Windows) & BYOK Model values
       const ttsServiceEl = document.getElementById('cfg-tts-service');
-      const ttsService = (ttsServiceEl?.value === 'windows-native') ? 'windows-native' : (ttsServiceEl ? 'edge-tts' : (currentConfig.tts_service || 'edge-tts'));
+      const ttsService = normalizeTtsSvcUI(ttsServiceEl ? ttsServiceEl.value : (currentConfig.tts_service || 'auto'));
 
       const ttsVoiceEl = document.getElementById('cfg-tts-voice');
       const pickedVoiceVal = ttsVoiceEl?.value ?? '';
-      const ttsVoice = ttsService === 'windows-native'
-        ? (currentConfig.tts_voice || 'en-IN-NeerjaNeural')
-        : (pickedVoiceVal || currentConfig.tts_voice || 'en-IN-NeerjaNeural');
+      const ttsVoice = (ttsService === 'edge-tts' || (ttsService === 'auto' && !latestByokStatus.configured))
+        ? (pickedVoiceVal || currentConfig.tts_voice || 'en-IN-NeerjaNeural')
+        : (currentConfig.tts_voice || 'en-IN-NeerjaNeural');
       const ttsLocalVoice = ttsService === 'windows-native'
         ? pickedVoiceVal
         : (currentConfig.tts_local_voice || '');
+      const byokTtsVoice = (ttsService === 'gemini-byok' || (ttsService === 'auto' && latestByokStatus.configured))
+        ? (document.getElementById('cfg-byok-tts-voice')?.value || pickedVoiceVal || currentConfig.byok_tts_voice || 'Kore')
+        : (document.getElementById('cfg-byok-tts-voice')?.value || currentConfig.byok_tts_voice || 'Kore');
 
       const ttsEnabledEl = document.getElementById('cfg-tts-enabled');
       const ttsEnabled = ttsEnabledEl ? ttsEnabledEl.checked : (currentConfig.tts_enabled !== false);
@@ -5190,6 +5422,13 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         livetalk_voice: document.getElementById('cfg-livetalk-voice')?.value || currentConfig.livetalk_voice || 'Fola',
         livetalk_permission_preset: document.getElementById('cfg-livetalk-permission')?.value || currentConfig.livetalk_permission_preset || 'turbo',
         livetalk_playback_speed: parseFloat(document.getElementById('cfg-livetalk-speed')?.value || currentConfig.livetalk_playback_speed || '1') || 1.0,
+        stt_provider: document.getElementById('cfg-stt-provider')?.value === 'gemini_byok' ? 'gemini_byok' : 'antigravity',
+        byok_stt_model: document.getElementById('cfg-byok-stt-model')?.value || currentConfig.byok_stt_model || 'gemini-transcribe-live-1',
+        byok_stt_smart_mode: document.getElementById('cfg-byok-stt-smart')?.checked !== false,
+        byok_tts_model: document.getElementById('cfg-byok-tts-model')?.value || currentConfig.byok_tts_model || 'gemini-4-live',
+        byok_tts_voice: byokTtsVoice,
+        livetalk_provider: document.getElementById('cfg-livetalk-provider')?.value === 'gemini_byok' ? 'gemini_byok' : 'antigravity',
+        byok_live_model: document.getElementById('cfg-byok-live-model')?.value || currentConfig.byok_live_model || 'gemini-4-live',
         enable_system_commands: sysCommands,
         ai_execution_mode: execMode,
         command_timeout_seconds: cmdTimeout,
@@ -5298,7 +5537,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     // Shared Voice Demo Playback (reused in Settings & Onboarding Step 5)
     const btnPlayVoiceDemoSettings = document.getElementById('btn-play-voice-demo-settings');
     async function playVoiceDemoSample({ service, voice, rate = '+0%', buttonEl = null, statusEl = null } = {}) {
-      const s = service || 'edge-tts';
+      const s = service || 'auto';
       const v = voice || '';
       const r = normalizeTtsRate(rate || '+0%');
       if (statusEl) {
@@ -5353,7 +5592,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
     function playSettingsVoiceDemo() {
       return playVoiceDemoSample({
-        service: document.getElementById('cfg-tts-service')?.value || 'edge-tts',
+        service: document.getElementById('cfg-tts-service')?.value || 'auto',
         voice: document.getElementById('cfg-tts-voice')?.value || '',
         rate: document.getElementById('cfg-tts-rate')?.value || '+0%',
         buttonEl: btnPlayVoiceDemoSettings,
@@ -5362,7 +5601,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     }
     function playOnboardingVoiceDemo() {
       return playVoiceDemoSample({
-        service: document.getElementById('ob-tts-service')?.value || 'edge-tts',
+        service: document.getElementById('ob-tts-service')?.value || 'auto',
         voice: document.getElementById('ob-tts-voice')?.value || '',
         rate: currentConfig?.tts_rate || '+0%',
         buttonEl: document.getElementById('btn-ob-tts-preview'),
@@ -5452,12 +5691,21 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           } else if (id === 'cfg-encrypt-text-history') {
             syncEncryptTextVaultNote(el.checked);
           } else if (id === 'cfg-tts-service') {
+            const normS = normalizeTtsSvcUI(el.value);
             const b = document.getElementById('badge-tts-engine');
-            if (b) b.textContent = el.value === 'windows-native' ? 'ON-DEVICE SAPI' : 'NEURAL + LOCAL FALLBACK';
-            const nextDesired = el.value === 'windows-native'
+            if (b) b.textContent = ttsBadgeLabel(normS);
+            setVal('cfg-byok-tts-service-mirror', normS);
+            const nextDesired = normS === 'windows-native'
               ? (currentConfig.tts_local_voice || '')
-              : (currentConfig.tts_voice || 'en-IN-NeerjaNeural');
-            await loadTtsVoicesToUI(nextDesired, el.value);
+              : ((normS === 'gemini-byok' || (normS === 'auto' && latestByokStatus.configured))
+                  ? (currentConfig.byok_tts_voice || 'Kore')
+                  : (currentConfig.tts_voice || 'en-IN-NeerjaNeural'));
+            await loadTtsVoicesToUI(nextDesired, normS);
+          } else if (id === 'cfg-tts-voice') {
+            const curS = normalizeTtsSvcUI(document.getElementById('cfg-tts-service')?.value || currentConfig.tts_service || 'auto');
+            if (curS === 'gemini-byok' || (curS === 'auto' && latestByokStatus.configured)) {
+              setVal('cfg-byok-tts-voice', el.value);
+            }
           }
           await saveAllConfig();
           if (id === 'cfg-tts-voice') {
@@ -5687,6 +5935,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
       if (activeSettingsTab === 'all' || activeSettingsTab === 'history') {
         try { loadStorageStats(); } catch (_) {}
+      }
+      if (activeSettingsTab === 'all' || activeSettingsTab === 'byok') {
+        try { refreshByokStatus(); } catch (_) {}
       }
     }
     document.querySelectorAll('.btn-settings-tab').forEach((btn) => {
@@ -8646,10 +8897,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         loadAudioDevicesToUI(document.getElementById('ob-mic-device')?.value || currentConfig.mic_device || '');
       }
       if (onboardingStep === 5) {
-        const svc = document.getElementById('ob-tts-service')?.value || currentConfig.tts_service || 'edge-tts';
+        const svc = normalizeTtsSvcUI(document.getElementById('ob-tts-service')?.value || currentConfig.tts_service || 'auto');
+        const useGeminiOb = svc === 'gemini-byok' || (svc === 'auto' && latestByokStatus.configured);
         const curV = svc === 'windows-native'
           ? (currentConfig.tts_local_voice || '')
-          : (currentConfig.tts_voice || 'en-IN-NeerjaNeural');
+          : (useGeminiOb ? (currentConfig.byok_tts_voice || 'Kore') : (currentConfig.tts_voice || 'en-IN-NeerjaNeural'));
         loadTtsVoicesToUI(document.getElementById('ob-tts-voice')?.value || curV, svc, 'ob-tts-voice');
       }
       if (isMicTestRunning && onboardingStep !== 2) {
@@ -8683,9 +8935,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         ? String(cfg.dictation_hindi_mode).toLowerCase()
         : 'hinglish';
       setV('ob-dictation-hindi-mode', obHindiMode);
-      const obTtsSvc = cfg.tts_service === 'windows-native' ? 'windows-native' : 'edge-tts';
+      const obTtsSvc = normalizeTtsSvcUI(cfg.tts_service || 'auto');
       setV('ob-tts-service', obTtsSvc);
-      loadTtsVoicesToUI(obTtsSvc === 'windows-native' ? (cfg.tts_local_voice || '') : (cfg.tts_voice || 'en-IN-NeerjaNeural'), obTtsSvc, 'ob-tts-voice');
+      const useGeminiObInit = obTtsSvc === 'gemini-byok' || (obTtsSvc === 'auto' && latestByokStatus.configured);
+      loadTtsVoicesToUI(
+        obTtsSvc === 'windows-native'
+          ? (cfg.tts_local_voice || '')
+          : (useGeminiObInit ? (cfg.byok_tts_voice || 'Kore') : (cfg.tts_voice || 'en-IN-NeerjaNeural')),
+        obTtsSvc,
+        'ob-tts-voice'
+      );
       setC('ob-ai-hotkey-enabled', cfg.enable_ai_hotkey !== false);
       setC('ob-tts-autospeak', cfg.tts_auto_speak_voice !== false);
       setC('ob-screen-vision', cfg.enable_screen_vision !== false);
@@ -8744,11 +9003,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         nextCfg.enable_offline_fallback = document.getElementById('ob-offline-fallback')?.checked !== false;
         const obHm = String(document.getElementById('ob-dictation-hindi-mode')?.value || 'hinglish').toLowerCase();
         nextCfg.dictation_hindi_mode = ['devanagari', 'english', 'hinglish'].includes(obHm) ? obHm : 'hinglish';
-        const obTtsSvc = document.getElementById('ob-tts-service')?.value === 'windows-native' ? 'windows-native' : 'edge-tts';
+        const obTtsSvc = normalizeTtsSvcUI(document.getElementById('ob-tts-service')?.value || 'auto');
         nextCfg.tts_service = obTtsSvc;
         const obVoice = document.getElementById('ob-tts-voice')?.value || '';
+        const useGeminiObSave = obTtsSvc === 'gemini-byok' || (obTtsSvc === 'auto' && latestByokStatus.configured);
         if (obTtsSvc === 'windows-native') {
           nextCfg.tts_local_voice = obVoice;
+        } else if (useGeminiObSave && obVoice) {
+          nextCfg.byok_tts_voice = obVoice;
         } else if (obVoice) {
           nextCfg.tts_voice = obVoice;
         }
@@ -8781,6 +9043,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         modal.classList.add('hidden');
         modal.classList.remove('flex');
       }
+      setTimeout(() => { maybeShowByokStartupPrompt(); }, 800);
     }
 
     function maybeOpenOnboardingOnFirstLaunch(cfg) {
@@ -8826,8 +9089,11 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     document.getElementById('btn-ob-ag-recheck')?.addEventListener('click', () => recheckAntigravityInstallation());
     document.getElementById('btn-ob-tts-preview')?.addEventListener('click', playOnboardingVoiceDemo);
     document.getElementById('ob-tts-service')?.addEventListener('change', async (e) => {
-      const svc = e.target.value === 'windows-native' ? 'windows-native' : 'edge-tts';
-      const targetV = svc === 'windows-native' ? (currentConfig?.tts_local_voice || '') : (currentConfig?.tts_voice || 'en-IN-NeerjaNeural');
+      const svc = normalizeTtsSvcUI(e.target.value);
+      const useGeminiOb = svc === 'gemini-byok' || (svc === 'auto' && latestByokStatus.configured);
+      const targetV = svc === 'windows-native'
+        ? (currentConfig?.tts_local_voice || '')
+        : (useGeminiOb ? (currentConfig?.byok_tts_voice || 'Kore') : (currentConfig?.tts_voice || 'en-IN-NeerjaNeural'));
       await loadTtsVoicesToUI(targetV, svc, 'ob-tts-voice');
     });
     document.getElementById('ob-tts-voice')?.addEventListener('change', () => playOnboardingVoiceDemo());
@@ -9096,11 +9362,16 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         const btn = ev.currentTarget;
         btn.innerHTML = `${uiIcon('loader', 'w-3 h-3 animate-spin')}<span>Speaking...</span>`;
         try {
+          const listenSvc = normalizeTtsSvcUI(currentConfig.tts_service || 'auto');
+          const listenUseGemini = listenSvc === 'gemini-byok' || (listenSvc === 'auto' && latestByokStatus.configured);
+          const listenVoice = listenSvc === 'windows-native'
+            ? (currentConfig.tts_local_voice || '')
+            : (listenUseGemini ? (currentConfig.byok_tts_voice || 'Kore') : (currentConfig.tts_voice || 'en-IN-NeerjaNeural'));
           const res = await window.api.synthesizeSpeech({
             text: latestRaw.slice(0, 1200),
-            voice: currentConfig.tts_voice || 'en-IN-NeerjaNeural',
+            voice: listenVoice,
             rate: currentConfig.tts_rate || '+0%',
-            service: currentConfig.tts_service || 'edge-tts',
+            service: listenSvc,
           });
           if (res?.success && res.data_url) {
             audioPlayer.src = res.data_url;
@@ -9603,10 +9874,220 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       if (activeViewName === 'aiChat') dashRefreshConversations();
     });
 
+    // BYOK Gemini API Management, Usage Display & Optional Startup Prompt
+    let hasShownByokPromptThisSession = false;
+
+    function setByokStatusMessage(elId, msg, isErr = false) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      if (!msg) {
+        el.classList.add('hidden');
+        return;
+      }
+      el.textContent = msg;
+      el.className = isErr
+        ? 'text-[11px] font-mono p-2 rounded-lg border border-rose-500/35 bg-rose-950/35 text-rose-300'
+        : 'text-[11px] font-mono p-2 rounded-lg border border-emerald-500/35 bg-emerald-950/30 text-emerald-300';
+      el.classList.remove('hidden');
+    }
+
+    function applyByokStatusToUI(st) {
+      if (!st || typeof st !== 'object') return;
+      latestByokStatus = st;
+      const badge = document.getElementById('byok-status-badge');
+      const clearBtn = document.getElementById('btn-byok-clear-key');
+      if (badge) {
+        if (st.configured) {
+          badge.textContent = `CONFIGURED (${st.masked || 'DPAPI'})`;
+          badge.className = 'text-[9px] font-mono text-emerald-300 bg-emerald-500/20 border border-emerald-500/40 px-2 py-0.5 rounded-full';
+        } else {
+          badge.textContent = 'NOT SET UP';
+          badge.className = 'text-[9px] font-mono text-slate-300 bg-slate-500/15 border border-slate-500/30 px-2 py-0.5 rounded-full';
+        }
+      }
+      if (clearBtn) clearBtn.classList.toggle('hidden', !st.configured);
+
+      const uDate = document.getElementById('byok-usage-date');
+      const uBody = document.getElementById('byok-usage-body');
+      const usage = st.usage_today || { date: '—', models: {} };
+      if (uDate) uDate.textContent = usage.date || '—';
+      if (uBody) {
+        const entries = Object.entries(usage.models || {});
+        if (!entries.length) {
+          uBody.textContent = 'No BYOK calls recorded today.';
+        } else {
+          uBody.innerHTML = entries
+            .map(([mid, rec]) => {
+              const calls = Number(rec.calls || 0);
+              const tot = Number(rec.total_tokens || 0);
+              return `<div class="flex items-center justify-between py-0.5 border-b border-[#1b1e28] last:border-0"><span class="text-slate-200">${escapeHtml(mid)}</span><span class="text-amber-300">${calls} call${calls === 1 ? '' : 's'} • ${tot.toLocaleString()} tok</span></div>`;
+            })
+            .join('');
+        }
+      }
+    }
+
+    async function refreshByokStatus() {
+      try {
+        const st = await window.api?.getByokStatus?.();
+        if (st) applyByokStatusToUI(st);
+        return st || latestByokStatus;
+      } catch (_) {
+        return latestByokStatus;
+      }
+    }
+
+    function closeByokStartupModal() {
+      const m = document.getElementById('byok-startup-modal');
+      if (m) {
+        m.classList.add('hidden');
+        m.classList.remove('flex');
+      }
+    }
+
+    async function maybeShowByokStartupPrompt() {
+      if (hasShownByokPromptThisSession || document.hidden) return;
+      if (currentConfig && currentConfig.onboarding_completed === false) return;
+      if (currentConfig && currentConfig.byok_prompt_dismissed === true) return;
+      const st = await refreshByokStatus();
+      if (st && st.configured) return;
+      const ob = document.getElementById('onboarding-modal');
+      if (ob && !ob.classList.contains('hidden')) return;
+      hasShownByokPromptThisSession = true;
+      const m = document.getElementById('byok-startup-modal');
+      if (m) {
+        m.classList.remove('hidden');
+        m.classList.add('flex');
+      }
+    }
+
+    async function dismissByokPrompt(persistDontAsk = false) {
+      const checked = Boolean(persistDontAsk || document.getElementById('byok-modal-dont-ask')?.checked);
+      closeByokStartupModal();
+      if (checked) {
+        currentConfig.byok_prompt_dismissed = true;
+        await window.api?.saveConfig?.({ ...currentConfig, byok_prompt_dismissed: true });
+      }
+    }
+
+    document.getElementById('btn-byok-open-aistudio')?.addEventListener('click', () => window.api?.openExternalUrl?.('https://aistudio.google.com/apikey'));
+    document.getElementById('btn-byok-modal-aistudio')?.addEventListener('click', () => window.api?.openExternalUrl?.('https://aistudio.google.com/apikey'));
+    document.getElementById('btn-byok-modal-close')?.addEventListener('click', () => dismissByokPrompt(false));
+    document.getElementById('btn-byok-modal-skip')?.addEventListener('click', () => dismissByokPrompt(false));
+    document.getElementById('btn-byok-modal-settings')?.addEventListener('click', () => {
+      closeByokStartupModal();
+      switchView('general');
+      setActiveSettingsTab('byok');
+      document.getElementById('card-byok-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    document.getElementById('btn-byok-save-key')?.addEventListener('click', async () => {
+      const inp = document.getElementById('byok-api-key-input');
+      const raw = (inp?.value || '').trim();
+      if (!raw) return setByokStatusMessage('byok-test-status', 'Paste a Gemini API key first.', true);
+      const res = await window.api?.saveByokKey?.(raw);
+      if (res && res.success) {
+        if (inp) inp.value = '';
+        setByokStatusMessage('byok-test-status', `Key sealed with Windows DPAPI (${res.masked}).`, false);
+        await refreshByokStatus();
+        await loadTtsVoicesToUI(currentConfig.byok_tts_voice || 'Kore', document.getElementById('cfg-tts-service')?.value || 'auto');
+        showToast('Gemini BYOK key encrypted & saved');
+      } else {
+        setByokStatusMessage('byok-test-status', res?.error || 'Failed to save key.', true);
+      }
+    });
+
+    document.getElementById('btn-byok-test-key')?.addEventListener('click', async () => {
+      const inp = document.getElementById('byok-api-key-input');
+      const cand = (inp?.value || '').trim() || undefined;
+      setByokStatusMessage('byok-test-status', 'Testing key against Google AI Studio...', false);
+      const res = await window.api?.testByokKey?.(cand);
+      if (res && res.valid) {
+        const ttsCnt = res.available?.tts?.length || 0;
+        const sttCnt = res.available?.stt?.length || 0;
+        setByokStatusMessage('byok-test-status', `Valid (${res.latency_ms}ms) • ${res.model_count} models • ${ttsCnt} BYOK TTS & ${sttCnt} BYOK STT ready.`, false);
+      } else {
+        setByokStatusMessage('byok-test-status', res?.error || 'Key verification failed.', true);
+      }
+    });
+
+    document.getElementById('btn-byok-clear-key')?.addEventListener('click', async () => {
+      const res = await window.api?.clearByokKey?.();
+      if (res && res.success) {
+        setByokStatusMessage('byok-test-status', 'API key removed. Falling back to Edge Neural TTS & Windows SAPI.', false);
+        await refreshByokStatus();
+        await loadTtsVoicesToUI(currentConfig.tts_voice || 'en-IN-NeerjaNeural', document.getElementById('cfg-tts-service')?.value || 'auto');
+        showToast('Gemini BYOK key removed');
+      }
+    });
+
+    document.getElementById('btn-byok-usage-reset')?.addEventListener('click', async () => {
+      await window.api?.resetByokUsage?.();
+      await refreshByokStatus();
+    });
+
+    document.getElementById('btn-byok-modal-save')?.addEventListener('click', async () => {
+      const inp = document.getElementById('byok-modal-key-input');
+      const raw = (inp?.value || '').trim();
+      if (!raw) return setByokStatusMessage('byok-modal-status', 'Paste a Gemini API key or click Skip for Now.', true);
+      setByokStatusMessage('byok-modal-status', 'Verifying key...', false);
+      const t = await window.api?.testByokKey?.(raw);
+      if (!t || !t.valid) {
+        return setByokStatusMessage('byok-modal-status', t?.error || 'Invalid API key.', true);
+      }
+      const s = await window.api?.saveByokKey?.(raw);
+      if (s && s.success) {
+        if (inp) inp.value = '';
+        await refreshByokStatus();
+        await loadTtsVoicesToUI(currentConfig.byok_tts_voice || 'Kore', 'auto');
+        showToast('Gemini BYOK key verified & sealed via DPAPI');
+        closeByokStartupModal();
+      } else {
+        setByokStatusMessage('byok-modal-status', s?.error || 'Failed to save key.', true);
+      }
+    });
+
+    document.getElementById('cfg-byok-tts-service-mirror')?.addEventListener('change', async (e) => {
+      const val = normalizeTtsSvcUI(e.target.value);
+      setVal('cfg-tts-service', val);
+      const b = document.getElementById('badge-tts-engine');
+      if (b) b.textContent = ttsBadgeLabel(val);
+      const nextDesired = val === 'windows-native'
+        ? (currentConfig.tts_local_voice || '')
+        : ((val === 'gemini-byok' || (val === 'auto' && latestByokStatus.configured))
+            ? (currentConfig.byok_tts_voice || 'Kore')
+            : (currentConfig.tts_voice || 'en-IN-NeerjaNeural'));
+      await loadTtsVoicesToUI(nextDesired, val);
+      await saveAllConfig();
+    });
+
+    ['cfg-stt-provider', 'cfg-byok-stt-model', 'cfg-byok-stt-smart', 'cfg-byok-tts-model', 'cfg-byok-tts-voice', 'cfg-livetalk-provider', 'cfg-byok-live-model'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('change', (e) => {
+        if (id === 'cfg-byok-tts-voice') {
+          const curS = normalizeTtsSvcUI(document.getElementById('cfg-tts-service')?.value || currentConfig.tts_service || 'auto');
+          if (curS === 'gemini-byok' || (curS === 'auto' && latestByokStatus.configured)) {
+            setVal('cfg-tts-voice', e.target.value);
+          }
+        }
+        saveAllConfig();
+      });
+    });
+
+    document.getElementById('btn-byok-test-voice')?.addEventListener('click', () => {
+      playVoiceDemoSample({
+        service: 'gemini-byok',
+        voice: document.getElementById('cfg-byok-tts-voice')?.value || 'Kore',
+        rate: document.getElementById('cfg-tts-rate')?.value || '+0%',
+        buttonEl: document.getElementById('btn-byok-test-voice'),
+        statusEl: document.getElementById('byok-test-status'),
+      });
+    });
+
     // Initialize
     if (typeof hydrateIcons === 'function') hydrateIcons(document);
     initAppVersionAndUpdater();
     loadData();
+    setTimeout(() => { maybeShowByokStartupPrompt(); }, 1800);
   </script>
 </body>
 </html>

@@ -82,6 +82,7 @@ a = Analysis(
         'assistant_service',
         'edge_tts_service',
         'edge_tts',
+        'gemini_byok_service',
         'system_context',
         'prompts',
         'quota_service',

@@ -159,11 +159,17 @@ def normalize_rate(rate: str) -> str:
     return f"+{val}%"
 
 def normalize_tts_service(service: str = None) -> str:
-    """Normalizes TTS engine identifier to 'edge-tts' (default) or 'windows-native'."""
+    """Normalizes TTS engine identifier to 'auto', 'gemini-byok', 'edge-tts', or 'windows-native'."""
     raw = str(service or "").strip().lower()
+    if raw in ("auto", "default", "hybrid"):
+        return "auto"
+    if raw in ("gemini-byok", "gemini_byok", "gemini", "byok", "byok-gemini"):
+        return "gemini-byok"
     if raw in ("windows-native", "windows_native", "windows", "native", "local", "offline", "sapi", "sapi5"):
         return "windows-native"
-    return "edge-tts"
+    if raw in ("edge-tts", "edge_tts", "edge", "microsoft"):
+        return "edge-tts"
+    return "auto"
 
 
 async def _synthesize_once_async(
@@ -256,21 +262,32 @@ def synthesize_text(
         except Exception:
             cfg = {}
     if service is None:
-        service = (cfg or {}).get("tts_service", "edge-tts")
+        service = (cfg or {}).get("tts_service", "auto")
     active_service = normalize_tts_service(service)
+
+    byok_ready = False
+    if active_service in ("auto", "gemini-byok"):
+        try:
+            import gemini_byok_service
+            byok_ready = gemini_byok_service.has_api_key()
+        except Exception:
+            byok_ready = False
 
     req_voice = (voice or "").strip()
     if not req_voice:
         if active_service == "windows-native":
             req_voice = str((cfg or {}).get("tts_local_voice") or (cfg or {}).get("tts_voice") or "").strip()
+        elif active_service == "gemini-byok" or (active_service == "auto" and byok_ready):
+            req_voice = str((cfg or {}).get("byok_tts_voice") or "Kore").strip()
         else:
             req_voice = str((cfg or {}).get("tts_voice") or "en-IN-NeerjaNeural").strip()
     if active_service == "edge-tts" and not req_voice:
         req_voice = "en-IN-NeerjaNeural"
     norm_voice = req_voice or "windows-default"
 
+    cache_ns = f"{active_service}_byok" if (active_service == "auto" and byok_ready) else active_service
     text_hash = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()[:24]
-    cache_key = f"{active_service}_{norm_voice}_{norm_rate}_{pitch}_{text_hash}"
+    cache_key = f"{cache_ns}_{norm_voice}_{norm_rate}_{pitch}_{text_hash}"
     with _CACHE_LOCK:
         cached_entry = _AUDIO_CACHE.get(cache_key)
         if cached_entry is not None:
@@ -307,6 +324,52 @@ def synthesize_text(
         return {"success": False, "error": "No speakable words in text"}
 
     t0 = time.time()
+    gemini_err_reason = ""
+    if active_service == "gemini-byok" or (active_service == "auto" and byok_ready):
+        try:
+            import gemini_byok_service
+            cfg_now = cfg if isinstance(cfg, dict) else db.load_config()
+            g_voice = norm_voice if active_service == "gemini-byok" else str(cfg_now.get("byok_tts_voice") or "Kore")
+            # Avoid passing an Edge voice id (e.g. en-IN-NeerjaNeural) into Gemini Live
+            if "Neural" in g_voice or "-" in g_voice:
+                g_voice = str(cfg_now.get("byok_tts_voice") or "Kore")
+            g_res = gemini_byok_service.synthesize_speech(
+                spoken_text,
+                voice=g_voice,
+                model=str(cfg_now.get("byok_tts_model") or "gemini-4-live"),
+                rate=norm_rate,
+            )
+            if g_res.get("success"):
+                g_out = {
+                    **g_res,
+                    "fallback_used": False,
+                    "duration_sec": round(time.time() - t0, 3),
+                }
+                if len(clean_text) <= _MAX_TTS_CACHE_CHARS:
+                    _store_audio_cache(cache_key, {
+                        "engine": "gemini-byok",
+                        "model": g_out.get("model"),
+                        "voice": g_out.get("voice"),
+                        "data_url": g_out.get("data_url", ""),
+                        "audio_b64": g_out.get("audio_b64", ""),
+                        "format": "audio/wav",
+                        "fallback_used": False,
+                    })
+                return g_out
+            gemini_err_reason = str(g_res.get("error") or "Gemini BYOK TTS failed")
+        except Exception as ge:
+            gemini_err_reason = str(ge)
+        if active_service == "gemini-byok" and not allow_fallback:
+            return {"success": False, "error": gemini_err_reason or "Gemini BYOK TTS failed"}
+
+    edge_voice_for_fb = norm_voice
+    if active_service in ("auto", "gemini-byok") and ("-" not in edge_voice_for_fb or "Neural" not in edge_voice_for_fb):
+        try:
+            cfg_now = cfg if isinstance(cfg, dict) else db.load_config()
+            edge_voice_for_fb = str(cfg_now.get("tts_voice") or "en-IN-NeerjaNeural")
+        except Exception:
+            edge_voice_for_fb = "en-IN-NeerjaNeural"
+
     if active_service == "windows-native":
         local_res = offline_fallback.synthesize_wav_offline(spoken_text, rate=norm_rate, voice=norm_voice)
         if local_res.get("success"):
@@ -333,7 +396,7 @@ def synthesize_text(
         raw_mp3, used_voice = _run_tts_coro(
             _synthesize_with_retries_async(
                 spoken_text,
-                voice=norm_voice,
+                voice=edge_voice_for_fb,
                 rate=norm_rate,
                 pitch=pitch,
                 max_attempts=2,
@@ -346,6 +409,7 @@ def synthesize_text(
 
         b64 = base64.b64encode(raw_mp3).decode("ascii")
         data_url = f"data:audio/mp3;base64,{b64}"
+        fb_flag = bool(gemini_err_reason)
 
         if len(clean_text) <= _MAX_TTS_CACHE_CHARS:
             _store_audio_cache(cache_key, {
@@ -354,10 +418,10 @@ def synthesize_text(
                 "data_url": data_url,
                 "audio_b64": b64,
                 "format": "audio/mp3",
-                "fallback_used": False,
+                "fallback_used": fb_flag,
             })
 
-        return {
+        out_edge = {
             "success": True,
             "engine": "edge-tts",
             "voice": used_voice,
@@ -366,9 +430,12 @@ def synthesize_text(
             "audio_b64": b64,
             "format": "audio/mp3",
             "bytes_length": len(raw_mp3),
-            "fallback_used": False,
+            "fallback_used": fb_flag,
             "duration_sec": round(time.time() - t0, 3)
         }
+        if gemini_err_reason:
+            out_edge["fallback_reason"] = gemini_err_reason
+        return out_edge
     except Exception as e:
         try:
             cfg = db.load_config()
@@ -406,21 +473,51 @@ def get_local_voices_catalog() -> list:
 
 
 def get_voices_bundle() -> dict:
-    """Returns both Edge Neural voices and Windows On-Device voices."""
+    """Returns Edge Neural voices, Windows On-Device voices, and Gemini BYOK voices."""
+    g_voices = []
+    byok_ok = False
+    try:
+        import gemini_byok_service
+        g_voices = gemini_byok_service.BYOK_VOICES
+        byok_ok = gemini_byok_service.has_api_key()
+    except Exception:
+        pass
     return {
         "success": True,
         "voices": EDGE_VOICES,
         "local_voices": get_local_voices_catalog(),
+        "gemini_voices": g_voices,
+        "byok_configured": byok_ok,
     }
 
 
 def get_demo_audio(voice: str = "", rate: str = "+0%", service: str = None) -> dict:
     if service is None:
         try:
-            service = db.load_config().get("tts_service", "edge-tts")
+            service = db.load_config().get("tts_service", "auto")
         except Exception:
-            service = "edge-tts"
+            service = "auto"
     norm_svc = normalize_tts_service(service)
+
+    if norm_svc == "gemini-byok" or norm_svc == "auto":
+        try:
+            import gemini_byok_service
+            if gemini_byok_service.has_api_key():
+                g_voices = gemini_byok_service.BYOK_VOICES
+                req_g = (voice or "").strip()
+                matched_g = next((v for v in g_voices if v["id"].lower() == req_g.lower()), g_voices[0])
+                res_g = synthesize_text(
+                    matched_g["sample"],
+                    voice=matched_g["id"],
+                    rate=rate,
+                    allow_fallback=(norm_svc == "auto"),
+                    service="gemini-byok",
+                )
+                if res_g.get("success") or norm_svc == "gemini-byok":
+                    return res_g
+        except Exception:
+            if norm_svc == "gemini-byok":
+                return {"success": False, "error": "Gemini BYOK TTS unavailable"}
 
     if norm_svc == "windows-native":
         local_voices = get_local_voices_catalog()

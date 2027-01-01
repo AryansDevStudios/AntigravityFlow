@@ -904,9 +904,11 @@
                 <span data-icon="cpu" data-icon-class="w-3 h-3 text-amber-400"></span>
                 <span class="truncate">Voice Engine</span>
               </div>
-              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Edge Neural online or On-Device Windows voices</div>
+              <div class="text-[8.5px] truncate" style="color: var(--text-muted);">Auto: BYOK Gemini → Edge Neural → Windows SAPI</div>
             </div>
             <select id="policy-tts-service" class="border rounded-lg px-2 py-1 text-[10px] font-medium focus:outline-none cursor-pointer shrink-0" style="background: var(--input-bg); border-color: var(--input-border); color: var(--text-main);">
+              <option value="auto">Auto (BYOK → Edge → Win)</option>
+              <option value="gemini-byok">BYOK Gemini (Expressive)</option>
               <option value="edge-tts">Edge Neural (Online)</option>
               <option value="windows-native">Windows Native (On-Device)</option>
             </select>
@@ -1650,14 +1652,23 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
     function normalizeTtsServiceName(svc) {
       const raw = String(svc || '').trim().toLowerCase();
+      if (['auto', 'default', 'hybrid'].includes(raw)) {
+        return 'auto';
+      }
+      if (['gemini-byok', 'gemini_byok', 'gemini', 'byok', 'byok-gemini'].includes(raw)) {
+        return 'gemini-byok';
+      }
       if (['windows-native', 'windows_native', 'windows', 'native', 'local', 'offline', 'sapi', 'sapi5'].includes(raw)) {
         return 'windows-native';
       }
-      return 'edge-tts';
+      if (['edge-tts', 'edge_tts', 'edge', 'microsoft'].includes(raw)) {
+        return 'edge-tts';
+      }
+      return 'auto';
     }
 
     // =========================================================================
-    // Hybrid Pipelined Voice Output Engine (Edge Neural + Windows On-Device)
+    // Hybrid Pipelined Voice Output Engine (BYOK Gemini -> Edge -> Windows)
     // =========================================================================
     class EdgeTTSQueue {
       constructor() {
@@ -1667,8 +1678,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
         this.isPaused = false;
         this.audioPlayer = new Audio();
         this.enabled = true;
-        this.service = 'edge-tts';
+        this.service = 'auto';
         this.selectedVoice = 'en-IN-NeerjaNeural';
+        this.selectedGeminiVoice = 'Kore';
         this.selectedLocalVoice = '';
         this.rate = '+0%';
         this.prefetchMap = new Map();
@@ -1811,9 +1823,10 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       _synthesizeChunk(chunkText, expectedSid, overrideService = null) {
         const svc = normalizeTtsServiceName(overrideService || this.service);
+        const useGemini = svc === 'gemini-byok' || (svc === 'auto' && Boolean(assistantVoiceBundle.byok_configured));
         const voice = svc === 'windows-native'
           ? (this.selectedLocalVoice || '')
-          : (this.selectedVoice || 'en-IN-NeerjaNeural');
+          : (useGemini ? (this.selectedGeminiVoice || 'Kore') : (this.selectedVoice || 'en-IN-NeerjaNeural'));
         const rate = normalizeTtsRate(this.rate);
         const key = this._cacheKey(chunkText, svc, voice, rate);
 
@@ -4021,7 +4034,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       }
     }
 
-    let assistantVoiceBundle = { voices: [], local_voices: [] };
+    let assistantVoiceBundle = { voices: [], local_voices: [], gemini_voices: [], byok_configured: false };
     let policyPreviewAudio = null;
 
     function stopPolicyVoicePreview() {
@@ -4037,14 +4050,15 @@ Your objective is minimum tokens, maximum signal, and direct execution.
     function renderPolicyVoiceDropdown(service, cfg = lastLoadedConfig) {
       if (!policyTtsVoice) return;
       const normSvc = normalizeTtsServiceName(service);
+      const useGemini = normSvc === 'gemini-byok' || (normSvc === 'auto' && Boolean(assistantVoiceBundle.byok_configured));
       const list = normSvc === 'windows-native'
         ? (assistantVoiceBundle.local_voices || [])
-        : (assistantVoiceBundle.voices || []);
+        : (useGemini ? (assistantVoiceBundle.gemini_voices || []) : (assistantVoiceBundle.voices || []));
       policyTtsVoice.innerHTML = '';
       if (!list.length) {
         const opt = document.createElement('option');
-        opt.value = normSvc === 'windows-native' ? '' : 'en-IN-NeerjaNeural';
-        opt.textContent = normSvc === 'windows-native' ? 'Default Windows Voice' : 'Neerja (India)';
+        opt.value = normSvc === 'windows-native' ? '' : (useGemini ? 'Kore' : 'en-IN-NeerjaNeural');
+        opt.textContent = normSvc === 'windows-native' ? 'Default Windows Voice' : (useGemini ? 'Kore (Gemini Live)' : 'Neerja (India)');
         policyTtsVoice.appendChild(opt);
         return;
       }
@@ -4056,7 +4070,9 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       });
       const savedVoice = normSvc === 'windows-native'
         ? (ttsQueue.selectedLocalVoice || (cfg && cfg.tts_local_voice) || '')
-        : (ttsQueue.selectedVoice || (cfg && cfg.tts_voice) || 'en-IN-NeerjaNeural');
+        : (useGemini
+            ? (ttsQueue.selectedGeminiVoice || (cfg && cfg.byok_tts_voice) || 'Kore')
+            : (ttsQueue.selectedVoice || (cfg && cfg.tts_voice) || 'en-IN-NeerjaNeural'));
       const hasSaved = Array.from(policyTtsVoice.options).some((o) => o.value === savedVoice);
       policyTtsVoice.value = hasSaved ? savedVoice : policyTtsVoice.options[0].value;
     }
@@ -4069,6 +4085,8 @@ Your objective is minimum tokens, maximum signal, and direct execution.
           assistantVoiceBundle = {
             voices: Array.isArray(res.voices) ? res.voices : [],
             local_voices: Array.isArray(res.local_voices) ? res.local_voices : [],
+            gemini_voices: Array.isArray(res.gemini_voices) ? res.gemini_voices : [],
+            byok_configured: Boolean(res.byok_configured),
           };
           renderPolicyVoiceDropdown(ttsQueue.service, lastLoadedConfig);
         }
@@ -4120,6 +4138,7 @@ Your objective is minimum tokens, maximum signal, and direct execution.
 
       if (cfg.tts_service !== undefined) ttsQueue.service = normalizeTtsServiceName(cfg.tts_service);
       if (cfg.tts_voice) ttsQueue.selectedVoice = cfg.tts_voice;
+      if (cfg.byok_tts_voice) ttsQueue.selectedGeminiVoice = cfg.byok_tts_voice;
       if (cfg.tts_local_voice !== undefined) ttsQueue.selectedLocalVoice = cfg.tts_local_voice || '';
       if (cfg.tts_enabled !== undefined) ttsQueue.enabled = cfg.tts_enabled !== false;
       if (cfg.tts_rate !== undefined) ttsQueue.rate = normalizeTtsRate(cfg.tts_rate);
@@ -4705,9 +4724,14 @@ Your objective is minimum tokens, maximum signal, and direct execution.
       policyTtsVoice.addEventListener('change', async () => {
         const nextVoice = policyTtsVoice.value || '';
         const svc = normalizeTtsServiceName(policyTtsService?.value || ttsQueue.service);
-        const cfgKey = svc === 'windows-native' ? 'tts_local_voice' : 'tts_voice';
+        const useGemini = svc === 'gemini-byok' || (svc === 'auto' && Boolean(assistantVoiceBundle.byok_configured));
+        const cfgKey = svc === 'windows-native'
+          ? 'tts_local_voice'
+          : (useGemini ? 'byok_tts_voice' : 'tts_voice');
         if (svc === 'windows-native') {
           ttsQueue.selectedLocalVoice = nextVoice;
+        } else if (useGemini) {
+          ttsQueue.selectedGeminiVoice = nextVoice;
         } else {
           ttsQueue.selectedVoice = nextVoice;
         }

@@ -991,9 +991,11 @@ def test_instant_rendering_and_hybrid_tts():
     import offline_fallback
     import db
 
-    assert db.DEFAULT_CONFIG.get("tts_service") == "edge-tts", (
-        f"Expected default tts_service='edge-tts', got {db.DEFAULT_CONFIG.get('tts_service')!r}"
+    assert db.DEFAULT_CONFIG.get("tts_service") == "auto", (
+        f"Expected default tts_service='auto', got {db.DEFAULT_CONFIG.get('tts_service')!r}"
     )
+    assert edge_tts_service.normalize_tts_service("auto") == "auto"
+    assert edge_tts_service.normalize_tts_service("gemini-byok") == "gemini-byok"
     assert edge_tts_service.normalize_tts_service("edge-tts") == "edge-tts"
     assert edge_tts_service.normalize_tts_service("windows-native") == "windows-native"
     assert edge_tts_service.normalize_tts_service("local") == "windows-native"
@@ -3322,6 +3324,144 @@ def test_in_app_antigravity_login_flow():
     print("[PASS] In-App Antigravity OAuth Login Flow (Loopback + Auth Code + Cancel + UI/IPC)")
 
 
+def test_gemini_byok_service_and_routing():
+    """Verify DPAPI BYOK vault, SMART vocab setup, Auto fallback chain, config parity, and packaging."""
+    import tempfile
+    import db
+    import edge_tts_service
+    import gemini_byok_service
+
+    # 1. Config default parity across db.py and ui/main.js
+    expected_defaults = {
+        "tts_service": "auto",
+        "stt_provider": "antigravity",
+        "byok_stt_model": "gemini-transcribe-live-1",
+        "byok_stt_smart_mode": True,
+        "byok_tts_model": "gemini-4-live",
+        "byok_tts_voice": "Kore",
+        "livetalk_provider": "antigravity",
+        "byok_live_model": "gemini-4-live",
+        "byok_prompt_dismissed": False,
+    }
+    main_js = open(os.path.join(ROOT_DIR, "ui", "main.js"), encoding="utf-8").read()
+    for k, v in expected_defaults.items():
+        assert db.DEFAULT_CONFIG.get(k) == v, f"db.DEFAULT_CONFIG[{k!r}] != {v!r}"
+        js_val = "true" if v is True else ("false" if v is False else f"'{v}'")
+        assert f"{k}: {js_val}" in main_js, f"Missing {k}: {js_val} in ui/main.js DEFAULT_APP_CONFIG"
+
+    # 2. DPAPI key vault, masking, error redaction, and usage tracking in isolated temp dir
+    orig_data_dir = db.DATA_DIR
+    with tempfile.TemporaryDirectory(prefix="af_byok_test_") as tmp_dir:
+        db.DATA_DIR = tmp_dir
+        gemini_byok_service._KEY_CACHE.update({"mtime_ns": -1, "path": "", "value": ""})
+        try:
+            assert gemini_byok_service.has_api_key() is False
+            fake_key = "AQ.UnitTestSyntheticKey_0123456789ABCDEF"
+            saved = gemini_byok_service.save_api_key(f'GEMINI_API_KEY="{fake_key}"')
+            assert saved.get("success") is True and saved.get("configured") is True, saved
+            assert fake_key not in str(saved), "Raw API key leaked in save_api_key response"
+            assert saved.get("masked", "").startswith("AQ.") and saved.get("masked", "").endswith("CDEF")
+            assert gemini_byok_service.get_api_key() == fake_key
+            st = gemini_byok_service.get_status()
+            assert fake_key not in str(st), "Raw API key leaked in get_status()"
+            assert st["configured"] is True
+
+            # Verify ciphertext on disk does not contain plaintext key
+            raw_disk = open(os.path.join(tmp_dir, gemini_byok_service._KEY_FILENAME), "rb").read()
+            assert fake_key.encode("utf-8") not in raw_disk, "BYOK key file is not DPAPI-encrypted!"
+
+            # Error scrubbing
+            scrubbed = gemini_byok_service.sanitize_error(f"Boom calling ?key={fake_key}", fake_key)
+            assert fake_key not in scrubbed and "<REDACTED>" in scrubbed
+
+            # Usage tracker
+            gemini_byok_service.record_usage("gemini-4-live", 100, 1500, 1600)
+            u = gemini_byok_service.get_usage_today()
+            assert u["models"]["gemini-4-live"]["calls"] == 1
+            assert u["models"]["gemini-4-live"]["total_tokens"] == 1600
+            u_reset = gemini_byok_service.reset_usage_today()
+            assert u_reset["models"] == {}
+
+            # 3. SMART transcription setup + deduplication + 1,000-term cap
+            vocab = [{"term": f"CustomTerm{i}"} for i in range(1050)]
+            vocab.extend([{"replacement": "AntigravityFlow"}, "antigravityflow", "   "])
+            setup = gemini_byok_service.build_transcribe_setup("gemini-transcribe-live-1", True, vocab)
+            iat = setup["setup"]["inputAudioTranscription"]
+            assert iat["mode"] == "SMART"
+            assert len(iat["customVocabulary"]) == 1000
+            assert len({t.lower() for t in iat["customVocabulary"]}) == 1000
+
+            # 4. Auto TTS fallback chain: BYOK Gemini -> Edge -> Windows Native
+            orig_synth = gemini_byok_service.synthesize_speech
+            orig_coro = edge_tts_service._run_tts_coro
+            edge_tts_service._AUDIO_CACHE.clear()
+            try:
+                gemini_byok_service.synthesize_speech = lambda *a, **kw: {
+                    "success": True,
+                    "engine": "gemini-byok",
+                    "model": "gemini-4-live",
+                    "voice": "Kore",
+                    "data_url": "data:audio/wav;base64,UklGRg==",
+                    "audio_b64": "UklGRg==",
+                    "format": "audio/wav",
+                }
+                r1 = edge_tts_service.synthesize_text("Byok chain test one.", service="auto")
+                assert r1["success"] and r1["engine"] == "gemini-byok" and r1["fallback_used"] is False, r1
+
+                gemini_byok_service.synthesize_speech = lambda *a, **kw: {"success": False, "error": "Simulated 429"}
+                def _edge_ok(coro, *_a, **_kw):
+                    try:
+                        coro.close()
+                    except Exception:
+                        pass
+                    return b"FAKE_MP3_BYTES", "en-IN-NeerjaNeural"
+                edge_tts_service._run_tts_coro = _edge_ok
+                r2 = edge_tts_service.synthesize_text("Byok chain test two.", service="auto")
+                assert r2["success"] and r2["engine"] == "edge-tts" and r2["fallback_used"] is True, r2
+
+                if os.name == "nt":
+                    def _edge_fail(coro, *_a, **_kw):
+                        try:
+                            coro.close()
+                        except Exception:
+                            pass
+                        raise RuntimeError("Simulated Edge outage")
+                    edge_tts_service._run_tts_coro = _edge_fail
+                    r3 = edge_tts_service.synthesize_text("Byok chain test three.", service="auto")
+                    assert r3["success"] and r3["engine"] == "windows-native" and r3["fallback_used"] is True, r3
+            finally:
+                gemini_byok_service.synthesize_speech = orig_synth
+                edge_tts_service._run_tts_coro = orig_coro
+                edge_tts_service._AUDIO_CACHE.clear()
+
+            cleared = gemini_byok_service.clear_api_key()
+            assert cleared["success"] and cleared["configured"] is False
+            assert gemini_byok_service.has_api_key() is False
+        finally:
+            gemini_byok_service._KEY_CACHE.update({"mtime_ns": -1, "path": "", "value": ""})
+            db.DATA_DIR = orig_data_dir
+
+    # 5. Packaging, daemon endpoints, sandbox & UI assertions
+    spec_src = open(os.path.join(ROOT_DIR, "build_daemon.spec"), encoding="utf-8").read()
+    wf_src = open(os.path.join(ROOT_DIR, ".github", "workflows", "build-windows.yml"), encoding="utf-8").read()
+    daemon_src = open(os.path.join(ROOT_DIR, "daemon.py"), encoding="utf-8").read()
+    preload_src = open(os.path.join(ROOT_DIR, "ui", "preload.js"), encoding="utf-8").read()
+    idx_src = open(os.path.join(ROOT_DIR, "ui", "index.html"), encoding="utf-8").read()
+    asst_src = open(os.path.join(ROOT_DIR, "ui", "assistant.html"), encoding="utf-8").read()
+
+    assert "'gemini_byok_service'" in spec_src, "Missing gemini_byok_service in build_daemon.spec"
+    assert "gemini_byok_service.py" in wf_src, "Missing gemini_byok_service.py in build-windows.yml"
+    for ep in ("/byok/status", "/byok/key", "/byok/test", "/byok/usage-reset", "/livetalk/mic-pcm"):
+        assert ep in daemon_src, f"Missing daemon endpoint {ep}"
+    assert '"client_audio": True' in daemon_src, "start_byok_livetalk must return client_audio: True"
+    assert "require('fs')" not in preload_src and "require('path')" not in preload_src
+    assert 'id="byok-startup-modal"' in idx_src and 'id="card-byok-settings"' in idx_src
+    assert 'value="gemini-byok"' in idx_src and 'value="gemini-byok"' in asst_src
+    assert 'value="auto"' in asst_src
+    assert "ob-tts-service" in idx_src and 'option value="auto"' in idx_src
+    print("[PASS] Gemini BYOK Vault (DPAPI), SMART Setup, Auto Fallback Chain & UI/Packaging Parity")
+
+
 def main():
     test_dpapi_vault_and_reinstall_persistence()
     test_db_lookup_and_vault_cleanup()
@@ -3352,6 +3492,7 @@ def main():
     test_livetalk_sound_taskbar_and_chat_isolation()
     test_http_only_hub_pid_reuse_isolation_and_unified_auth()
     test_in_app_antigravity_login_flow()
+    test_gemini_byok_service_and_routing()
     print("\nAll automated security & architecture checks PASSED!")
 
 
