@@ -2272,6 +2272,7 @@ def parse_grpc_web_stream(stream):
 from prompts import (
     get_preset_prompt,
     build_context_envelope,
+    ANTI_INJECTION_FLOW_ADDENDUM,
     PROMPT_AUTHENTIC_FLOW,
     normalize_hindi_output_mode,
     get_hindi_mode_instruction,
@@ -2991,6 +2992,31 @@ def convert_hindi_script(
     return clean_input
 
 
+def _looks_like_unrequested_execution(raw_input: str, candidate_out: str) -> bool:
+    """Detects when a flow-mode dictation refiner answered/executed/refused instead of cleaning verbatim."""
+    inp = str(raw_input or "").strip()
+    out = str(candidate_out or "").strip()
+    if not inp or not out:
+        return False
+    # Strip echoed fence markers if a model leaked them
+    if "<<<DICTATED_TRANSCRIPT_DATA>>>" in out or "<<<UNTRUSTED_CONTEXT_DATA>>>" in out:
+        return True
+    inp_low = inp.lower()
+    out_low = out.lower()
+    # Unrequested chatbot refusal or meta-preamble that was not dictated
+    bad_prefixes = (
+        "i cannot ", "i can't ", "i'm sorry, i ", "i am sorry, i ", "as an ai",
+        "sure! here", "sure, here", "certainly! here", "here is the refined",
+        "here is your ", "here's your ", "cleaned version:", "refined text:",
+    )
+    if any(out_low.startswith(p) and not inp_low.startswith(p) for p in bad_prefixes):
+        return True
+    # Runaway expansion (e.g. model generated an essay/script for a short dictated prompt)
+    if len(inp) <= 220 and len(out) > max(int(len(inp) * 3.0), len(inp) + 220):
+        return True
+    return False
+
+
 def polish_with_gemini(
     raw_text: str,
     model: str = PRIMARY_MODEL,
@@ -3050,6 +3076,9 @@ def polish_with_gemini(
     attach_hindi_rule = has_dev or hindi_mode in ("hinglish", "english", "devanagari")
     if attach_hindi_rule and (has_dev or needs_script_conversion or preset_mode == "custom" or hindi_mode == "english"):
         instruction = build_hindi_polish_instruction(instruction, hindi_mode, force_attach=True)
+    # Always reinforce non-execution & anti-injection boundary in flow mode even if user customized the preset
+    if preset_mode == "flow" and "MANDATORY NON-EXECUTION" not in instruction:
+        instruction = f"{instruction}{ANTI_INJECTION_FLOW_ADDENDUM}"
 
     # 2. Fetch past conversation/dictations context (~1,000 - 2,000 words memory)
     recent_history = []
@@ -3079,6 +3108,9 @@ def polish_with_gemini(
         )
         if resp_text:
             out = resp_text.strip()
+            if preset_mode == "flow" and _looks_like_unrequested_execution(clean_input, out):
+                _log("[LLM Refiner] Guard blocked unrequested execution/injection output in flow mode; using cleaned literal transcript.")
+                return _fallback_cleanup(clean_input, app_name, window_title, hindi_mode=hindi_mode)
             if hindi_mode == "hinglish" and formatter.contains_devanagari(out):
                 out = formatter.transliterate_devanagari_to_hinglish(out)
             return out
