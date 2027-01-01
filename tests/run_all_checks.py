@@ -3391,6 +3391,39 @@ def test_gemini_byok_service_and_routing():
             assert len(iat["customVocabulary"]) == 1000
             assert len({t.lower() for t in iat["customVocabulary"]}) == 1000
 
+            # 3b. Real-time streaming STT state machine (interim previews, SMART cumulative vs VERBATIM append, generationComplete)
+            partials_smart = []
+            s_smart = gemini_byok_service.GeminiByokLiveTranscribeStream(
+                on_partial=lambda txt, is_f: partials_smart.append((txt, is_f)),
+                model="gemini-transcribe-live-1",
+                smart_mode=True,
+                vocabulary=["AntigravityFlow"],
+            )
+            s_smart._handle_server_message({"serverContent": {"interimInputTranscription": {"text": "First"}}})
+            s_smart._handle_server_message({"serverContent": {"interimInputTranscription": {"text": "First sentence."}}})
+            s_smart._handle_server_message({"serverContent": {"inputTranscription": {"text": "First sentence."}}})
+            s_smart._handle_server_message({"serverContent": {"interimInputTranscription": {"text": "First sentence. Second"}}})
+            s_smart._handle_server_message({"serverContent": {"inputTranscription": {"text": "First sentence. Second sentence."}}})
+            s_smart._stream_end_sent.set()
+            s_smart._handle_server_message({"serverContent": {"generationComplete": True}})
+            assert s_smart._done.is_set(), "SMART stream did not finish on generationComplete"
+            assert partials_smart[0] == ("First", False)
+            assert partials_smart[-1] == ("First sentence. Second sentence.", True)
+            assert s_smart._compose_final_locked() == "First sentence. Second sentence."
+
+            partials_verb = []
+            s_verb = gemini_byok_service.GeminiByokLiveTranscribeStream(
+                on_partial=lambda txt, is_f: partials_verb.append((txt, is_f)),
+                model="gemini-transcribe-live-1",
+                smart_mode=False,
+                vocabulary=[],
+            )
+            s_verb._handle_server_message({"serverContent": {"inputTranscription": {"text": "First sentence."}}})
+            s_verb._handle_server_message({"serverContent": {"interimInputTranscription": {"text": "Second"}}})
+            s_verb._handle_server_message({"serverContent": {"inputTranscription": {"text": "Second sentence."}}})
+            assert partials_verb[1] == ("First sentence. Second", False)
+            assert s_verb._compose_final_locked() == "First sentence. Second sentence."
+
             # 4. Auto TTS fallback chain: BYOK Gemini -> Edge -> Windows Native
             orig_synth = gemini_byok_service.synthesize_speech
             orig_coro = edge_tts_service._run_tts_coro

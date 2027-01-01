@@ -3177,6 +3177,8 @@ class DictationDaemon:
         self.session_id = None
         self.session_seq = 0
         self.stream_response = None
+        self._byok_stt_stream = None
+        self._session_byok_stt = False
 
         self.session_pcm_bytes = bytearray()
         self._dsp = None
@@ -4289,7 +4291,11 @@ class DictationDaemon:
                     pcm_bytes = self.dsp.process(mono, input_rate=self.active_input_rate)
                     if pcm_bytes:
                         self.session_pcm_bytes.extend(pcm_bytes)
-                        self.audio_queue.put(pcm_bytes)
+                        byok_s = self._byok_stt_stream
+                        if byok_s is not None:
+                            byok_s.push_pcm(pcm_bytes)
+                        else:
+                            self.audio_queue.put(pcm_bytes)
 
             # 1. Open Microphone IMMEDIATELY (~12ms on cached spec, zero COM/UIA blocking!)
             try:
@@ -4507,7 +4513,36 @@ class DictationDaemon:
                     self.session_ready_event.set()
                     self.stream_done_event.set()
 
-            if offline_capture:
+            if byok_stt_capture:
+                self.session_ready_event.set()
+                self.stream_done_event.set()
+                self.sender_done_event.set()
+                try:
+                    import gemini_byok_service
+                    def _on_byok_partial(live_txt: str, is_final: bool = False):
+                        if self.stop_requested.is_set() and not is_final:
+                            return
+                        if live_txt:
+                            self._session_last_asr_sec = max(
+                                self._session_last_asr_sec,
+                                time.time() - self.start_time,
+                            )
+                            _emit_live_text(live_txt, force=bool(is_final))
+
+                    old_bs = self._byok_stt_stream
+                    if old_bs is not None:
+                        old_bs.cancel()
+                    byok_stream = gemini_byok_service.GeminiByokLiveTranscribeStream(
+                        on_partial=_on_byok_partial,
+                        model=str(self.cfg.get("byok_stt_model") or "gemini-transcribe-live-1"),
+                        smart_mode=bool(self.cfg.get("byok_stt_smart_mode", True)),
+                    )
+                    if byok_stream.start():
+                        self._byok_stt_stream = byok_stream
+                except Exception as bs_err:
+                    print(f"[Daemon] BYOK live STT stream init failed ({bs_err}); will transcribe on stop.")
+                    self._byok_stt_stream = None
+            elif offline_capture:
                 self.session_ready_event.set()
                 self.stream_done_event.set()
                 self.sender_done_event.set()
@@ -4747,17 +4782,26 @@ class DictationDaemon:
                 raw_text = self.accumulator.get_full_text().strip()
                 raw_words = len(raw_text.split()) if raw_text else 0
 
-                # 8b. Optional BYOK Gemini Live STT transcription (SMART + customVocabulary)
+                # 8b. Optional BYOK Gemini Live STT (real-time streaming stream.finish() with batch WS fallback)
                 byok_stt_succeeded = False
+                active_byok_stream = self._byok_stt_stream
+                self._byok_stt_stream = None
                 if getattr(self, "_session_byok_stt", False) and has_any_voice and recorded_pcm:
                     try:
                         import gemini_byok_service
-                        byok_res = gemini_byok_service.transcribe_pcm_live(
-                            recorded_pcm,
-                            sample_rate=16000,
-                            model=str(self.cfg.get("byok_stt_model") or "gemini-transcribe-live-1"),
-                            smart_mode=bool(self.cfg.get("byok_stt_smart_mode", True)),
-                        )
+                        byok_res = None
+                        if active_byok_stream is not None:
+                            byok_res = active_byok_stream.finish(timeout=5.0)
+                            if not byok_res.get("success") or not str(byok_res.get("text") or "").strip():
+                                print(f"[Daemon] BYOK live stream incomplete ({byok_res.get('error') or 'empty'}); retrying via WS.")
+                                byok_res = None
+                        if byok_res is None:
+                            byok_res = gemini_byok_service.transcribe_pcm_live(
+                                recorded_pcm,
+                                sample_rate=16000,
+                                model=str(self.cfg.get("byok_stt_model") or "gemini-transcribe-live-1"),
+                                smart_mode=bool(self.cfg.get("byok_stt_smart_mode", True)),
+                            )
                         if byok_res.get("success") and str(byok_res.get("text") or "").strip():
                             raw_text = str(byok_res.get("text") or "").strip()
                             raw_words = len(raw_text.split())
@@ -4767,6 +4811,11 @@ class DictationDaemon:
                             print(f"[Daemon] BYOK STT failed ({byok_res.get('error')}); falling back cleanly.")
                     except Exception as byok_err:
                         print(f"[Daemon] BYOK STT error ({byok_err}); falling back cleanly.")
+                elif active_byok_stream is not None:
+                    try:
+                        active_byok_stream.cancel()
+                    except Exception:
+                        pass
                 self._session_byok_stt = False
 
                 # 9. Intelligent Zero-Loss Fallback & Discrepancy Recovery (only when voice activity occurred):
@@ -4967,6 +5016,14 @@ class DictationDaemon:
 
             stale_resp = self.stream_response
             self.stream_response = None
+            stale_byok_stt = self._byok_stt_stream
+            self._byok_stt_stream = None
+            self._session_byok_stt = False
+            if stale_byok_stt is not None:
+                try:
+                    stale_byok_stt.cancel()
+                except Exception:
+                    pass
             end_port = int(getattr(self, "_session_port", 0) or self.port or 0)
             end_csrf = str(getattr(self, "_session_csrf", "") or self.csrf_token or "")
             with self._stream_state_lock:

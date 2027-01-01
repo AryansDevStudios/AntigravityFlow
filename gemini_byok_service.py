@@ -20,6 +20,7 @@ import datetime
 import io
 import json
 import os
+import queue
 import re
 import threading
 import time
@@ -820,7 +821,7 @@ def transcribe_pcm_live(
             chunk = pcm_data[off : off + step]
             ws.send(json.dumps({
                 "realtimeInput": {
-                    "mediaChunks": [{"mimeType": mime, "data": base64.b64encode(chunk).decode("ascii")}]
+                    "audio": {"mimeType": mime, "data": base64.b64encode(chunk).decode("ascii")}
                 }
             }))
         ws.send(json.dumps({"realtimeInput": {"audioStreamEnd": True}}))
@@ -847,8 +848,11 @@ def transcribe_pcm_live(
                 for p in (sc.get("modelTurn") or {}).get("parts") or []:
                     txt += p.get("text", "")
             if txt:
-                chunks.append(txt)
-            if sc.get("turnComplete"):
+                if use_smart:
+                    chunks = [txt]
+                else:
+                    chunks.append(txt)
+            if sc.get("generationComplete") or sc.get("turnComplete"):
                 break
 
         in_tok = int(usage.get("promptTokenCount") or 0)
@@ -856,9 +860,10 @@ def transcribe_pcm_live(
         tot_tok = int(usage.get("totalTokenCount") or (in_tok + out_tok))
         record_usage(chosen_model, in_tok, out_tok, tot_tok)
 
+        final_text = (chunks[-1] if use_smart and chunks else " ".join(c.strip() for c in chunks if c.strip())).strip()
         return {
             "success": True,
-            "text": "".join(chunks).strip(),
+            "text": final_text,
             "model": chosen_model,
             "smart_mode": use_smart,
             "duration_sec": round(time.perf_counter() - t0, 3),
@@ -868,6 +873,269 @@ def transcribe_pcm_live(
         return {"success": False, "error": sanitize_error(e, key)}
     finally:
         _close_ws_quiet(ws)
+
+
+class GeminiByokLiveTranscribeStream:
+    """Real-time streaming BYOK STT session with live `interimInputTranscription` previews."""
+
+    def __init__(
+        self,
+        on_partial=None,
+        model: str = "",
+        smart_mode: bool | None = None,
+        vocabulary: list | None = None,
+        sample_rate: int = 16000,
+    ):
+        try:
+            cfg = db.load_config()
+        except Exception:
+            cfg = {}
+        self.on_partial = on_partial
+        self.model = normalize_stt_model(model or cfg.get("byok_stt_model"))
+        self.smart_mode = bool(cfg.get("byok_stt_smart_mode", True)) if smart_mode is None else bool(smart_mode)
+        if vocabulary is None:
+            try:
+                vocabulary = db.get_vocabulary()
+            except Exception:
+                vocabulary = []
+        self.vocabulary = vocabulary
+        self.sample_rate = int(sample_rate or 16000)
+
+        self._q = queue.Queue()
+        self._state_lock = threading.Lock()
+        self._final_segments = []
+        self._final_cumulative = ""
+        self._interim = ""
+        self._last_emitted = ""
+        self._usage = {}
+        self._error = ""
+        self._started_at = time.perf_counter()
+        self._ws = None
+        self._cancel = threading.Event()
+        self._stream_end_sent = threading.Event()
+        self._done = threading.Event()
+        self._sender_thread = None
+        self._recv_thread = None
+        self._key = ""
+        self.active = False
+
+    def _compose_preview_locked(self) -> str:
+        interim = self._interim.strip()
+        if self.smart_mode:
+            cum = self._final_cumulative.strip()
+            if not interim:
+                return cum
+            if not cum:
+                return interim
+            if interim.lower().startswith(cum.lower()):
+                return interim
+            return f"{cum} {interim}".strip()
+        base = " ".join(s for s in self._final_segments if s).strip()
+        if not interim:
+            return base
+        return f"{base} {interim}".strip() if base else interim
+
+    def _compose_final_locked(self) -> str:
+        if self.smart_mode:
+            return (self._final_cumulative or self._interim).strip()
+        base = " ".join(s for s in self._final_segments if s).strip()
+        if base:
+            return base
+        return self._interim.strip()
+
+    def _handle_server_message(self, msg: dict) -> None:
+        if not isinstance(msg, dict):
+            return
+        if isinstance(msg.get("error"), dict):
+            with self._state_lock:
+                self._error = sanitize_error(msg["error"].get("message") or str(msg["error"]), self._key)
+            self._done.set()
+            return
+        if isinstance(msg.get("usageMetadata"), dict):
+            with self._state_lock:
+                self._usage = msg["usageMetadata"]
+        sc = msg.get("serverContent") or {}
+        emit_txt = None
+        emit_final = False
+        with self._state_lock:
+            interim_tx = (sc.get("interimInputTranscription") or {}).get("text")
+            if interim_tx:
+                self._interim = str(interim_tx).strip()
+                emit_txt = self._compose_preview_locked()
+            final_tx = (sc.get("inputTranscription") or {}).get("text")
+            if final_tx:
+                cleaned = str(final_tx).strip()
+                if self.smart_mode:
+                    self._final_cumulative = cleaned
+                elif cleaned:
+                    self._final_segments.append(cleaned)
+                self._interim = ""
+                emit_txt = self._compose_preview_locked()
+                emit_final = True
+        if emit_txt is not None and emit_txt != self._last_emitted and callable(self.on_partial):
+            self._last_emitted = emit_txt
+            try:
+                self.on_partial(emit_txt, emit_final)
+            except Exception:
+                pass
+        if (sc.get("generationComplete") or sc.get("turnComplete")) and self._stream_end_sent.is_set():
+            self._done.set()
+
+    def start(self) -> bool:
+        self._key = get_api_key()
+        if not self._key:
+            self._error = "Gemini BYOK API key is not configured."
+            self._done.set()
+            return False
+        self._started_at = time.perf_counter()
+        self.active = True
+        self._sender_thread = threading.Thread(target=self._run, daemon=True, name="ByokSttStreamSend")
+        self._sender_thread.start()
+        return True
+
+    def push_pcm(self, pcm_bytes: bytes) -> None:
+        if pcm_bytes and not self._cancel.is_set() and not self._stream_end_sent.is_set():
+            try:
+                self._q.put_nowait(bytes(pcm_bytes))
+            except Exception:
+                pass
+
+    def _run(self) -> None:
+        import websocket
+
+        ws = None
+        try:
+            ws = websocket.create_connection(_build_ws_url(self._key), timeout=8.0, enable_multithread=True)
+            if self._cancel.is_set():
+                return
+            setup = build_transcribe_setup(self.model, smart_mode=self.smart_mode, vocabulary=self.vocabulary)
+            ws.send(json.dumps(setup))
+            ws.settimeout(8.0)
+            ack = json.loads(ws.recv())
+            if "setupComplete" not in ack:
+                with self._state_lock:
+                    self._error = sanitize_error(f"Unexpected STT setup response: {str(ack)[:160]}", self._key)
+                self._done.set()
+                return
+            self._ws = ws
+
+            def _recv_loop():
+                ws.settimeout(0.4)
+                try:
+                    while not self._cancel.is_set() and not self._done.is_set():
+                        try:
+                            raw = ws.recv()
+                        except websocket.WebSocketTimeoutException:
+                            continue
+                        if not raw:
+                            break
+                        self._handle_server_message(json.loads(raw))
+                except Exception as re_err:
+                    if not self._cancel.is_set() and not self._done.is_set():
+                        with self._state_lock:
+                            if not self._error:
+                                self._error = sanitize_error(re_err, self._key)
+                finally:
+                    self._done.set()
+
+            self._recv_thread = threading.Thread(target=_recv_loop, daemon=True, name="ByokSttStreamRecv")
+            self._recv_thread.start()
+
+            mime = f"audio/pcm;rate={self.sample_rate}"
+            stop_after = False
+            while not self._cancel.is_set():
+                try:
+                    first = self._q.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if first is None:
+                    stop_after = True
+                    buf = bytearray()
+                else:
+                    buf = bytearray(first)
+                # Coalesce queued chunks up to ~1s (32 KB) to minimize frame overhead while staying real-time
+                while len(buf) < 32768:
+                    try:
+                        nxt = self._q.get_nowait()
+                    except queue.Empty:
+                        break
+                    if nxt is None:
+                        stop_after = True
+                        break
+                    buf.extend(nxt)
+                if buf and not self._cancel.is_set():
+                    ws.send(json.dumps({
+                        "realtimeInput": {
+                            "audio": {"mimeType": mime, "data": base64.b64encode(bytes(buf)).decode("ascii")}
+                        }
+                    }))
+                if stop_after:
+                    break
+
+            if not self._cancel.is_set():
+                self._stream_end_sent.set()
+                try:
+                    ws.send(json.dumps({"realtimeInput": {"audioStreamEnd": True}}))
+                except Exception:
+                    pass
+                self._done.wait(timeout=5.0)
+        except Exception as e:
+            if not self._cancel.is_set():
+                with self._state_lock:
+                    self._error = sanitize_error(e, self._key)
+            self._done.set()
+        finally:
+            self.active = False
+            self._ws = None
+            _close_ws_quiet(ws)
+
+    def finish(self, timeout: float = 5.0) -> dict:
+        if not self._cancel.is_set():
+            try:
+                self._q.put_nowait(None)
+            except Exception:
+                pass
+        if self._sender_thread is not None:
+            self._sender_thread.join(timeout=max(1.5, float(timeout)))
+        self._done.set()
+        if self._recv_thread is not None:
+            self._recv_thread.join(timeout=0.6)
+
+        with self._state_lock:
+            text = self._compose_final_locked()
+            err = self._error
+            usage = dict(self._usage)
+
+        if self._key and (text or usage):
+            in_tok = int(usage.get("promptTokenCount") or 0)
+            out_tok = int(usage.get("responseTokenCount") or usage.get("candidatesTokenCount") or 0)
+            tot_tok = int(usage.get("totalTokenCount") or (in_tok + out_tok))
+            if tot_tok > 0 or text:
+                record_usage(self.model, in_tok, out_tok, tot_tok)
+        else:
+            in_tok = out_tok = tot_tok = 0
+
+        if err and not text:
+            return {"success": False, "error": err, "model": self.model}
+        return {
+            "success": True,
+            "text": text,
+            "model": self.model,
+            "smart_mode": self.smart_mode,
+            "duration_sec": round(time.perf_counter() - self._started_at, 3),
+            "usage": {"input_tokens": in_tok, "output_tokens": out_tok, "total_tokens": tot_tok},
+            "streamed": True,
+        }
+
+    def cancel(self) -> None:
+        self._cancel.set()
+        self.active = False
+        self._done.set()
+        try:
+            self._q.put_nowait(None)
+        except Exception:
+            pass
+        _close_ws_quiet(self._ws)
 
 
 class GeminiByokLiveTalkSession:
